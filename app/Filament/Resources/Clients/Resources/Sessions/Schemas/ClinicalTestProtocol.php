@@ -210,7 +210,8 @@ final class ClinicalTestProtocol
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
             ->action(function (array $data, array $arguments, Component $livewire): void {
-                $testResults = $livewire->data['test_results'] ?? [];
+                $data = self::normalizeLivewireState($data);
+                $testResults = self::normalizeLivewireState($livewire->data['test_results'] ?? []);
                 if (! is_array($testResults)) {
                     return;
                 }
@@ -266,6 +267,24 @@ final class ClinicalTestProtocol
         $state = $component->getState();
 
         return is_array($state[$itemKey] ?? null) ? $state[$itemKey] : [];
+    }
+
+    private static function normalizeLivewireState(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        if (array_keys($value) === [0, 1] && is_array($value[1]) && array_key_exists('s', $value[1])) {
+            return self::normalizeLivewireState($value[0]);
+        }
+
+        $normalized = [];
+        foreach ($value as $key => $item) {
+            $normalized[$key] = self::normalizeLivewireState($item);
+        }
+
+        return $normalized;
     }
 
     public static function counters(): Placeholder
