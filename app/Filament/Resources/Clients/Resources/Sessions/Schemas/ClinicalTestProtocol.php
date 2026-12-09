@@ -222,8 +222,21 @@ final class ClinicalTestProtocol
                     $state[$itemKey]['structured'] = array_replace_recursive($existingItem['structured'], $data['structured']);
                 }
                 $component->state($state);
-                $livewire->data['test_results'] = array_values($state);
-                $livewire->form->fill($livewire->data);
+                $mergedItem = $state[$itemKey];
+                $formState = $livewire->form->getState();
+                $testResults = $formState['test_results'] ?? [];
+                if (is_array($testResults)) {
+                    foreach ($testResults as $key => $testResult) {
+                        if (is_array($testResult) && (int) ($testResult['test_id'] ?? 0) === (int) ($mergedItem['test_id'] ?? 0)) {
+                            $testResults[$key] = $mergedItem;
+                            break;
+                        }
+                    }
+                }
+                $formData = $livewire->data;
+                $formData['test_results'] = array_values($testResults !== [] ? $testResults : $state);
+                $livewire->data = $formData;
+                $livewire->form->fill($formData);
                 $livewire->persistClinicalTestResults();
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
             });
