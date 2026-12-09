@@ -1385,6 +1385,28 @@ test('Telegram Mini App submits initData automatically without a second login ac
     expect(authenticationRequests).toBe(1);
 });
 
+test('Telegram Mini App shows a retryable error when authentication fails', async ({ page }) => {
+    await page.route('https://telegram.org/js/telegram-web-app.js', async (route) => {
+        await route.fulfill({
+            contentType: 'application/javascript',
+            body: 'window.Telegram = { WebApp: { initData: "verified-init-data", ready() {} } };',
+        });
+    });
+    await page.route('**/portal/telegram/auth', async (route) => {
+        await route.fulfill({
+            status: 503,
+            contentType: 'text/html',
+            body: '<!doctype html><title>Service unavailable</title>',
+        });
+    });
+
+    await page.goto('/');
+
+    await expect(page.getByRole('alert')).toHaveText('Не удалось войти через Telegram. Закройте приложение и откройте его снова.');
+    await expect(page.getByRole('button', { name: 'Открыть приложение ещё раз', exact: true })).toBeVisible();
+    await expect(page.getByText('Выполняем вход через Telegram…', { exact: true })).toHaveCount(0);
+});
+
 test('Telegram Mini App B2B launch authenticates before showing the requested destination', async ({ page }) => {
     let authenticationRequests = 0;
 
