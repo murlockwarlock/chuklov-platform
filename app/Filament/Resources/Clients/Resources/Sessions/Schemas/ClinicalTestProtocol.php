@@ -222,7 +222,6 @@ final class ClinicalTestProtocol
                     $state[$itemKey]['structured'] = array_replace_recursive($existingItem['structured'], $data['structured']);
                 }
                 $component->state($state);
-                $component->callAfterStateUpdated();
                 if (method_exists($livewire, 'persistClinicalTestResults')) {
                     $livewire->persistClinicalTestResults();
                 }
