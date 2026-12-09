@@ -249,7 +249,7 @@ final class ClinicalTestProtocol
 
                 $formData = $livewire->data;
                 $formData['test_results'] = array_values($testResults);
-                logger()->info('clinical test action merge', [
+                logger()->warning('clinical test action merge', [
                     'test_id' => $testId,
                     'row_count' => count($testResults),
                     'matched' => $matched,
