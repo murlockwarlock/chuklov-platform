@@ -2379,11 +2379,6 @@ class EditMedicalSession extends LocalizedEditRecord
 
     public function persistClinicalTestResults(?string $changedKey = null, mixed $changedValue = null, ?array $formData = null): void
     {
-        logger()->warning('clinical test persist entry', [
-            'override' => $formData !== null,
-            'ready' => $this->autosaveReady,
-            'in_progress' => $this->autosaveInProgress,
-        ]);
         if (! $this->autosaveReady || $this->autosaveInProgress) {
             return;
         }
@@ -2396,22 +2391,14 @@ class EditMedicalSession extends LocalizedEditRecord
             } else {
                 $this->handleRecordUpdate($this->getRecord(), $this->data);
             }
-            logger()->warning('clinical test persist updated', ['override' => $formData !== null]);
             Notification::make()->success()->title(__('Изменения сохранены'))->send();
         } catch (ValidationException $exception) {
-            logger()->warning('clinical test persist validation failure', [
-                'keys' => array_keys($exception->errors()),
-            ]);
             if ($this->retryAutosaveAfterSnapshotConflict($exception, $changedKey, $changedValue)) {
                 return;
             }
 
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($exception->errors())->flatten()->first())->send();
         } catch (Throwable $exception) {
-            logger()->warning('clinical test persist failure', [
-                'exception_class' => get_class($exception),
-                'message' => substr($exception->getMessage(), 0, 240),
-            ]);
             $mapped = $this->unexpectedAutosaveFailure($exception, $this->data, [
                 'organization_id' => app(OrganizationContext::class)->id(),
                 'actor_user_id' => $this->actor()->getKey(),

@@ -249,13 +249,6 @@ final class ClinicalTestProtocol
 
                 $formData = $livewire->data;
                 $formData['test_results'] = array_values($testResults);
-                logger()->warning('clinical test action merge', [
-                    'test_id' => $testId,
-                    'row_count' => count($testResults),
-                    'matched' => $matched,
-                    'has_structured' => is_array($mergedItem['structured'] ?? null),
-                    'has_before_rows' => is_array($mergedItem['structured']['before']['rows'] ?? null),
-                ]);
                 $livewire->data = $formData;
                 $livewire->form->fill($formData);
                 $livewire->persistClinicalTestResults(formData: $formData);
