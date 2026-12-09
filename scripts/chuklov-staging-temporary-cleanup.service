@@ -7,4 +7,4 @@ OnFailure=chuklov-staging-temporary-cleanup-failure.service
 [Service]
 Type=oneshot
 EnvironmentFile=-/opt/chuklov-staging/shared/.backup-policy.env
-ExecStart=/opt/chuklov-staging/current/scripts/staging-temporary-cleanup.sh
+ExecStart=/usr/bin/bash /opt/chuklov-staging/current/scripts/staging-temporary-cleanup.sh

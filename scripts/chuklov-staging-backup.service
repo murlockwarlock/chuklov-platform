@@ -8,4 +8,4 @@ OnFailure=chuklov-staging-backup-failure.service
 Type=oneshot
 EnvironmentFile=-/opt/chuklov-staging/shared/.backup-policy.env
 WorkingDirectory=/opt/chuklov-staging/current
-ExecStart=/opt/chuklov-staging/current/scripts/backup.sh
+ExecStart=/usr/bin/bash /opt/chuklov-staging/current/scripts/backup.sh
