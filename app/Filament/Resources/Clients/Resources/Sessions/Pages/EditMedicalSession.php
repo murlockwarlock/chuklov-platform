@@ -2377,16 +2377,20 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->persistClinicalTestResults($key, $value);
     }
 
-    public function persistClinicalTestResults(?string $changedKey = null, mixed $changedValue = null): void
+    public function persistClinicalTestResults(?string $changedKey = null, mixed $changedValue = null, ?array $formData = null): void
     {
         if (! $this->autosaveReady || $this->autosaveInProgress) {
             return;
         }
 
-        $this->data = SessionForm::withStableLineageKeys($this->data);
+        $this->data = SessionForm::withStableLineageKeys($formData ?? $this->data);
         $this->autosaveInProgress = true;
         try {
-            $this->save(false, false);
+            if ($formData === null) {
+                $this->save(false, false);
+            } else {
+                $this->handleRecordUpdate($this->getRecord(), $this->data);
+            }
             Notification::make()->success()->title(__('Изменения сохранены'))->send();
         } catch (ValidationException $exception) {
             if ($this->retryAutosaveAfterSnapshotConflict($exception, $changedKey, $changedValue)) {

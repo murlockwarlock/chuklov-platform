@@ -233,7 +233,7 @@ final class ClinicalTestProtocol
                 $formData['test_results'] = array_values($testResults);
                 $livewire->data = $formData;
                 $livewire->form->fill($formData);
-                $livewire->persistClinicalTestResults();
+                $livewire->persistClinicalTestResults(formData: $formData);
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
             });
     }
