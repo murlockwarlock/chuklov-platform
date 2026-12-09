@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import AppShell from '../../Components/Portal/AppShell.vue';
 import { usePortalLocale } from '../../composables/usePortalLocale';
 import PortalIcon from '../../Components/Portal/PortalIcon.vue';
@@ -8,6 +8,7 @@ import PortalPageHeader from '../../Components/Portal/PortalPageHeader.vue';
 import type { PortalIconName, PortalShell } from '../../types/portal';
 
 type ReviewDestination = { label: string; url: string; icon: PortalIconName };
+type FeedbackResult = { band: 'positive' | 'internal'; reviewLinks: string[]; reviewDestinations?: ReviewDestination[] };
 
 const props = defineProps<{
     portal: PortalShell;
@@ -19,10 +20,16 @@ const props = defineProps<{
         reviewDestinations: ReviewDestination[];
         submitUrl: string;
     };
-    result: { band: 'positive' | 'internal'; reviewLinks: string[]; reviewDestinations?: ReviewDestination[] } | null;
+    result: FeedbackResult | null;
 }>();
 
 const { t } = usePortalLocale();
+const displayedResult = ref<FeedbackResult | null>(props.result);
+watch(() => props.result, (result) => {
+    if (result !== null) {
+        displayedResult.value = result;
+    }
+});
 const form = useForm<{
     score: number | null;
     internal_feedback: string;
@@ -34,11 +41,11 @@ const form = useForm<{
 });
 
 const resultDestinations = computed(() => {
-    if (props.result === null) {
+    if (displayedResult.value === null) {
         return [];
     }
 
-    return props.result.reviewDestinations ?? props.result.reviewLinks.map((url) => ({
+    return displayedResult.value.reviewDestinations ?? displayedResult.value.reviewLinks.map((url) => ({
         label: t('feedback.reviewLinks'),
         url,
         icon: 'globe' as const,
@@ -71,18 +78,18 @@ function submit(): void {
       />
 
       <section
-        v-if="props.result"
+        v-if="displayedResult"
         class="portal-panel portal-stack"
         role="status"
       >
         <h2 class="portal-heading portal-heading--section">
-          {{ props.result.band === 'positive' ? t('feedback.positiveThanks') : t('feedback.internalThanks') }}
+          {{ displayedResult.band === 'positive' ? t('feedback.positiveThanks') : t('feedback.internalThanks') }}
         </h2>
         <p class="portal-copy">
-          {{ props.result.band === 'positive' ? t('feedback.positiveDescription') : t('feedback.internalDescription') }}
+          {{ displayedResult.band === 'positive' ? t('feedback.positiveDescription') : t('feedback.internalDescription') }}
         </p>
         <div
-          v-if="props.result.band === 'positive' && resultDestinations.length"
+          v-if="displayedResult.band === 'positive' && resultDestinations.length"
           class="portal-stack portal-stack--tight"
         >
           <span class="portal-label">{{ t('feedback.reviewLinks') }}</span>
@@ -104,7 +111,7 @@ function submit(): void {
       </section>
 
       <section
-        v-if="props.feedback.enabled && !props.result"
+        v-if="props.feedback.enabled && !displayedResult"
         class="portal-panel portal-stack"
       >
         <span class="portal-label">{{ t('feedback.score') }}</span>
@@ -160,7 +167,7 @@ function submit(): void {
       </section>
 
       <p
-        v-else-if="!props.result"
+        v-else-if="!displayedResult"
         class="portal-copy"
       >
         {{ t('feedback.unavailable') }}
