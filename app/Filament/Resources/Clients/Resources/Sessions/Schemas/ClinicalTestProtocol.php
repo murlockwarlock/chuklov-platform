@@ -211,7 +211,7 @@ final class ClinicalTestProtocol
             ->modalWidth('7xl')
             ->action(function (array $data, array $arguments, Repeater $component): void {
                 $itemKey = (string) ($arguments['item'] ?? '');
-                $state = $component->getRawState();
+                $state = $component->getState();
                 if (! is_array($state) || ! is_array($state[$itemKey] ?? null)) {
                     return;
                 }
@@ -221,9 +221,7 @@ final class ClinicalTestProtocol
                 if (is_array($existingItem['structured'] ?? null) && is_array($data['structured'] ?? null)) {
                     $state[$itemKey]['structured'] = array_replace_recursive($existingItem['structured'], $data['structured']);
                 }
-                $component->rawState($state);
-                $component->getChildSchema($itemKey)?->fill($state[$itemKey], shouldFillStateWithNull: false);
-                $component->rawState($state);
+                $component->state($state);
                 $component->callAfterStateUpdated();
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
             });
