@@ -237,7 +237,9 @@ final class ClinicalTestProtocol
             return [];
         }
 
-        return $component->getItemState($itemKey);
+        $state = $component->getState();
+
+        return is_array($state[$itemKey] ?? null) ? $state[$itemKey] : [];
     }
 
     public static function counters(): Placeholder
