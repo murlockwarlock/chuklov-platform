@@ -209,32 +209,29 @@ final class ClinicalTestProtocol
             ->modalHeading(__('Заполнить клинический тест'))
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
-            ->action(function (array $data, array $arguments, Repeater $component, Component $livewire): void {
-                $itemKey = (string) ($arguments['item'] ?? '');
-                $state = $component->getState();
-                if (! is_array($state) || ! is_array($state[$itemKey] ?? null)) {
+            ->action(function (array $data, Component $livewire): void {
+                $formState = $livewire->form->getState();
+                $testResults = $formState['test_results'] ?? [];
+                if (! is_array($testResults)) {
                     return;
                 }
 
-                $existingItem = $state[$itemKey];
-                $state[$itemKey] = array_replace($existingItem, $data);
-                if (is_array($existingItem['structured'] ?? null) && is_array($data['structured'] ?? null)) {
-                    $state[$itemKey]['structured'] = array_replace_recursive($existingItem['structured'], $data['structured']);
-                }
-                $component->state($state);
-                $mergedItem = $state[$itemKey];
-                $formState = $livewire->form->getState();
-                $testResults = $formState['test_results'] ?? [];
-                if (is_array($testResults)) {
-                    foreach ($testResults as $key => $testResult) {
-                        if (is_array($testResult) && (int) ($testResult['test_id'] ?? 0) === (int) ($mergedItem['test_id'] ?? 0)) {
-                            $testResults[$key] = $mergedItem;
-                            break;
-                        }
+                $testId = (int) ($data['test_id'] ?? 0);
+                foreach ($testResults as $key => $testResult) {
+                    if (! is_array($testResult) || (int) ($testResult['test_id'] ?? 0) !== $testId) {
+                        continue;
                     }
+
+                    $mergedItem = array_replace($testResult, $data);
+                    if (is_array($testResult['structured'] ?? null) && is_array($data['structured'] ?? null)) {
+                        $mergedItem['structured'] = array_replace_recursive($testResult['structured'], $data['structured']);
+                    }
+                    $testResults[$key] = $mergedItem;
+                    break;
                 }
+
                 $formData = $livewire->data;
-                $formData['test_results'] = array_values($testResults !== [] ? $testResults : $state);
+                $formData['test_results'] = array_values($testResults);
                 $livewire->data = $formData;
                 $livewire->form->fill($formData);
                 $livewire->persistClinicalTestResults();
