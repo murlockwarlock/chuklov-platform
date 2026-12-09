@@ -389,7 +389,13 @@ final readonly class MedicalSessionTestWriter
             throw ValidationException::withMessages(['test_results' => 'Основные причины должны быть выбраны среди причин строки.']);
         }
 
-        $this->typeEngine->validate($type, $definition->catalogConfiguration(), $before, $after, $input);
+        $validationInput = $input;
+        if (! (bool) ($definition->catalogConfiguration()['general_index_enabled'] ?? true)) {
+            unset($validationInput['general_index']);
+        } else {
+            $validationInput['general_index'] = $generalIndexes;
+        }
+        $this->typeEngine->validate($type, $definition->catalogConfiguration(), $before, $after, $validationInput);
         $this->validateCauseLimits($definition, $before, $after);
         $evaluation = $this->typeEngine->evaluate($type, $definition->catalogConfiguration(), $before, $after, $generalIndexes);
         $complexCaseKeys = $this->complexCaseKeys($before, $after);
