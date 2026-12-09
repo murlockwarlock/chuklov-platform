@@ -1,9 +1,6 @@
 FROM composer:2.10.2 AS composer
 FROM php:8.5.9-fpm-bookworm
 
-ENV MAGICK_TEMPORARY_PATH=/app/storage/framework/tmp \
-    TMPDIR=/app/storage/framework/tmp
-
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git imagemagick libfreetype6-dev libheif-dev libicu-dev libjpeg62-turbo-dev libmagickwand-dev libpng-dev libpq-dev libzip-dev nginx unzip \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \

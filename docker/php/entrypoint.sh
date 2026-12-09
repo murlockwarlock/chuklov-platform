@@ -39,6 +39,9 @@ else
     done
 fi
 
+export MAGICK_TEMPORARY_PATH=/app/storage/framework/tmp
+export TMPDIR=/app/storage/framework/tmp
+
 if [ "$#" -gt 0 ] && [ "$1" != "app-server" ]; then
     exec "$@"
 fi

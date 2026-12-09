@@ -20,10 +20,10 @@ final class MedicalUploadIngressConfigurationTest extends TestCase
         self::assertSame('/app/storage/framework/tmp', $uploadConfiguration['upload_tmp_dir'] ?? null);
         self::assertSame('/app/storage/framework/tmp', $uploadConfiguration['sys_temp_dir'] ?? null);
 
-        $dockerfile = file_get_contents(base_path('docker/php/Dockerfile'));
-        self::assertIsString($dockerfile);
-        self::assertStringContainsString('MAGICK_TEMPORARY_PATH=/app/storage/framework/tmp', $dockerfile);
-        self::assertStringContainsString('TMPDIR=/app/storage/framework/tmp', $dockerfile);
+        $entrypoint = file_get_contents(base_path('docker/php/entrypoint.sh'));
+        self::assertIsString($entrypoint);
+        self::assertStringContainsString('export MAGICK_TEMPORARY_PATH=/app/storage/framework/tmp', $entrypoint);
+        self::assertStringContainsString('export TMPDIR=/app/storage/framework/tmp', $entrypoint);
 
         $hostLogFormat = file_get_contents(base_path('docker/host-nginx/00-medical-attachment-log-format.conf'));
         $applicationConfiguration = file_get_contents(base_path('docker/php/nginx.conf'));
