@@ -33,6 +33,7 @@
 | 1 | Клиент | 306 | QA marker в email | 0 sessions, 2 bookings, 0 attachments, 0 profiles | согласование |
 | 1 | Клиент | 307 | QA marker в email | 0 sessions, 3 bookings, 0 attachments, 0 profiles | согласование |
 | 9 | Клиент | 296 | QA marker в имени | 0 sessions, 0 bookings, 0 attachments, 0 profiles, 0 root causes | согласование |
+| 1 | Клиент | 339 | Белова Мария, временный staging Portal QA, адрес домена `@qa.invalid` | 0 sessions, 0 bookings, 0 attachments, 0 medical profiles, 0 feedback submissions | разрешить reset-механизм, затем согласование |
 
 По специалистам безопасных кандидатов по marker-фильтру нет. Техническое основание
 не заменяет сверку identity в CRM, audit history и зависимостей владельцем.

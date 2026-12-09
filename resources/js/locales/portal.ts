@@ -605,7 +605,7 @@ const messages: Record<PortalLocale, Record<string, string>> = {
         'feedback.submit': 'Отправить оценку',
         'feedback.sending': 'Отправляем…',
         'feedback.positiveThanks': 'Спасибо за высокую оценку!',
-        'feedback.positiveDescription': 'Будем благодарны за ваш положительный отзыв',
+        'feedback.positiveDescription': 'Будем благодарны за ваш положительный отзыв.',
         'feedback.internalThanks': 'Спасибо, мы получили обратную связь.',
         'feedback.internalDescription': 'Сообщение передано команде для внутреннего разбора.',
         'feedback.reviewLinks': 'Оставить отзыв',
