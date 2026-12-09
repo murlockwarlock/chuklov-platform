@@ -222,6 +222,7 @@ final class ClinicalTestProtocol
                     $state[$itemKey]['structured'] = array_replace_recursive($existingItem['structured'], $data['structured']);
                 }
                 $component->state($state);
+                $livewire->data['test_results'] = array_values($state);
                 $livewire->form->fill($livewire->data);
                 $livewire->persistClinicalTestResults();
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
