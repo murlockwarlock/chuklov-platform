@@ -2379,6 +2379,11 @@ class EditMedicalSession extends LocalizedEditRecord
 
     public function persistClinicalTestResults(?string $changedKey = null, mixed $changedValue = null, ?array $formData = null): void
     {
+        logger()->warning('clinical test persist entry', [
+            'override' => $formData !== null,
+            'ready' => $this->autosaveReady,
+            'in_progress' => $this->autosaveInProgress,
+        ]);
         if (! $this->autosaveReady || $this->autosaveInProgress) {
             return;
         }
@@ -2391,6 +2396,7 @@ class EditMedicalSession extends LocalizedEditRecord
             } else {
                 $this->handleRecordUpdate($this->getRecord(), $this->data);
             }
+            logger()->warning('clinical test persist updated', ['override' => $formData !== null]);
             Notification::make()->success()->title(__('Изменения сохранены'))->send();
         } catch (ValidationException $exception) {
             if ($this->retryAutosaveAfterSnapshotConflict($exception, $changedKey, $changedValue)) {
