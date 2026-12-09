@@ -83,9 +83,20 @@ else
 fi
 
 postgres_service="${BACKUP_POSTGRES_SERVICE:-postgres}"
+validate_database_backup() {
+    local backup_path="$1"
+
+    if ((${#compose[@]} > 0)); then
+        "${compose[@]}" exec -T "$postgres_service" pg_restore -l < "$backup_path" > /dev/null
+        return
+    fi
+
+    pg_restore -l < "$backup_path" > /dev/null
+}
+
 pg_dump_path="$database_path.tmp"
 "${compose[@]}" exec -T "$postgres_service" sh -lc 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$pg_dump_path"
-pg_restore -l < "$pg_dump_path" > /dev/null
+validate_database_backup "$pg_dump_path"
 mv -f -- "$pg_dump_path" "$database_path"
 
 if [[ -n "$storage_root" ]]; then
