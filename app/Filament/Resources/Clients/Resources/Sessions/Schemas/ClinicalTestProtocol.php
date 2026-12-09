@@ -209,7 +209,7 @@ final class ClinicalTestProtocol
             ->modalHeading(__('Заполнить клинический тест'))
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
-            ->action(function (array $data, array $arguments, Repeater $component): void {
+            ->action(function (array $data, array $arguments, Repeater $component, Component $livewire): void {
                 $itemKey = (string) ($arguments['item'] ?? '');
                 $state = $component->getState();
                 if (! is_array($state) || ! is_array($state[$itemKey] ?? null)) {
@@ -223,6 +223,9 @@ final class ClinicalTestProtocol
                 }
                 $component->state($state);
                 $component->callAfterStateUpdated();
+                if (method_exists($livewire, 'persistClinicalTestResults')) {
+                    $livewire->persistClinicalTestResults();
+                }
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
             });
     }
