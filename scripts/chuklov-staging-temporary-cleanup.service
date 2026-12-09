@@ -1,0 +1,10 @@
+[Unit]
+Description=Clean unused Chuklov staging runtime temporary files
+After=docker.service
+Requires=docker.service
+OnFailure=chuklov-staging-temporary-cleanup-failure.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/opt/chuklov-staging/shared/.backup-policy.env
+ExecStart=/opt/chuklov-staging/current/scripts/staging-temporary-cleanup.sh

@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic Chuklov staging runtime temporary cleanup
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:00:00
+Persistent=true
+RandomizedDelaySec=10m
+Unit=chuklov-staging-temporary-cleanup.service
+
+[Install]
+WantedBy=timers.target

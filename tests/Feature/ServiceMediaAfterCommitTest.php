@@ -8,8 +8,10 @@ use App\Modules\Organizations\Domain\Enums\OrganizationFeature;
 use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Organizations\Domain\Models\OrganizationFeatureFlag;
 use App\Modules\Services\Application\CreateService;
+use App\Modules\Services\Application\DeleteService;
 use App\Modules\Services\Application\UpdateService;
 use App\Modules\Services\Domain\Contracts\ServiceMediaStorageInterface;
+use App\Modules\Security\Application\RecordAuditEvent;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
@@ -84,6 +86,47 @@ final class ServiceMediaAfterCommitTest extends TestCase
         self::assertNull($updated->image_path);
         self::assertNull($updated->external_image_url);
         Storage::disk(self::DISK)->assertMissing($path);
+    }
+
+    public function test_deleting_a_historyless_service_removes_the_record_and_its_managed_image(): void
+    {
+        [$organization, $admin] = $this->organizationAndAdmin();
+        $service = app(CreateService::class)->handle($admin, [
+            'name' => 'Historyless image service',
+            'summary' => 'The service can be deleted.',
+            'service_image' => UploadedFile::fake()->image('delete.jpg'),
+        ]);
+        $path = (string) $service->image_path;
+
+        app(DeleteService::class)->handle($admin, $service);
+
+        self::assertDatabaseMissing('services', ['id' => $service->getKey()]);
+        Storage::disk(self::DISK)->assertMissing($path);
+    }
+
+    public function test_delete_rollback_keeps_the_service_and_its_managed_image(): void
+    {
+        [$organization, $admin] = $this->organizationAndAdmin();
+        $service = app(CreateService::class)->handle($admin, [
+            'name' => 'Rollback image service',
+            'summary' => 'The service must remain after rollback.',
+            'service_image' => UploadedFile::fake()->image('rollback.jpg'),
+        ]);
+        $path = (string) $service->image_path;
+        $failure = new RuntimeException('audit failure');
+        $audit = \Mockery::mock(RecordAuditEvent::class);
+        $audit->shouldReceive('handle')->once()->andThrow($failure);
+        app()->instance(RecordAuditEvent::class, $audit);
+
+        try {
+            app(DeleteService::class)->handle($admin, $service);
+            self::fail('The audit failure must roll back service deletion.');
+        } catch (RuntimeException $exception) {
+            self::assertSame($failure, $exception);
+        }
+
+        self::assertDatabaseHas('services', ['id' => $service->getKey()]);
+        Storage::disk(self::DISK)->assertExists($path);
     }
 
     public function test_post_commit_cleanup_failure_is_reported_without_failing_the_successful_update(): void

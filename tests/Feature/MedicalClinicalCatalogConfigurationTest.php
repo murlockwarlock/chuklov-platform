@@ -14,6 +14,7 @@ use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalStage1BCatalogPreset;
 use App\Modules\Sessions\Application\SaveMedicalClinicalCatalog;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
+use App\Modules\Sessions\Domain\Models\MedicalTestCauseLink;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalTestValue;
 use Filament\Facades\Filament;
@@ -22,6 +23,7 @@ use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 final class MedicalClinicalCatalogConfigurationTest extends TestCase
@@ -291,6 +293,59 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         } finally {
             unlink($path);
         }
+    }
+
+    public function test_import_rolls_back_catalog_and_bindings_when_a_late_binding_is_invalid(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        $test = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_099',
+            'name' => 'Проверка диапазона',
+            'catalog_config' => ['rows' => [['key' => 'range_row', 'label' => 'Диапазон']]],
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        MedicalTestValue::query()->create([
+            'organization_id' => $organization->getKey(),
+            'medical_test_definition_id' => $test->getKey(),
+            'key' => 'normal',
+            'label' => 'Норма',
+            'is_abnormal' => false,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+
+        try {
+            app(ImportMedicalClinicalCatalogCsv::class)->handle(
+                $admin,
+                UploadedFile::fake()->createWithContent('causes.csv', implode("\n", [
+                    'Название причины;Привязки',
+                    'Причина диапазона;099//range_row',
+                    'Причина равновесия;099//missing_row',
+                ])),
+                'causes',
+            );
+            self::fail('An invalid late binding must fail the complete import.');
+        } catch (ValidationException $exception) {
+            $message = implode(' ', $exception->errors()['file'] ?? []);
+            self::assertStringContainsString('Строка 3', $message);
+            self::assertStringContainsString('missing_row', $message);
+        }
+
+        self::assertDatabaseMissing('medical_cause_definitions', [
+            'organization_id' => $organization->getKey(),
+            'name' => 'Причина диапазона',
+        ]);
+        self::assertDatabaseMissing('medical_cause_definitions', [
+            'organization_id' => $organization->getKey(),
+            'name' => 'Причина равновесия',
+        ]);
+        self::assertDatabaseMissing('medical_test_cause_links', [
+            'organization_id' => $organization->getKey(),
+            'medical_test_definition_id' => $test->getKey(),
+        ]);
+        self::assertSame(0, MedicalTestCauseLink::query()->where('organization_id', $organization->getKey())->count());
     }
 
     public function test_protocol_lists_large_active_catalog_and_keeps_historical_inactive_tests(): void

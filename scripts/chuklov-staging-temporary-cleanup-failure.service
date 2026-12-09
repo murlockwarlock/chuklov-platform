@@ -1,0 +1,6 @@
+[Unit]
+Description=Record a failed Chuklov staging temporary cleanup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -t chuklov-staging-storage -p daemon.err "temporary cleanup failed; inspect chuklov-staging-temporary-cleanup.service and runtime-cleanup-status"

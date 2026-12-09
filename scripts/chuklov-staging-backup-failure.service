@@ -1,0 +1,6 @@
+[Unit]
+Description=Record a failed Chuklov staging backup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -t chuklov-staging-backup -p daemon.err "scheduled backup failed; inspect chuklov-staging-backup.service and last-backup-status"

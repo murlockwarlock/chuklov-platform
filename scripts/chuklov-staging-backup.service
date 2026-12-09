@@ -1,0 +1,11 @@
+[Unit]
+Description=Chuklov staging PostgreSQL and user-file backup
+After=docker.service
+Requires=docker.service
+OnFailure=chuklov-staging-backup-failure.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/opt/chuklov-staging/shared/.backup-policy.env
+WorkingDirectory=/opt/chuklov-staging/current
+ExecStart=/opt/chuklov-staging/current/scripts/backup.sh

@@ -13,6 +13,7 @@ use App\Modules\Scheduling\Application\ListBookableServices;
 use App\Modules\Scheduling\Application\ScheduleMutationImpactCalculator;
 use App\Modules\Scheduling\Domain\Models\Booking;
 use App\Modules\Scheduling\Domain\Models\SpecialistServiceAssignment;
+use App\Modules\Services\Application\DeleteService;
 use App\Modules\Services\Application\ListPublishedServices;
 use App\Modules\Services\Application\SetServiceActive;
 use App\Modules\Services\Domain\Models\Service;
@@ -67,6 +68,15 @@ final class ServiceArchiveLifecycleTest extends TestCase
 
         $this->expectException(AuthorizationException::class);
         app(SetServiceActive::class)->handle($admin, $otherService, false);
+    }
+
+    public function test_delete_rejects_a_service_with_booking_history(): void
+    {
+        [$organization, $admin, $service] = $this->fixture();
+        app(OrganizationContext::class)->set($organization);
+
+        $this->expectException(ValidationException::class);
+        app(DeleteService::class)->handle($admin, $service);
     }
 
     /** @return array{0: Organization, 1: User, 2: Service, 3: Booking|null} */

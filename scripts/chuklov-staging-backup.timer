@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Chuklov staging backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=10m
+Unit=chuklov-staging-backup.service
+
+[Install]
+WantedBy=timers.target

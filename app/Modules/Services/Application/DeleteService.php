@@ -12,6 +12,7 @@ use App\Modules\Services\Domain\Models\Service;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Auth\Access\AuthorizationException;
+use Throwable;
 
 final readonly class DeleteService
 {
@@ -31,24 +32,30 @@ final readonly class DeleteService
         $this->authorizer->authorize($actor, $organization, OrganizationPermission::ManageServices);
         $organizationId = (int) $organization->getKey();
         $serviceId = (int) $service->getKey();
-        $hasBookings = $service->bookings()->exists();
-        $hasObligations = DB::table('financial_obligations')->where('organization_id', $organizationId)->where('service_id', $serviceId)->exists();
-        if ($hasBookings || $hasObligations) {
-            throw ValidationException::withMessages(['service' => 'Услугу с историей записей или оплат можно только архивировать.']);
-        }
 
-        DB::transaction(function () use ($service, $organizationId, $serviceId, $actor, $organization): void {
+        $imagePath = DB::transaction(function () use ($organizationId, $serviceId, $actor, $organization): ?string {
+            $lockedService = Service::query()
+                ->where('organization_id', $organizationId)
+                ->whereKey($serviceId)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $hasBookings = $lockedService->bookings()->exists();
+            $hasObligations = DB::table('financial_obligations')
+                ->where('organization_id', $organizationId)
+                ->where('service_id', $serviceId)
+                ->exists();
+            if ($hasBookings || $hasObligations) {
+                throw ValidationException::withMessages(['service' => 'Услугу с историей записей или оплат можно только архивировать.']);
+            }
+
             DB::table('payment_provider_offer_mappings')
                 ->where('organization_id', $organizationId)
                 ->where('sellable_type', Service::class)
                 ->where('sellable_id', $serviceId)
                 ->delete();
-            $imagePath = $service->getRawOriginal('image_path');
-            $service->specialistServiceAssignments()->delete();
-            $service->delete();
-            if (is_string($imagePath) && trim($imagePath) !== '') {
-                $this->media->deleteManaged($organizationId, $imagePath);
-            }
+            $imagePath = $lockedService->getRawOriginal('image_path');
+            $lockedService->specialistServiceAssignments()->delete();
+            $lockedService->delete();
             $this->audit->handle(
                 organization: $organization,
                 actor: $actor,
@@ -57,6 +64,16 @@ final readonly class DeleteService
                 targetId: (string) $serviceId,
                 metadata: ['history_checked' => true],
             );
+
+            return is_string($imagePath) && trim($imagePath) !== '' ? $imagePath : null;
         });
+
+        if ($imagePath !== null) {
+            try {
+                $this->media->deleteManaged($organizationId, $imagePath);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
     }
 }

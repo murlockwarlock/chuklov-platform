@@ -10,6 +10,7 @@ use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -57,12 +58,14 @@ final readonly class ImportMedicalClinicalCatalogCsv
             $problemTags = $this->parseDictionary($rows, $problemTags, 'problem_tags');
         }
 
-        $this->catalog->handle($actor, $tests, $causes, $problemTags);
-        if ($importedCauses !== []) {
-            $this->applyCauseBindings($actor, $organizationId, $importedCauses);
-        }
+        return DB::transaction(function () use ($actor, $tests, $causes, $problemTags, $importedCauses, $organizationId, $rows): int {
+            $this->catalog->handle($actor, $tests, $causes, $problemTags);
+            if ($importedCauses !== []) {
+                $this->applyCauseBindings($actor, $organizationId, $importedCauses);
+            }
 
-        return count($rows);
+            return count($rows);
+        });
     }
 
     /** @return list<array<string, string>> */
@@ -301,6 +304,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
             $updates[$nameKey] = [
                 'id' => is_array($current) && is_numeric($current['id'] ?? null) ? (int) $current['id'] : null,
                 'name' => $name,
+                'source_row' => $index + 2,
                 'group_name' => $groupHeader === null ? (is_array($current) ? ($current['group_name'] ?? null) : null) : $this->nullable($row[$groupHeader] ?? null),
                 'is_active' => $this->boolean($row[$activeHeader ?? ''] ?? null, is_array($current) ? (bool) ($current['is_active'] ?? true) : true),
                 'sort_order' => $this->integer($row[$orderHeader ?? ''] ?? null, $index),
@@ -519,36 +523,42 @@ final readonly class ImportMedicalClinicalCatalogCsv
     {
         foreach ($causes as $causeRow) {
             $causeName = trim((string) ($causeRow['name'] ?? ''));
+            $rowNumber = is_numeric($causeRow['source_row'] ?? null) ? (int) $causeRow['source_row'] : null;
             $cause = MedicalCauseDefinition::query()
                 ->where('organization_id', $organizationId)
                 ->where('name', $causeName)
+                ->lockForUpdate()
                 ->first();
             if (! $cause instanceof MedicalCauseDefinition) {
-                throw ValidationException::withMessages(['file' => 'Причина «'.$causeName.'» не найдена после импорта.']);
+                throw $this->bindingError('Причина «'.$causeName.'» не найдена после импорта.', $rowNumber);
             }
             foreach (is_array($causeRow['bindings'] ?? null) ? $causeRow['bindings'] : [] as $binding) {
-                $test = $this->resolveBindingTest($organizationId, (string) ($binding['test'] ?? ''));
-                $scope = $this->resolveBindingScope($test, $binding['subtest'] ?? null, $binding['row'] ?? null);
-                $this->causeLinks->handle($actor, (int) $cause->getKey(), [(int) $test->getKey()], $scope);
+                $test = $this->resolveBindingTest($organizationId, (string) ($binding['test'] ?? ''), $rowNumber);
+                $scope = $this->resolveBindingScope($test, $binding['subtest'] ?? null, $binding['row'] ?? null, $rowNumber);
+                try {
+                    $this->causeLinks->handle($actor, (int) $cause->getKey(), [(int) $test->getKey()], $scope);
+                } catch (ValidationException $exception) {
+                    throw $this->withRowContext($exception, $rowNumber);
+                }
             }
         }
     }
 
-    private function resolveBindingTest(int $organizationId, string $token): MedicalTestDefinition
+    private function resolveBindingTest(int $organizationId, string $token, ?int $rowNumber): MedicalTestDefinition
     {
         $token = trim($token);
-        $query = MedicalTestDefinition::query()->where('organization_id', $organizationId);
+        $query = MedicalTestDefinition::query()->where('organization_id', $organizationId)->lockForUpdate();
         $test = ctype_digit($token)
             ? $query->where('key', sprintf('medical_test_%03d', (int) $token))->first()
             : $query->where(static fn ($query) => $query->where('key', $token)->orWhereRaw('LOWER(name) = ?', [mb_strtolower($token)]))->first();
         if (! $test instanceof MedicalTestDefinition) {
-            throw ValidationException::withMessages(['file' => 'Привязка содержит неизвестный тест «'.$token.'».']);
+            throw $this->bindingError('Привязка содержит неизвестный тест «'.$token.'».', $rowNumber);
         }
 
         return $test;
     }
 
-    private function resolveBindingScope(MedicalTestDefinition $test, mixed $subtest, mixed $row): ?string
+    private function resolveBindingScope(MedicalTestDefinition $test, mixed $subtest, mixed $row, ?int $rowNumber): ?string
     {
         $subtestKey = trim((string) ($subtest ?? ''));
         $rowKey = trim((string) ($row ?? ''));
@@ -557,7 +567,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
             $foundSubtest = collect(is_array($configuration['subtests'] ?? null) ? $configuration['subtests'] : [])
                 ->first(static fn (mixed $item): bool => is_array($item) && (string) ($item['key'] ?? '') === $subtestKey);
             if (! is_array($foundSubtest)) {
-                throw ValidationException::withMessages(['file' => 'Привязка содержит неизвестный подтест «'.$subtestKey.'» теста «'.$test->name.'».']);
+                throw $this->bindingError('Привязка содержит неизвестный подтест «'.$subtestKey.'» теста «'.$test->name.'».', $rowNumber);
             }
             if ($rowKey !== '') {
                 $rows = [
@@ -566,7 +576,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
                     ...(is_array($foundSubtest['feelings'] ?? null) ? $foundSubtest['feelings'] : []),
                 ];
                 if (! collect($rows)->contains(static fn (mixed $item): bool => is_array($item) && (string) ($item['key'] ?? '') === $rowKey)) {
-                    throw ValidationException::withMessages(['file' => 'Привязка содержит неизвестную строку «'.$rowKey.'» подтеста «'.$subtestKey.'».']);
+                    throw $this->bindingError('Привязка содержит неизвестную строку «'.$rowKey.'» подтеста «'.$subtestKey.'».', $rowNumber);
                 }
                 return $rowKey;
             }
@@ -579,11 +589,38 @@ final readonly class ImportMedicalClinicalCatalogCsv
                 ...(is_array($configuration['feelings'] ?? null) ? $configuration['feelings'] : []),
             ];
             if (! collect($rows)->contains(static fn (mixed $item): bool => is_array($item) && (string) ($item['key'] ?? '') === $rowKey)) {
-                throw ValidationException::withMessages(['file' => 'Привязка содержит неизвестную строку «'.$rowKey.'» теста «'.$test->name.'».']);
+                throw $this->bindingError('Привязка содержит неизвестную строку «'.$rowKey.'» теста «'.$test->name.'».', $rowNumber);
             }
             return $rowKey;
         }
 
         return null;
+    }
+
+    private function bindingError(string $message, ?int $rowNumber): ValidationException
+    {
+        return ValidationException::withMessages(['file' => $this->prefixRow($message, $rowNumber)]);
+    }
+
+    private function withRowContext(ValidationException $exception, ?int $rowNumber): ValidationException
+    {
+        if ($rowNumber === null || $rowNumber < 1) {
+            return $exception;
+        }
+
+        $errors = [];
+        foreach ($exception->errors() as $key => $messages) {
+            $errors[$key] = array_map(
+                fn (mixed $message): string => $this->prefixRow((string) $message, $rowNumber),
+                is_array($messages) ? $messages : [(string) $messages],
+            );
+        }
+
+        return ValidationException::withMessages($errors);
+    }
+
+    private function prefixRow(string $message, ?int $rowNumber): string
+    {
+        return $rowNumber !== null && $rowNumber > 0 ? 'Строка '.$rowNumber.': '.$message : $message;
     }
 }
