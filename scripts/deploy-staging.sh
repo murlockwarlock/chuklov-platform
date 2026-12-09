@@ -52,7 +52,7 @@ fi
 
 revision="${1:-}"
 expected_revision="${2:-}"
-deployment_ref="${STAGING_DEPLOY_REF:-origin/main}"
+deployment_ref="${STAGING_DEPLOY_REF_OVERRIDE:-${STAGING_DEPLOY_REF:-origin/main}}"
 
 if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
     echo "Usage: scripts/deploy-staging.sh <40-character-revision> [expected-current-revision]" >&2
