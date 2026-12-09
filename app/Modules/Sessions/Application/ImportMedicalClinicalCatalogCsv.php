@@ -285,7 +285,9 @@ final readonly class ImportMedicalClinicalCatalogCsv
         $activeHeader = $this->optionalHeader($rows, ['активна', 'активен', 'active']);
         $orderHeader = $this->optionalHeader($rows, ['порядок', 'order', 'sort order']);
         $bindingsHeader = $section === 'causes' ? $this->optionalHeader($rows, ['привязки', 'привязка', 'bindings', 'binding']) : null;
-        $existingByName = collect($existing)->filter('is_array')->keyBy(fn (array $row): string => $this->nameKey((string) ($row['name'] ?? '')));
+        $existingByName = collect($existing)
+            ->filter(static fn (mixed $row): bool => is_array($row))
+            ->keyBy(fn (array $row): string => $this->nameKey((string) ($row['name'] ?? '')));
         $seen = [];
         $updates = [];
         foreach ($rows as $index => $row) {
