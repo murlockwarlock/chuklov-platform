@@ -210,8 +210,7 @@ final class ClinicalTestProtocol
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
             ->action(function (array $data, Component $livewire): void {
-                $formState = $livewire->form->getState();
-                $testResults = $formState['test_results'] ?? [];
+                $testResults = $livewire->data['test_results'] ?? [];
                 if (! is_array($testResults)) {
                     return;
                 }
