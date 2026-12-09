@@ -149,6 +149,13 @@ function authenticateWithTelegram(automatic = false): void {
 
     authForm.post(props.auth.telegramAuthUrl, {
         preserveScroll: true,
+        onSuccess: (page) => {
+            const nextAuth = page.props.auth as { telegramAuthError?: string | null } | undefined;
+
+            if (nextAuth?.telegramAuthError) {
+                failTelegramMiniAppAuthentication();
+            }
+        },
         onError: () => {
             failTelegramMiniAppAuthentication();
         },
