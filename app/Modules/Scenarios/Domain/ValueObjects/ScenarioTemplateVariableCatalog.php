@@ -204,7 +204,7 @@ final class ScenarioTemplateVariableCatalog
             'payment.reason' => 'Причина сверки платежа',
             'payment.client_label' => 'Клиент платежа',
             'payment.message' => 'Сообщение о платеже',
-            'payment.survey_url' => 'Ссылка на диагностический тест',
+            'payment.survey_url' => 'Ссылка на тестирование',
             'payment.crm_url' => 'Ссылка на сверку платежа',
             'fulfillment.product_name' => 'Название продукта',
             'fulfillment.status_label' => 'Статус выдачи доступа',
