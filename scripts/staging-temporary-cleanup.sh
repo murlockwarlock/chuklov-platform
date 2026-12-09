@@ -32,10 +32,31 @@ if [[ "$temporary_root" != "$expected_root" || ! "$age_hours" =~ ^[1-9][0-9]*$ ]
     echo 'Temporary cleanup policy is invalid.' >&2
     exit 2
 fi
-if ! command -v fuser > /dev/null 2>&1; then
-    echo 'fuser is required; refusing to remove temporary files.' >&2
+if ! command -v fuser > /dev/null 2>&1 && ! command -v lsof > /dev/null 2>&1; then
+    echo 'fuser or lsof is required; refusing to remove temporary files.' >&2
     exit 1
 fi
+
+file_is_open() {
+    local path="$1"
+    local lsof_output=''
+    local status=0
+
+    if command -v fuser > /dev/null 2>&1; then
+        fuser -s -- "$path" > /dev/null 2>&1 || status=$?
+        if (( status > 1 )); then
+            return 0
+        fi
+        (( status == 0 ))
+        return
+    fi
+
+    lsof_output="$(lsof -t -- "$path" 2> /dev/null)" || status=$?
+    if (( status > 1 )); then
+        return 0
+    fi
+    [[ -n "$lsof_output" ]]
+}
 if [[ ! -d "$temporary_root" ]]; then
     echo "Temporary storage root is missing: $temporary_root" >&2
     exit 1
@@ -60,13 +81,8 @@ for directory in "${directories[@]}"; do
     [[ -d "$directory" ]] || continue
     while IFS= read -r -d '' file; do
         scanned=$((scanned + 1))
-        if fuser -s "$file" > /dev/null 2>&1; then
+        if file_is_open "$file"; then
             skipped_open=$((skipped_open + 1))
-            continue
-        fi
-        fuser_status=$?
-        if (( fuser_status > 1 )); then
-            errors=$((errors + 1))
             continue
         fi
         candidates=$((candidates + 1))
