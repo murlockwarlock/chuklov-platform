@@ -643,6 +643,30 @@ tar -xf "$archive" -C "$release"
 printf '%s\n' "$revision" > "$release/REVISION"
 ln -s /app/storage/app/public "$release/public/storage"
 
+prepare_runtime_paths() {
+    local runtime_path
+
+    for runtime_path in \
+        "$root/shared/storage/app/private" \
+        "$root/shared/storage/app/public" \
+        "$root/shared/storage/framework/cache/data" \
+        "$root/shared/storage/framework/sessions" \
+        "$root/shared/storage/framework/views" \
+        "$root/shared/storage/framework/tmp" \
+        "$root/shared/storage/framework/nginx/client" \
+        "$root/shared/storage/framework/nginx/proxy" \
+        "$root/shared/storage/framework/nginx/fastcgi" \
+        "$root/shared/storage/framework/nginx/uwsgi" \
+        "$root/shared/storage/framework/nginx/scgi" \
+        "$root/shared/storage/inertia-devtools" \
+        "$root/shared/storage/logs" \
+        "$root/shared/bootstrap-cache"; do
+        install -d -m 0770 -o 33 -g 33 "$runtime_path"
+    done
+}
+
+prepare_runtime_paths
+
 docker build -t "chuklov-staging-app:$revision" -f "$release/docker/php/Dockerfile" "$release"
 candidate_build_cache="$(mktemp -d)"
 if [[ -L "$composer_cache" || ( -e "$composer_cache" && ! -d "$composer_cache" ) ]]; then
@@ -890,20 +914,7 @@ runtime_compose=(docker compose --project-name "$project" --env-file "$environme
 "${runtime_compose[@]}" run --rm --no-deps app php artisan schedule:clear-cache < /dev/null
 
 prepare_runtime_ownership() {
-    local runtime_path
-
-    for runtime_path in \
-        "$root/shared/storage/app/private" \
-        "$root/shared/storage/app/public" \
-        "$root/shared/storage/framework/cache/data" \
-        "$root/shared/storage/framework/sessions" \
-        "$root/shared/storage/framework/views" \
-        "$root/shared/storage/inertia-devtools" \
-        "$root/shared/storage/logs" \
-        "$root/shared/bootstrap-cache"; do
-        install -d -m 0770 -o 33 -g 33 "$runtime_path"
-    done
-
+    prepare_runtime_paths
     chown -R 33:33 "$root/shared/storage" "$root/shared/bootstrap-cache"
     chmod 0711 \
         "$root/shared/storage" \
