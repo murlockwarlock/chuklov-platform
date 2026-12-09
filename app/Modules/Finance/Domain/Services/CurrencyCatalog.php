@@ -20,6 +20,7 @@ final class CurrencyCatalog
         'THB' => ['scale' => 2, 'name' => 'Тайский бат'],
         'TRY' => ['scale' => 2, 'name' => 'Турецкая лира'],
         'USD' => ['scale' => 2, 'name' => 'Доллар США'],
+        'USDT' => ['scale' => 2, 'name' => 'Tether (USDT)'],
     ];
 
     public function definition(mixed $currency): CurrencyDefinition

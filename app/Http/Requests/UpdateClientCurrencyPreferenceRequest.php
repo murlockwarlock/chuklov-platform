@@ -14,6 +14,6 @@ final class UpdateClientCurrencyPreferenceRequest extends FormRequest
     /** @return array<string, list<string>> */
     public function rules(): array
     {
-        return ['preferred_currency' => ['present', 'nullable', 'string', 'size:3']];
+        return ['preferred_currency' => ['present', 'nullable', 'string', 'regex:/^[A-Z]{3,4}$/']];
     }
 }

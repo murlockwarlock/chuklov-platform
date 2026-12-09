@@ -745,7 +745,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                         ->required(),
                     FileUpload::make('file')
                         ->label(__('CSV/XLSX-файл'))
-                        ->helperText(__('Тесты: «Название теста», «Раздел», «Значение», «Нарушение», «Активен», «Порядок теста», «Порядок значения». Причины и категории: «Название», «Группа», «Активна», «Порядок». До 2 МБ.'))
+                        ->helperText(__('Тесты: «Название теста», «Раздел», «Значение», «Нарушение», «Активен», «Порядок теста», «Порядок значения». Причины и категории: «Название», «Группа», «Активна», «Порядок». Для причин необязательно «Привязки»: тест/подтест/строка; несколько привязок разделяйте |. До 2 МБ.'))
                         ->acceptedFileTypes(['text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
                         ->maxSize(2048)
                         ->storeFiles(false)

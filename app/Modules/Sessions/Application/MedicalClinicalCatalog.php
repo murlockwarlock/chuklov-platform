@@ -64,9 +64,7 @@ final class MedicalClinicalCatalog
     {
         return MedicalTestDefinition::query()
             ->where('organization_id', $organizationId)
-            ->where(static fn ($query) => $query
-                ->where('is_active', true)
-                ->orWhereNotNull('test_type'))
+            ->where('is_active', true)
             ->with(['values', 'causeLinks'])
             ->orderByRaw("case when catalog_set = 'main' then 0 when catalog_set = 'specialized' then 1 else 2 end")
             ->orderBy('sort_order')

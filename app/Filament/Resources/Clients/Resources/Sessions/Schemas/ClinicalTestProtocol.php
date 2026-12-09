@@ -319,7 +319,7 @@ final class ClinicalTestProtocol
                     ToggleButtons::make('structured.general_index.after')->label(__('После сеанса'))->options([0 => '0', 1 => '1', 2 => '2', 3 => '3'])->inline(),
                 ])
                 ->columns(2)
-                ->visible(fn (): bool => $test->type() !== MedicalTestType::T2)
+                ->visible(fn (): bool => $test->type() !== MedicalTestType::T2 && ! self::autoIndexesFromRows($test))
                 ->columnSpanFull(),
             self::phaseGroup('before', __('До сеанса'), $test),
             self::phaseGroup('after', __('После сеанса'), $test),
@@ -328,6 +328,12 @@ final class ClinicalTestProtocol
                 ->content(fn (Get $get): string => self::warnings($get))
                 ->extraAttributes(['class' => 'text-amber-700'])
                 ->visible(fn (Get $get): bool => self::warnings($get) !== '')
+                ->columnSpanFull(),
+            Placeholder::make('critical_energy_warning')
+                ->hiddenLabel()
+                ->content(__('критически мало'))
+                ->extraAttributes(['class' => 'text-red-700 font-semibold'])
+                ->visible(fn (Get $get): bool => str_contains(mb_strtolower(self::warnings($get), 'UTF-8'), 'критически мало'))
                 ->columnSpanFull(),
             Textarea::make('correction_point')
                 ->label(__('Точка коррекции'))
@@ -340,6 +346,14 @@ final class ClinicalTestProtocol
                 ->inline()
                 ->visible(fn (): bool => is_array(self::sessionConfiguration($test)['violation_types'] ?? null) && self::sessionConfiguration($test)['violation_types'] !== []),
         ];
+    }
+
+    private static function autoIndexesFromRows(MedicalTestDefinition $test): bool
+    {
+        $configuration = self::sessionConfiguration($test);
+        $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
+
+        return (bool) ($rules['auto_index_from_tone'] ?? false);
     }
 
     /** @return list<\Filament\Schemas\Components\Component> */
@@ -774,10 +788,20 @@ final class ClinicalTestProtocol
             Hidden::make('tone_options')->dehydrated(),
             Hidden::make('finding_options')->dehydrated(),
             Hidden::make('answer_options')->dehydrated(),
+            Hidden::make('tor_options')->dehydrated(),
+            Hidden::make('tag_options')->dehydrated(),
+            Hidden::make('tag_hints')->dehydrated(),
+            Hidden::make('tag_selection_enabled')->dehydrated(),
+            Hidden::make('symptom_options')->dehydrated(),
+            Hidden::make('pain_enabled')->dehydrated(),
             Hidden::make('angle_enabled')->dehydrated(),
+            Hidden::make('angle_min')->dehydrated(),
+            Hidden::make('angle_max')->dehydrated(),
             Hidden::make('unit_options')->dehydrated(),
             Hidden::make('phase_options')->dehydrated(),
             Hidden::make('fixed_movement_phase')->dehydrated(),
+            Hidden::make('measurement_min')->dehydrated(),
+            Hidden::make('measurement_max')->dehydrated(),
             Placeholder::make('label_display')->hiddenLabel()->content(fn (Get $get): string => (string) $get('label'))->columnSpanFull(),
             Placeholder::make('linked_segment_display')->hiddenLabel()->content(fn (Get $get): string => filled($get('linked_segment')) ? __('Связанный сегмент: :segment', ['segment' => $get('linked_segment')]) : '')->visible(fn (Get $get): bool => filled($get('linked_segment')))->columnSpanFull(),
             ToggleButtons::make('index')->label(__('Индекс'))->options([0 => '0', 1 => '1', 2 => '2', 3 => '3'])->inline()->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
@@ -785,14 +809,14 @@ final class ClinicalTestProtocol
                     self::clearCauses($set);
                 }
             })->visible(fn (Get $get): bool => (bool) $get('index_enabled')),
-            Select::make('tone')->label(__('Тонус'))->options(fn (Get $get): array => self::toneOptions($get('tone_options')))->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && (int) ($get('index') ?? 0) > 0)->live(),
+            Select::make('tone')->label(__('Тонус'))->options(fn (Get $get): array => self::toneOptions($get('tone_options')))->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) > 0))->live(),
             Placeholder::make('traction_warning')->hiddenLabel()->content(__('вытяжение в этом отделе не делать'))->extraAttributes(['class' => 'text-amber-700 font-semibold'])->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && in_array(mb_strtolower(trim((string) $get('tone')), 'UTF-8'), ['hypotone', 'гипотонус'], true))->columnSpanFull(),
             Select::make('finding')->label(__('Находка'))->options(fn (Get $get): array => self::findingOptions($get('finding_options')))->visible(fn (Get $get): bool => in_array($get('input_mode'), ['finding', 'finding_list'], true))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if (! filled($state)) {
                     self::clearCauses($set);
                 }
             }),
-            ToggleButtons::make('answer')->label(__('Ответ'))->options(fn (Get $get): array => self::answerOptions($get('answer_options')))->inline()->visible(fn (Get $get): bool => in_array($get('input_mode'), ['yesno', 'finding_list'], true))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            ToggleButtons::make('answer')->label(__('Ответ'))->options(fn (Get $get): array => self::answerOptions($get('answer_options')))->inline()->visible(fn (Get $get): bool => in_array($get('input_mode'), ['yesno', 'finding_list', 'energy_chakra'], true))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if ((string) $state !== 'yes') {
                     self::clearCauses($set);
                 }
@@ -808,8 +832,8 @@ final class ClinicalTestProtocol
                 ->nullable()
                 ->visible(fn (Get $get): bool => $get('input_mode') === 'visual')
                 ->live(),
-            TextInput::make('angle')->label(__('Угол, °'))->numeric()->minValue(0)->maxValue(180)->visible(fn (Get $get): bool => $get('input_mode') === 'mobility' && (bool) ($get('angle_enabled') ?? true)),
-            TextInput::make('measurement')->label(__('Замер'))->numeric()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
+            TextInput::make('angle')->label(__('Угол, °'))->numeric()->minValue(fn (Get $get): int|float => is_numeric($get('angle_min')) ? (float) $get('angle_min') : 0)->maxValue(fn (Get $get): int|float => is_numeric($get('angle_max')) ? (float) $get('angle_max') : 180)->visible(fn (Get $get): bool => $get('input_mode') === 'mobility' && (bool) ($get('angle_enabled') ?? true)),
+            TextInput::make('measurement')->label(__('Замер'))->numeric()->minValue(fn (Get $get): int|float|null => is_numeric($get('measurement_min')) ? (float) $get('measurement_min') : null)->maxValue(fn (Get $get): int|float|null => is_numeric($get('measurement_max')) ? (float) $get('measurement_max') : null)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
             Select::make('unit')->label(__('Единица'))->options(fn (Get $get): array => self::simpleOptions($get('unit_options')))->nullable()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
             Select::make('movement_phase')
                 ->label(__('Фаза движения'))
@@ -826,8 +850,17 @@ final class ClinicalTestProtocol
             TextInput::make('degrees')->label(__('Градусы'))->numeric()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
             Textarea::make('additional_answers')->label(__('Дополнительные ответы'))->rows(2)->maxLength(2000)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
             TextInput::make('pain_point')->label(__('Болевая точка'))->maxLength(255)->visible(fn (Get $get): bool => $get('input_mode') === 'pain_point'),
+            TextInput::make('pain_intensity')->label(__('Боль, 0–10'))->numeric()->minValue(0)->maxValue(10)->visible(fn (Get $get): bool => (bool) $get('pain_enabled')),
+            Select::make('symptoms')->label(__('Симптомы'))->options(fn (Get $get): array => self::simpleOptions($get('symptom_options')))->multiple()->searchable()->visible(fn (Get $get): bool => (array) $get('symptom_options') !== []),
+            ToggleButtons::make('chakra_tor')->label(__('Тор вращения чакры'))->options(fn (Get $get): array => self::simpleOptions($get('tor_options')))->inline()->visible(fn (Get $get): bool => $get('input_mode') === 'energy_chakra' && (array) $get('tor_options') !== []),
+            Select::make('tag_keys')->label(__('Теги'))->options(fn (Get $get): array => self::simpleOptions($get('tag_options')))->multiple()->searchable()->visible(fn (Get $get): bool => (array) $get('tag_options') !== []),
+            Placeholder::make('tag_hints_display')
+                ->label(__('Утверждённые теги'))
+                ->content(fn (Get $get): string => implode(', ', array_values(array_filter(array_map('strval', (array) $get('tag_hints'))))))
+                ->visible(fn (Get $get): bool => (array) $get('tag_hints') !== [])
+                ->columnSpanFull(),
             Select::make('violation_type')->label(__('Тип нарушения'))->options(['механическое' => __('Механическое'), 'информационное' => __('Информационное')])->visible(fn (Get $get): bool => $get('input_mode') === 'violation_type'),
-            Select::make('cause_ids')->label(__('Причины'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->visible(fn (Get $get): bool => self::rowNeedsCauses($get))->live(),
+            Select::make('cause_ids')->label(__('Причины по результатам тестов'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->visible(fn (Get $get): bool => self::rowNeedsCauses($get))->live(),
             Select::make('primary_cause_ids')->label(__('Главные причины'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->helperText(__('До шести причин на регион.'))->visible(fn (Get $get): bool => self::rowNeedsCauses($get) && is_array($get('cause_ids')) && $get('cause_ids') !== []),
         ];
     }
@@ -835,12 +868,17 @@ final class ClinicalTestProtocol
     private static function rowNeedsCauses(Get $get): bool
     {
         $finding = mb_strtolower(trim((string) $get('finding')), 'UTF-8');
+        $tone = mb_strtolower(trim((string) $get('tone')), 'UTF-8');
+        $answer = mb_strtolower(trim((string) $get('answer')), 'UTF-8');
 
         return (int) ($get('index') ?? 0) > 0
             || (bool) $get('marked')
-            || in_array((string) $get('answer'), ['yes', 'да'], true)
+            || in_array($answer, ['yes', 'да'], true)
+            || ($answer !== '' && ! in_array($answer, ['no', 'нет', 'normal', 'норма'], true))
+            || in_array($tone, ['weakness', 'слабость', 'hypotone', 'гипотонус'], true)
             || ($finding !== '' && ! in_array($finding, ['normal', 'none', 'нет', 'норма'], true))
-            || in_array((string) $get('deviation'), ['yes', 'да', 'true', '1', 'deviation', 'abnormal'], true);
+            || in_array((string) $get('deviation'), ['yes', 'да', 'true', '1', 'deviation', 'abnormal'], true)
+            || ((bool) $get('tag_selection_enabled') && (array) $get('allowed_cause_ids') !== []);
     }
 
     private static function clearCauses(Set $set): void
@@ -1042,32 +1080,54 @@ final class ClinicalTestProtocol
             'index_enabled' => (bool) ($row['index_enabled'] ?? ! in_array($type, [MedicalTestType::T4, MedicalTestType::T5, MedicalTestType::T11, MedicalTestType::T12], true)),
             'input_mode' => $inputMode,
             'tone_options' => is_array($row['tone_options'] ?? ($configuration['tone_options'] ?? null))
-                ? array_values($row['tone_options'] ?? $configuration['tone_options'])
+                ? ($row['tone_options'] ?? $configuration['tone_options'])
                 : [],
             'finding_options' => is_array($row['finding_options'] ?? ($configuration['finding_options'] ?? null))
-                ? array_values($row['finding_options'] ?? $configuration['finding_options'])
+                ? ($row['finding_options'] ?? $configuration['finding_options'])
                 : [],
             'answer_options' => is_array($row['answer_options'] ?? ($configuration['answer_options'] ?? null))
-                ? array_values($row['answer_options'] ?? $configuration['answer_options'])
+                ? ($row['answer_options'] ?? $configuration['answer_options'])
                 : [],
+            'tor_options' => is_array($row['tor_options'] ?? ($configuration['tor_options'] ?? null))
+                ? ($row['tor_options'] ?? $configuration['tor_options'])
+                : [],
+            'tag_options' => is_array($row['tag_options'] ?? ($configuration['tag_options'] ?? null))
+                ? ($row['tag_options'] ?? $configuration['tag_options'])
+                : [],
+            'symptom_options' => is_array($row['symptom_options'] ?? ($configuration['symptom_options'] ?? null))
+                ? ($row['symptom_options'] ?? $configuration['symptom_options'])
+                : [],
+            'pain_enabled' => (bool) ($row['pain_enabled'] ?? ($configuration['pain_enabled'] ?? false)),
             'unit_options' => is_array($row['unit_options'] ?? ($configuration['measurement_units'] ?? null))
-                ? array_values($row['unit_options'] ?? $configuration['measurement_units'])
+                ? ($row['unit_options'] ?? $configuration['measurement_units'])
                 : [],
             'phase_options' => is_array($row['phase_options'] ?? ($configuration['movement_phases'] ?? null))
-                ? array_values($row['phase_options'] ?? $configuration['movement_phases'])
+                ? ($row['phase_options'] ?? $configuration['movement_phases'])
                 : [],
             'allowed_cause_ids' => is_array($row['cause_ids'] ?? null) ? array_values($row['cause_ids']) : [],
-            'deviation_options' => is_array($row['deviation_options'] ?? null) ? array_values($row['deviation_options']) : [],
+            'deviation_options' => is_array($row['deviation_options'] ?? null) ? $row['deviation_options'] : [],
             'angle_enabled' => (bool) ($row['angle_enabled'] ?? true),
             'index' => null,
             'tone' => null,
             'finding' => null,
             'answer' => null,
+            'chakra_tor' => null,
+            'symptoms' => [],
+            'tag_keys' => [],
+            'tag_hints' => is_array($row['tag_hints'] ?? ($configuration['tag_hints'] ?? null))
+                ? array_values($row['tag_hints'] ?? $configuration['tag_hints'])
+                : [],
+            'tag_selection_enabled' => (bool) ($row['tag_selection_enabled'] ?? ($configuration['tag_selection_enabled'] ?? false)),
+            'pain_intensity' => null,
             'marked' => false,
             'deviation' => null,
             'angle' => null,
+            'angle_min' => is_numeric($row['angle_min'] ?? null) ? (float) $row['angle_min'] : 0,
+            'angle_max' => is_numeric($row['angle_max'] ?? null) ? (float) $row['angle_max'] : 180,
             'pain_point' => null,
             'measurement' => null,
+            'measurement_min' => is_numeric($row['measurement_min'] ?? null) ? (float) $row['measurement_min'] : null,
+            'measurement_max' => is_numeric($row['measurement_max'] ?? null) ? (float) $row['measurement_max'] : null,
             'measurement_value' => null,
             'degrees' => null,
             'movement_phase' => $row['fixed_movement_phase'] ?? null,

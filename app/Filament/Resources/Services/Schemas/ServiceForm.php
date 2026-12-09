@@ -9,6 +9,7 @@ use App\Modules\Finance\Application\FinanceAuthorization;
 use App\Modules\Finance\Domain\Services\CurrencyCatalog;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Services\Application\ServiceImageUrlResolver;
+use App\Modules\Services\Application\ServiceCategoryCatalog;
 use App\Modules\Services\Domain\Enums\CatalogItemType;
 use App\Modules\Services\Domain\Enums\ServicePaymentRequirement;
 use App\Modules\Services\Domain\Models\Service;
@@ -50,9 +51,20 @@ class ServiceForm
                             ->required()
                             ->default(CatalogItemType::Service->value)
                             ->live(),
-                        TextInput::make('category')
+                        Select::make('category')
                             ->label(__('Категория'))
-                            ->maxLength(120),
+                            ->options(function (?Service $record): array {
+                                $options = app(ServiceCategoryCatalog::class)->options(app(OrganizationContext::class)->organization());
+                                $current = is_string($record?->category) ? trim($record->category) : '';
+                                if ($current !== '' && ! isset($options[$current])) {
+                                    $options[$current] = $current;
+                                }
+
+                                return $options;
+                            })
+                            ->searchable()
+                            ->nullable()
+                            ->helperText(__('Список категорий ведётся администратором в «Категории услуг».')),
                         Toggle::make('is_active')
                             ->label(fn (Get $get): string => self::activeLabel($get('catalog_type')))
                             ->required()

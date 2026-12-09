@@ -19,6 +19,7 @@ final class NormalizeSpecialistContacts
         mixed $phoneVisible,
         mixed $emailVisible,
         mixed $telegramVisible,
+        mixed $instagram,
         ?string $country,
     ): SpecialistContactProfile {
         $normalizedPhone = $this->nullableString($phone);
@@ -47,6 +48,7 @@ final class NormalizeSpecialistContacts
             phone: $normalizedPhone,
             email: $normalizedEmail,
             telegram: $this->telegram($telegram),
+            instagram: $this->instagram($instagram),
             phoneVisible: (bool) $phoneVisible,
             emailVisible: (bool) $emailVisible,
             telegramVisible: (bool) $telegramVisible,
@@ -70,6 +72,29 @@ final class NormalizeSpecialistContacts
         if ($username === null) {
             throw ValidationException::withMessages([
                 'telegram' => ['Укажите username или ссылку на профиль Telegram, например @username.'],
+            ]);
+        }
+
+        return '@'.$username;
+    }
+
+    private function instagram(mixed $value): ?string
+    {
+        $value = $this->nullableString($value);
+        if ($value === null) {
+            return null;
+        }
+
+        $username = null;
+        if (preg_match('/\A@?([A-Za-z0-9._]{1,30})\z/', $value, $matches) === 1) {
+            $username = $matches[1];
+        } elseif (preg_match('~\Ahttps://(?:www\.)?instagram\.com/([A-Za-z0-9._]{1,30})/?\z~i', $value, $matches) === 1) {
+            $username = $matches[1];
+        }
+
+        if ($username === null) {
+            throw ValidationException::withMessages([
+                'instagram' => ['Укажите username или ссылку на профиль Instagram.'],
             ]);
         }
 

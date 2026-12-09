@@ -5,10 +5,12 @@ import AppShell from '../../Components/Portal/AppShell.vue';
 import PortalIcon from '../../Components/Portal/PortalIcon.vue';
 import PortalPageHeader from '../../Components/Portal/PortalPageHeader.vue';
 import { usePortalLocale } from '../../composables/usePortalLocale';
+import { resolveClientRuntime } from '../../runtime/clientRuntime';
 import type { PortalShell } from '../../types/portal';
 
 const props = defineProps<{ portal: PortalShell; logoutUrl: string }>();
 const { t } = usePortalLocale();
+const showSpecialists = resolveClientRuntime() === 'telegram-mini-app';
 const logoutForm = useForm({});
 const logoutError = ref<string | null>(null);
 
@@ -49,6 +51,17 @@ function logout(): void {
           class="portal-list__row"
         >
           <strong class="portal-list__title">{{ t('bookings.title') }}</strong>
+          <PortalIcon
+            name="arrow"
+            class="portal-list__chevron"
+          />
+        </Link>
+        <Link
+          v-if="showSpecialists"
+          :href="props.portal.urls.specialists"
+          class="portal-list__row"
+        >
+          <strong class="portal-list__title">{{ t('specialists.title') }}</strong>
           <PortalIcon
             name="arrow"
             class="portal-list__chevron"

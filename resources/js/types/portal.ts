@@ -3,6 +3,7 @@ export type PortalLocale = 'ru' | 'en';
 export type PortalUrls = {
     home: string;
     services: string;
+    specialists: string;
     bookings: string;
     health: string;
     more: string;

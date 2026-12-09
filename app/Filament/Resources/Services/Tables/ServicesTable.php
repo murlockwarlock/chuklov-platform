@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Modules\Finance\Domain\ValueObjects\Money;
 use App\Modules\Scheduling\Application\ScheduleMutationImpactCalculator;
 use App\Modules\Services\Application\SetServiceActive;
+use App\Modules\Services\Application\DeleteService;
 use App\Modules\Services\Domain\Enums\CatalogItemType;
 use App\Modules\Services\Domain\Models\Service;
 use Filament\Actions\Action;
@@ -17,6 +18,7 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Table;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Throwable;
@@ -121,6 +123,25 @@ class ServicesTable
                             $mapped = FormValidationFeedback::unexpectedForAction($exception, $action);
                             FormValidationFeedback::notifyValidation($mapped);
                             throw $mapped;
+                        }
+                    }),
+                Action::make('deleteForever')
+                    ->label(__('Удалить навсегда'))
+                    ->color('danger')
+                    ->icon('heroicon-o-trash')
+                    ->requiresConfirmation()
+                    ->modalHeading(__('Удалить услугу навсегда?'))
+                    ->modalDescription(__('Удаление доступно только услуге без записей и оплат. Историю удалить нельзя.'))
+                    ->visible(fn (Service $record): bool => ! $record->bookings()->exists() && ! DB::table('financial_obligations')->where('organization_id', $record->organization_id)->where('service_id', $record->getKey())->exists())
+                    ->action(function (Action $action, Service $record): void {
+                        $actor = auth()->user();
+                        abort_unless($actor instanceof User, 403);
+                        try {
+                            app(DeleteService::class)->handle($actor, $record);
+                            Notification::make()->success()->title(__('Услуга удалена'))->send();
+                        } catch (ValidationException $exception) {
+                            Notification::make()->danger()->title((string) collect($exception->errors())->flatten()->first())->send();
+                            throw $exception;
                         }
                     }),
                 Action::make('restore')

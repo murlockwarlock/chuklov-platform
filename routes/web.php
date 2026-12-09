@@ -46,6 +46,7 @@ use App\Http\Controllers\Portal\ReferralRedirectController;
 use App\Http\Controllers\Portal\SectionController;
 use App\Http\Controllers\Portal\ServiceIndexController;
 use App\Http\Controllers\Portal\SpecialistController;
+use App\Http\Controllers\Portal\SpecialistsController;
 use App\Http\Controllers\Portal\SurveyController;
 use App\Http\Controllers\Portal\TelegramAuthenticationController;
 use App\Http\Controllers\Portal\TelegramLinkController;
@@ -133,6 +134,7 @@ Route::middleware(ResolveOrganization::class)->group(function (): void {
             ->name('portal.referral');
         Route::get('/', HomeController::class)->name('portal.home');
         Route::get('/portal/services', ServiceIndexController::class)->name('portal.services.index');
+        Route::get('/portal/specialists', SpecialistsController::class)->name('portal.specialists.index');
         Route::get('/gift-certificates/claim', [GiftCertificateClaimController::class, 'show'])
             ->name('gift-certificates.claim');
         Route::post('/gift-certificates/claim/preview', [GiftCertificateClaimController::class, 'preview'])

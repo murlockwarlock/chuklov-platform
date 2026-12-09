@@ -150,6 +150,7 @@ class CreateSpecialist
             phone: $attributes['phone'] ?? null,
             email: $attributes['email'] ?? null,
             telegram: $attributes['telegram'] ?? null,
+            instagram: $attributes['instagram'] ?? null,
             phoneVisible: $attributes['phone_visible'] ?? false,
             emailVisible: $attributes['email_visible'] ?? false,
             telegramVisible: $attributes['telegram_visible'] ?? false,

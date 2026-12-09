@@ -35,6 +35,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'phone',
     'email',
     'telegram',
+    'instagram',
     'phone_visible',
     'email_visible',
     'telegram_visible',

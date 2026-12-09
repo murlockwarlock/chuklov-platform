@@ -1,18 +1,10 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
 import AppShell from '../../Components/Portal/AppShell.vue';
-import PortalIcon from '../../Components/Portal/PortalIcon.vue';
 import PortalPageHeader from '../../Components/Portal/PortalPageHeader.vue';
 import { usePortalLocale } from '../../composables/usePortalLocale';
-import type { PortalIconName, PortalShell } from '../../types/portal';
+import type { PortalShell } from '../../types/portal';
 import { formatServiceText } from '../../utils/formatServiceText';
-
-type Contact = {
-    type: string;
-    label: string;
-    value: string;
-    url: string;
-};
 
 type Service = {
     id: number;
@@ -35,7 +27,6 @@ type Specialist = {
     bio: string | null;
     country: string | null;
     city: string | null;
-    contacts: Contact[];
     services: Service[];
     bookingUrl: string;
 };
@@ -58,22 +49,19 @@ function initials(name: string): string {
         .join('') || '?';
 }
 
-function contactIcon(type: string): PortalIconName {
-    return type === 'email' ? 'mail' : type === 'telegram' ? 'telegram' : 'phone';
-}
 </script>
 
 <template>
   <AppShell
     :title="props.specialist.displayName"
     :portal="props.portal"
-    active="bookings"
+    active="more"
   >
     <section class="portal-container portal-container--narrow portal-stack portal-stack--loose">
       <PortalPageHeader
         :title="props.specialist.displayName"
         :back-href="props.urls.back"
-        :back-label="t('specialist.backToBooking')"
+        :back-label="t('common.back')"
       />
 
       <article class="portal-specialist-profile portal-panel">
@@ -148,30 +136,6 @@ function contactIcon(type: string): PortalIconName {
           <p class="portal-specialist-profile__text">
             {{ props.specialist.bio }}
           </p>
-        </section>
-
-        <section
-          v-if="props.specialist.contacts.length"
-          class="portal-specialist-profile__section"
-        >
-          <h2 class="portal-heading portal-heading--section">
-            {{ t('specialist.contacts') }}
-          </h2>
-          <div class="portal-specialist-profile__contacts">
-            <a
-              v-for="contact in props.specialist.contacts"
-              :key="contact.type"
-              :href="contact.url"
-              class="portal-specialist-profile__contact"
-              :aria-label="`${contact.label}: ${contact.value}`"
-              target="_blank"
-              rel="noreferrer"
-            >
-              <PortalIcon :name="contactIcon(contact.type)" />
-              <span class="sr-only">{{ contact.label }}</span>
-              <strong>{{ contact.value }}</strong>
-            </a>
-          </div>
         </section>
 
         <section

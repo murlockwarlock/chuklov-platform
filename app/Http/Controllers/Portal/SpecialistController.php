@@ -41,6 +41,9 @@ class SpecialistController extends Controller
         $contextService = $selectedServiceId === null
             ? null
             : $services->first(fn ($service): bool => (int) $service->getKey() === $selectedServiceId);
+        $backUrl = $selectedServiceId === null && $request->integer('service_id') < 1
+            ? route('portal.specialists.index')
+            : route('portal.bookings.create', $this->bookingBackQuery($request, $selectedServiceId, (int) $record->getKey()));
 
         return Inertia::render('Portal/SpecialistShow', [
             'specialist' => $profile,
@@ -49,7 +52,7 @@ class SpecialistController extends Controller
                 'serviceName' => $contextService->name,
             ],
             'urls' => [
-                'back' => route('portal.bookings.create', $this->bookingBackQuery($request, $selectedServiceId, (int) $record->getKey())),
+                'back' => $backUrl,
                 'services' => route('portal.services.index'),
             ],
         ]);

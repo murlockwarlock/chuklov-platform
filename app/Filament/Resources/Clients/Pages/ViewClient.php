@@ -1263,7 +1263,7 @@ class ViewClient extends LocalizedViewRecord
             ->color('danger')
             ->requiresConfirmation()
             ->modalHeading(__('Сбросить аккаунт для теста?'))
-            ->modalDescription(__('Будут удалены профиль клиента и все связанные с ним данные, включая записи, историю сообщений, диагностику и финансовые операции. Следующий вход через Telegram создаст новый аккаунт. Это действие доступно только на staging и не отменяется в приложении.'))
+            ->modalDescription(__('Будут удалены профиль клиента и все связанные с ним данные, включая записи, историю сообщений, результаты тестирования и финансовые операции. Следующий вход через Telegram создаст новый аккаунт. Это действие доступно только на staging и не отменяется в приложении.'))
             ->modalSubmitActionLabel(__('Сбросить аккаунт'))
             ->authorize(fn (): bool => $this->canResetStagingAccount())
             ->visible(fn (): bool => $this->canResetStagingAccount())

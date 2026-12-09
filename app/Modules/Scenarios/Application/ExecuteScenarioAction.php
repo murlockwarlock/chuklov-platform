@@ -457,7 +457,7 @@ final class ExecuteScenarioAction
             $surveyUrl = $action->render_context['payment']['survey_url'] ?? null;
             if (is_string($surveyUrl) && trim($surveyUrl) !== '') {
                 return $this->clientMiniAppButton(
-                    text: $this->isRussian($locale) ? 'Открыть тест' : 'Open diagnostic check',
+                    text: $this->isRussian($locale) ? 'Открыть тестирование' : 'Open testing',
                     entry: 'surveys',
                 );
             }

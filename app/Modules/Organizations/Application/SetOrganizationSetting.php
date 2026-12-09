@@ -177,6 +177,24 @@ class SetOrganizationSetting
             throw new InvalidArgumentException('The Road Map availability mode is invalid.');
         }
 
+        if ($key === OrganizationSettingKey::ServiceCategories) {
+            $decoded = is_string($value) ? json_decode($value, true) : null;
+            if (! is_array($decoded) || $decoded === [] || count($decoded) > 100) {
+                throw new InvalidArgumentException('The service category list is invalid.');
+            }
+            $names = [];
+            foreach ($decoded as $name) {
+                if (! is_string($name) || trim($name) === '' || mb_strlen(trim($name)) > 120) {
+                    throw new InvalidArgumentException('The service category list is invalid.');
+                }
+                $normalized = mb_strtolower(trim($name));
+                if (isset($names[$normalized])) {
+                    throw new InvalidArgumentException('The service category list must not contain duplicates.');
+                }
+                $names[$normalized] = true;
+            }
+        }
+
         if ($key === OrganizationSettingKey::MedicalAudioAllowedMimeTypes) {
             $decoded = is_string($value) ? json_decode($value, true) : null;
             if (! is_array($decoded) || $decoded === [] || count($decoded) > count(MedicalAudioPolicy::allowedMimeTypes())

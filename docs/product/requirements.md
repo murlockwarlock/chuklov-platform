@@ -129,3 +129,28 @@ The detailed canonical requirements for the 2026-11-14 medical scope are maintai
 - REQ-PRODUCT-002 → OQ-003
 - REQ-SUBSCRIPTION-002 → OQ-004
 - REQ-PAYMENT-006 → OQ-005
+
+## 2026-12-05 amendment traceability
+
+The D-1…D-23 labels below are the owner amendment labels from the supplied
+05.12.2026 document. They are links to the existing REQ IDs, not a second
+requirements catalogue. Code and staging evidence are recorded separately in
+the delivery report; unresolved owner data remains explicit.
+
+| D item | Existing requirement link | Current implementation/evidence state |
+|---|---|---|
+| D-1, D-2, D-12 | `REQ-SPECIALIST-001`, `REQ-PORTAL-001`, `REQ-CRM-001` | Staff-only contact projection and the existing specialist cards are implemented; client Portal evidence is pending because the approved Portal session currently returns 401. |
+| D-3, D-4, D-5, D-6, D-7 | `REQ-MED-1B-CATALOG-001`, `REQ-MED-1B-COMMON-002`, `REQ-MED-1B-TYPE-009`, `REQ-MED-1B-TYPE-012`, `REQ-MED-1B-TEST-006`, `REQ-MED-1B-TEST-025`, `REQ-MED-1B-TEST-031` | Stage 1 catalog preset and forward-only migration preserve old definitions and history; final staging candidate check is required before VERIFIED. |
+| D-8 | `REQ-MED-1C-PHOTO-001`, `REQ-MED-1C-FILES-001`, `REQ-MED-1C-FILES-002` | CRM service/specialist/photo/video upload paths were exercised on staging; client Mini App analysis upload remains NOT VERIFIED because Portal authentication is unavailable. |
+| D-9 | `REQ-SERVICE-002`, `REQ-MED-1C-FILES-002` | Isolated service save, reload, correction and cleanup were exercised on staging; final candidate SHA is recorded in the delivery report. |
+| D-10 | `REQ-SERVICE-002`, `REQ-CURRENCY-001`, `REQ-CURRENCY-002` | Existing service price/currency model now includes USDT and fixed-price validation; no new payment gateway is claimed. |
+| D-11, D-14 | `REQ-PORTAL-001`, `REQ-CHANNEL-003`, `REQ-FEEDBACK-001` | RU/EN copy, navigation and the approved review sentence are implemented; browser proof is limited to available CRM/Chromium paths. |
+| D-13 | `REQ-DATA-001`, `REQ-SERVICE-001` | Permanent service deletion is an authorized server action only when booking/financial history is absent; otherwise archive is the available lifecycle. |
+| D-15 | `REQ-MED-1A-CORE-009`, `REQ-MED-1B-CATALOG-001` | Root cause was exhausted ImageMagick/PHP temporary storage; modal open/cancel/reload checks PASS on staging. |
+| D-16, D-17 | `REQ-MED-1B-TAG-001` through `REQ-MED-1B-TAG-013` | Shared cause import and test/subtest/row binding use the existing directory; the working template is `docs/templates/medical-cause-tags-import.csv`. |
+| D-18 | `REQ-MED-1A-PROFILE-002` | Optional operation/injury year requirement is retained; additional questionnaire changes are not inferred. |
+| D-19 | `REQ-PORTAL-002`, `REQ-SEC-004` | Verified initData checks and recoverable timeout/redirect errors are preserved; real Telegram Web/Desktop/iOS/Android launch remains EXTERNAL OBSERVATION NOT RUN. |
+| D-20 | `REQ-CHANNEL-003`, `REQ-CRM-001` | Intended interface labels use “тестирование”; medical/historical diagnostic terminology was not blindly replaced. |
+| D-21 | `REQ-SERVICE-002`, `REQ-ORG-004` | Administrator-managed service categories reuse organization settings with the six approved initial values. |
+| D-22 | `REQ-DATA-001`, `REQ-SEC-001`, `REQ-SEC-005` | Read-only cleanup proposal and dependencies are in `docs/operations/stage1-access-and-guide.md`; no deletion was performed. |
+| D-23 | `REQ-SEC-001`, `REQ-DATA-001` | PostgreSQL/storage backup facts and an isolated restore probe are documented; cadence, retention and alerting are explicitly NOT CONFIGURED where absent. |

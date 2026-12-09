@@ -16,7 +16,7 @@ final readonly class MedicalTest18SafetyMarker
 {
     public const MARKER_KEY = 'test_18_safety';
 
-    public const DEFAULT_TEXT = 'Жёсткие манипуляции, особенно с шеей, запрещены';
+    public const DEFAULT_TEXT = 'Мануальная терапия с хрустом противопоказана — только остеопатия и мягкая коррекция. При травме рекомендовано МРТ';
 
     public function __construct(
         private MedicalSessionAuthorization $authorization,

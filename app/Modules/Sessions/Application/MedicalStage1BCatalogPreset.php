@@ -9,7 +9,7 @@ final class MedicalStage1BCatalogPreset
     /** @return list<array<string, mixed>> */
     public static function definitions(): array
     {
-        return [
+        $definitions = [
             self::definition(1, 'Myotatic reflex, shoulder flexor', MedicalTestType::T1, 'main', [
                 'rows' => self::testOneRows(),
                 'rules' => ['index_violation' => [1, 2, 3], 'zero_is_normal' => true],
@@ -218,6 +218,163 @@ final class MedicalStage1BCatalogPreset
                 'source_cause_slots' => 0,
             ]),
         ];
+
+        $byKey = [];
+        foreach ($definitions as $definition) {
+            $byKey[(string) $definition['key']] = $definition;
+        }
+
+        $names = [
+            'medical_test_001' => 'Миотатический рефлекс, сгибатель плеча',
+            'medical_test_002' => 'Визуальное тестирование тела и осанки',
+            'medical_test_003' => 'Тест плеча стоя',
+            'medical_test_004' => 'Тест лопатки стоя',
+            'medical_test_005' => 'Паттерн ходьбы',
+            'medical_test_006' => 'Толчковые провокации',
+            'medical_test_007' => 'Пальпация тела',
+            'medical_test_008' => 'Миозональный тест',
+            'medical_test_009' => 'Глобальный тест по точкам боли (базовый)',
+            'medical_test_010' => 'Тест вытяжения сидя',
+            'medical_test_011' => 'Метод-компьютер шеи',
+            'medical_test_012' => 'Метод-компьютер поясницы',
+            'medical_test_013' => 'Метод-компьютер таза',
+            'medical_test_014' => 'Метод-компьютер крестца',
+            'medical_test_015' => 'Диафрагмы тела',
+            'medical_test_016' => 'Компрессия пояснично-крестцовых нервов',
+            'medical_test_017' => 'Компрессия шейных нервов',
+            'medical_test_018' => 'Компрессия спинного мозга в шейном отделе',
+            'medical_test_019' => 'Скручивание твёрдой мозговой оболочки',
+            'medical_test_020' => 'Миофасциальные цепи',
+            'medical_test_021' => 'Метод-компьютер ВНЧС',
+            'medical_test_022' => 'Метод-компьютер черепа',
+            'medical_test_023' => 'Мышцы живота',
+            'medical_test_024' => 'Мышцы таза',
+            'medical_test_025' => 'Биомеханические тесты',
+            'medical_test_026' => 'Блуждающий нерв',
+            'medical_test_027' => 'Диафрагмальный нерв',
+            'medical_test_028' => 'Внутренние органы',
+            'medical_test_029' => 'Психосоматика',
+            'medical_test_030' => 'Тонкий план',
+            'medical_test_031' => 'Энергоструктуры',
+        ];
+        foreach ($names as $key => $name) {
+            if (isset($byKey[$key])) {
+                $byKey[$key]['name'] = $name;
+            }
+        }
+
+        if (isset($byKey['medical_test_006'])) {
+            $byKey['medical_test_006']['configuration']['rows'] = self::sideRowsForLabels(
+                ['Основание черепа', 'Плечи', 'Лопатки', 'Диафрагма', 'Таз', 'Тазобедренный сустав'],
+                'push',
+                ['input_mode' => 'tone', 'index_enabled' => false, 'tone_options' => ['normal' => 'Норма', 'weakness' => 'Слабость']],
+            );
+            $byKey['medical_test_006']['configuration']['tone_options'] = ['normal' => 'Норма', 'weakness' => 'Слабость'];
+            $byKey['medical_test_006']['configuration']['rules'] = [
+                'auto_index_from_tone' => true,
+                'tone_violation' => ['weakness', 'слабость'],
+                'weakness_index_ranges' => [[0, 0, 0], [1, 3, 1], [4, 6, 2], [7, 12, 3]],
+            ];
+            $byKey['medical_test_006']['configuration']['general_index_enabled'] = false;
+        }
+        if (isset($byKey['medical_test_009'])) {
+            $byKey['medical_test_009']['configuration']['subtests'] = array_values(array_filter(
+                $byKey['medical_test_009']['configuration']['subtests'] ?? [],
+                static fn (mixed $subtest): bool => is_array($subtest) && ($subtest['key'] ?? null) === '9.1',
+            ));
+            $byKey['medical_test_009']['configuration']['default_subtests'] = ['9.1'];
+        }
+        if (isset($byKey['medical_test_018'])) {
+            $byKey['medical_test_018']['configuration']['safety_marker_text'] = 'Мануальная терапия с хрустом противопоказана — только остеопатия и мягкая коррекция. При травме рекомендовано МРТ';
+            $byKey['medical_test_018']['configuration']['safety_marker_key'] = 'cervical_cord_compression';
+        }
+        if (isset($byKey['medical_test_025'])) {
+            $byKey['medical_test_025']['set'] = 'specialized';
+            $byKey['medical_test_025']['section'] = 'Специализированные тесты';
+            $byKey['medical_test_025']['is_default'] = false;
+            $byKey['medical_test_025']['configuration']['subtests'] = self::biomechanicalSubtests();
+            $byKey['medical_test_025']['configuration']['default_subtests'] = [];
+            $byKey['medical_test_025']['configuration']['rules'] = [
+                'index_violation' => [1, 2, 3],
+                'zero_is_normal' => true,
+                'angle_min' => 0,
+                'angle_max' => 180,
+                'pain_min' => 0,
+                'pain_max' => 10,
+            ];
+        }
+        if (isset($byKey['medical_test_031'])) {
+            $byKey['medical_test_031']['configuration']['subtests'] = [
+                [
+                    'key' => '31.2',
+                    'label' => 'Чакры',
+                    'type' => MedicalTestType::T12->value,
+                    'rows' => array_map(
+                        static fn (array $row): array => [
+                            ...$row,
+                            'input_mode' => 'energy_chakra',
+                            'index_enabled' => false,
+                            'answer_options' => ['yes' => 'Да', 'no' => 'Нет'],
+                            'tor_options' => ['R' => 'Вправо', 'L' => 'Влево'],
+                            'tag_selection_enabled' => true,
+                        ],
+                        self::rows(array_map(static fn (int $n): string => 'Чакра '.$n, range(1, 7)), 'chakra'),
+                    ),
+                ],
+                [
+                    'key' => '31.3',
+                    'label' => 'Тор вращения поля',
+                    'type' => MedicalTestType::T12->value,
+                    'choices' => ['R', 'L'],
+                ],
+            ];
+            $byKey['medical_test_031']['configuration']['default_subtests'] = ['31.2', '31.3'];
+            $byKey['medical_test_031']['configuration']['rules'] = [
+                'normal_tor_direction' => 'R',
+                'chakra_violation' => true,
+            ];
+        }
+
+        unset($byKey['medical_test_032']);
+        $byKey['medical_test_036'] = self::definition(36, 'Энергопотенциал', MedicalTestType::T12, 'main', [
+            'range' => ['min' => 0, 'max' => 1000],
+            'rules' => [
+                'energy_threshold' => 500,
+                'critical_energy_threshold' => 200,
+                'critical_energy_warning' => 'критически мало',
+            ],
+            'source_cause_slots' => 5,
+        ]);
+        $byKey['medical_test_037'] = self::definition(37, 'Специализированный тест по точке боли', MedicalTestType::T6, 'specialized', [
+            'subtests' => [[
+                'key' => '37.1',
+                'label' => 'Регионы и провокации',
+                'type' => MedicalTestType::T6->value,
+                'rows' => self::rows(array_map(static fn (int $n): string => 'Регион '.$n, range(1, 12)), 'region'),
+                'provoking_points' => self::rows(array_map(static fn (int $n): string => 'Провоцирующая точка '.$n, range(1, 14)), 'point'),
+            ]],
+            'default_subtests' => ['37.1'],
+            'movement_options' => ['standing', 'bending', 'rising_from_chair', 'walking', 'rest'],
+            'rules' => ['tl_reduction_percent' => true],
+            'source_cause_slots' => 0,
+        ]);
+
+        $order = ['medical_test_001', 'medical_test_005', 'medical_test_006', 'medical_test_002', 'medical_test_003', 'medical_test_004', 'medical_test_007', 'medical_test_009', 'medical_test_036'];
+        foreach ($order as $sort => $key) {
+            if (isset($byKey[$key])) {
+                $byKey[$key]['sort_order'] = $sort;
+            }
+        }
+        foreach ($byKey as $key => &$definition) {
+            if (! in_array($key, $order, true) && (string) ($definition['set'] ?? '') === 'main') {
+                $definition['set'] = 'specialized';
+                $definition['section'] = 'Специализированные тесты';
+                $definition['is_default'] = false;
+            }
+        }
+        unset($definition);
+
+        return array_values($byKey);
     }
 
     /** @return list<string> */
@@ -225,15 +382,14 @@ final class MedicalStage1BCatalogPreset
     {
         return [
             'medical_test_001',
+            'medical_test_005',
+            'medical_test_006',
             'medical_test_002',
             'medical_test_003',
             'medical_test_004',
-            'medical_test_005',
-            'medical_test_006',
             'medical_test_007',
             'medical_test_009',
-            'medical_test_025',
-            'medical_test_031',
+            'medical_test_036',
         ];
     }
 
@@ -310,6 +466,56 @@ final class MedicalStage1BCatalogPreset
         }
 
         return $rows;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function biomechanicalSubtests(): array
+    {
+        $pain = static fn (array $row): array => [
+            ...$row,
+            'pain_enabled' => true,
+            'pain_min' => 0,
+            'pain_max' => 10,
+        ];
+        $sidePain = static fn (string $label, string $key, array $extra = []): array => array_map(
+            static fn (array $row): array => $pain([...$row, ...$extra]),
+            self::sideRows($label, $key),
+        );
+        $tagOptions = [
+            'надостная', 'подостная', 'подлопаточная', 'малая грудная мышца', 'желчный пузырь',
+            'латеральная цепь', 'череп', 'средняя дельта', 'эмоции', 'ВНЧС', 'шея',
+            'грудная диафрагма', 'шрам', 'стопы', 'лопатка', 'передняя зубчатая мышца',
+        ];
+        $symptoms = [
+            'spasm' => 'Спазм разгибателей или прострел в ногу',
+            'board_back' => 'Спина «как доска»',
+            'hip_groin_pain' => 'Ограничение в ТБС с болью в паху',
+            'hamstring_tension' => 'Сильное натяжение под коленями',
+        ];
+        $lasegueSymptoms = [
+            'posterior_thigh' => 'Тупое растяжение по задней поверхности бедра',
+            'sacrum_or_groin' => 'Локальная боль в крестце или паху',
+            'nerve_path' => 'Острая боль по ходу нерва',
+            'healthy_leg' => 'Боль в больной ноге или пояснице при подъёме здоровой',
+        ];
+
+        return [
+            ['key' => '25.1', 'label' => 'Колени', 'type' => MedicalTestType::T9->value, 'rows' => $sidePain('Колени', 'knees', ['angle_enabled' => true, 'angle_min' => 0, 'angle_max' => 180])],
+            ['key' => '25.2', 'label' => 'Тест Патрика (ТБС, КПС, подвздошно-поясничная мышца)', 'type' => MedicalTestType::T9->value, 'rows' => $sidePain('Тест Патрика', 'patrick', ['symptom_options' => ['front_groin' => 'Спереди в паху', 'back_sacrum' => 'Сзади в крестец и ягодицу', 'inner_thigh' => 'По внутренней поверхности бедра', 'limited_without_pain' => 'Ограничение амплитуды без острой боли'], 'input_mode' => 'mobility'])],
+            ['key' => '25.3.1', 'label' => 'Плечо: подъём руки в сторону', 'type' => MedicalTestType::T9->value, 'rows' => $sidePain('Плечо: подъём руки в сторону', 'shoulder_abduction', ['angle_enabled' => true, 'angle_min' => 0, 'angle_max' => 180, 'answer_options' => ['yes' => 'Да', 'no' => 'Нет'], 'input_mode' => 'mobility', 'tag_hints' => $tagOptions])],
+            ['key' => '25.3.2', 'label' => 'Плечо: заведение руки за спину', 'type' => MedicalTestType::T9->value, 'rows' => $sidePain('Плечо: заведение руки за спину', 'shoulder_behind_back', ['input_mode' => 'yesno', 'answer_options' => ['yes' => 'Да', 'no' => 'Нет'], 'tag_hints' => array_values(array_diff($tagOptions, ['надостная']))])],
+            ['key' => '25.3.3', 'label' => 'Плечо: ротация из положения рук в стороны', 'type' => MedicalTestType::T9->value, 'rows' => $sidePain('Плечо: ротация из положения рук в стороны', 'shoulder_rotation', ['input_mode' => 'pain_point', 'index_enabled' => false, 'tag_hints' => array_values(array_diff($tagOptions, ['надостная']))])],
+            ['key' => '25.3.4', 'label' => 'Плечо: разгибание лёжа на животе', 'type' => MedicalTestType::T9->value, 'rows' => $sidePain('Плечо: разгибание лёжа на животе', 'shoulder_extension', ['angle_enabled' => true, 'angle_min' => 0, 'angle_max' => 90, 'tag_hints' => array_values(array_unique([...array_diff($tagOptions, ['надостная']), 'лопатка', 'передняя зубчатая мышца']))])],
+            ['key' => '25.4', 'label' => 'Локтевые', 'type' => MedicalTestType::T9->value, 'rows' => $sidePain('Локтевые', 'elbows', ['angle_enabled' => true, 'angle_min' => 0, 'angle_max' => 180])],
+            ['key' => '25.5', 'label' => 'Лопатки', 'type' => MedicalTestType::T9->value, 'rows' => $sidePain('Лопатки', 'scapulae')],
+            ['key' => '25.6', 'label' => 'Тест Томайера (наклон вперёд)', 'type' => MedicalTestType::T9->value, 'rows' => [$pain(['key' => 'tomayer', 'label' => 'Расстояние до пола', 'input_mode' => 'measurement', 'unit_options' => ['cm'], 'measurement_min' => -100, 'measurement_max' => 100, 'symptom_options' => $symptoms])]],
+            ['key' => '25.7', 'label' => 'Голеностоп', 'type' => MedicalTestType::T9->value, 'rows' => $sidePain('Голеностоп', 'ankle', ['input_mode' => 'yesno', 'answer_options' => ['normal' => 'Пружинит', 'abnormal' => 'Не пружинит']])],
+            ['key' => '25.8', 'label' => 'Тест Шобера (поясничный отдел)', 'type' => MedicalTestType::T9->value, 'rows' => [$pain(['key' => 'schober_flexion', 'label' => 'Расстояние между метками при сгибании (база 10 см)', 'input_mode' => 'measurement', 'unit_options' => ['cm'], 'phase_options' => ['flexion']]), $pain(['key' => 'schober_extension', 'label' => 'Расстояние между метками при разгибании (база 10 см)', 'input_mode' => 'measurement', 'unit_options' => ['cm'], 'phase_options' => ['extension']])]],
+            ['key' => '25.9', 'label' => 'Тест Отто (грудной отдел)', 'type' => MedicalTestType::T9->value, 'rows' => [$pain(['key' => 'otto_flexion', 'label' => 'Расстояние между метками при сгибании (база 30 см)', 'input_mode' => 'measurement', 'unit_options' => ['cm'], 'phase_options' => ['flexion']]), $pain(['key' => 'otto_extension', 'label' => 'Расстояние между метками при разгибании (база 30 см)', 'input_mode' => 'measurement', 'unit_options' => ['cm'], 'phase_options' => ['extension']])]],
+            ['key' => '25.10', 'label' => 'Тест Ласега (седалищный нерв и корешки)', 'type' => MedicalTestType::T9->value, 'rows' => $sidePain('Тест Ласега', 'lasegue', ['angle_enabled' => true, 'symptom_options' => $lasegueSymptoms])],
+            ['key' => '25.11', 'label' => 'Боковой наклон', 'type' => MedicalTestType::T9->value, 'rows' => $sidePain('Боковой наклон', 'lateral_bend', ['input_mode' => 'pain_point', 'index_enabled' => true, 'tag_hints' => ['спазм квадратной мышцы', 'фасеточные суставы', 'колено', 'стопа', 'ВНЧС', 'пищевод', 'перикард', 'грудная диафрагма', 'таз', 'латеральная цепь', 'передняя цепь', 'задняя цепь']])],
+            ['key' => '25.12', 'label' => 'Разгибание поясницы назад', 'type' => MedicalTestType::T9->value, 'rows' => [$pain(['key' => 'lumbar_extension', 'label' => 'Разгибание поясницы назад', 'input_mode' => 'pain_point', 'tag_hints' => ['спазм квадратной мышцы', 'фасеточные суставы', 'колено', 'стопа', 'ВНЧС', 'пищевод', 'перикард', 'грудная диафрагма', 'таз', 'латеральная цепь', 'передняя цепь', 'задняя цепь']])]],
+        ];
     }
 
     /** @param list<string> $labels

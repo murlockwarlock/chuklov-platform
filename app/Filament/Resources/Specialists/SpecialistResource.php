@@ -93,15 +93,15 @@ class SpecialistResource extends LocalizedResource
                             ->placeholder(__('Не указан')),
                         TextEntry::make('phone')
                             ->label(__('Телефон'))
-                            ->getStateUsing(fn (Specialist $record): ?string => self::contactLabel($record->phone, $record->phone_visible))
                             ->placeholder(__('Не указан')),
                         TextEntry::make('email')
                             ->label(__('Email'))
-                            ->getStateUsing(fn (Specialist $record): ?string => self::contactLabel($record->email, $record->email_visible))
                             ->placeholder(__('Не указан')),
                         TextEntry::make('telegram')
                             ->label(__('Telegram'))
-                            ->getStateUsing(fn (Specialist $record): ?string => self::contactLabel($record->telegram, $record->telegram_visible))
+                            ->placeholder(__('Не указан')),
+                        TextEntry::make('instagram')
+                            ->label(__('Instagram'))
                             ->placeholder(__('Не указан')),
                         TextEntry::make('id')
                             ->label(__('Служебный Telegram'))
@@ -215,15 +215,6 @@ class SpecialistResource extends LocalizedResource
             ->where('channel', 'telegram')
             ->where('verification_status', ChannelIdentityStatus::Verified->value)
             ->first(['verification_status', 'external_username']);
-    }
-
-    private static function contactLabel(?string $value, bool $visible): ?string
-    {
-        if (! self::hasText($value)) {
-            return null;
-        }
-
-        return $value.($visible ? ' · '.__('Показывается клиентам') : ' · '.__('Только CRM'));
     }
 
     private static function hasText(?string $value): bool

@@ -139,7 +139,7 @@ class SpecialistForm
                     ->columnSpanFull(),
 
                 Section::make(__('Контакты'))
-                    ->description(__('Рабочие контакты специалиста. Они не публикуются клиентам автоматически.'))
+                    ->description(__('Рабочие контакты специалиста. Доступны только администраторам CRM и не передаются клиентам.'))
                     ->schema([
                         TextInput::make('phone')
                             ->label(__('Телефон'))
@@ -150,9 +150,6 @@ class SpecialistForm
                                 'max' => __('Телефон должен быть не длиннее 32 символов.'),
                             ])
                             ->placeholder(__('С кодом страны')),
-                        Toggle::make('phone_visible')
-                            ->label(__('Показывать клиентам'))
-                            ->default(false),
                         TextInput::make('email')
                             ->label(__('Email'))
                             ->email()
@@ -161,9 +158,6 @@ class SpecialistForm
                                 'email' => __('Введите корректный email.'),
                                 'max' => __('Email должен быть не длиннее 320 символов.'),
                             ]),
-                        Toggle::make('email_visible')
-                            ->label(__('Показывать клиентам'))
-                            ->default(false),
                         TextInput::make('telegram')
                             ->label(__('Telegram'))
                             ->maxLength(255)
@@ -172,9 +166,10 @@ class SpecialistForm
                             ])
                             ->placeholder(__('@username или https://t.me/username'))
                             ->helperText(__('Укажите username или ссылку на профиль, а не служебный Telegram ID.')),
-                        Toggle::make('telegram_visible')
-                            ->label(__('Показывать клиентам'))
-                            ->default(false),
+                        TextInput::make('instagram')
+                            ->label(__('Instagram'))
+                            ->maxLength(255)
+                            ->placeholder(__('@username или https://instagram.com/username')),
                     ])
                     ->columns(2)
                     ->columnSpanFull(),

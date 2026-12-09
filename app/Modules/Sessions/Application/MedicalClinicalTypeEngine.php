@@ -391,6 +391,8 @@ final class MedicalClinicalTypeEngine
     {
         $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
         $threshold = $rules['energy_threshold'] ?? null;
+        $criticalThreshold = $rules['critical_energy_threshold'] ?? null;
+        $criticalWarning = trim((string) ($rules['critical_energy_warning'] ?? 'критически мало'));
         $normalTor = $rules['normal_tor_direction'] ?? null;
         $chakraViolation = (bool) ($rules['chakra_violation'] ?? false);
         $needsThreshold = $this->phaseContainsKey($before, 'energy') || $this->phaseContainsKey($after, 'energy');
@@ -399,6 +401,9 @@ final class MedicalClinicalTypeEngine
         $warnings = [];
         if ($failClosed) {
             $warnings[] = 'Для этого теста не настроена обязательная клиническая норма; подсчёт отключён.';
+        }
+        if ($this->phaseContainsCriticalEnergy($before, $criticalThreshold) || $this->phaseContainsCriticalEnergy($after, $criticalThreshold)) {
+            $warnings[] = $criticalWarning !== '' ? $criticalWarning : 'критически мало';
         }
 
         $beforeResult = $this->energyPhase($before, $threshold, $normalTor, $chakraViolation);
@@ -431,6 +436,11 @@ final class MedicalClinicalTypeEngine
                 return in_array((int) $index, array_map('intval', $violationIndexes), true);
             }
             if ($allowTone && in_array(mb_strtolower(trim((string) ($row['tone'] ?? '')), 'UTF-8'), $toneValues, true)) {
+                return true;
+            }
+
+            $answer = mb_strtolower(trim((string) ($row['answer'] ?? '')), 'UTF-8');
+            if ($answer !== '' && ! in_array($answer, ['normal', 'норма', 'no', 'нет'], true)) {
                 return true;
             }
 
@@ -669,7 +679,7 @@ final class MedicalClinicalTypeEngine
                     ...(is_array($source['rows'] ?? null) ? $source['rows'] : []),
                 ];
                 foreach ($chakras as $chakra) {
-                    if (is_array($chakra) && ($chakra['marked'] ?? false) === true) {
+                    if (is_array($chakra) && (($chakra['marked'] ?? false) === true || mb_strtolower(trim((string) ($chakra['answer'] ?? '')), 'UTF-8') === 'нет' || mb_strtolower(trim((string) ($chakra['answer'] ?? '')), 'UTF-8') === 'no')) {
                         $keys[] = 'chakra:'.trim((string) ($chakra['key'] ?? count($keys)));
                     }
                 }
@@ -680,6 +690,27 @@ final class MedicalClinicalTypeEngine
         }
 
         return array_values(array_unique($keys));
+    }
+
+    /** @param array<string, mixed>|null $phase */
+    private function phaseContainsCriticalEnergy(?array $phase, mixed $threshold): bool
+    {
+        if ($phase === null || ! is_numeric($threshold)) {
+            return false;
+        }
+        $sources = [$phase];
+        foreach (is_array($phase['subtests'] ?? null) ? $phase['subtests'] : [] as $subtest) {
+            if (is_array($subtest) && ($subtest['enabled'] ?? true) !== false) {
+                $sources[] = $subtest;
+            }
+        }
+        foreach ($sources as $source) {
+            if (is_numeric($source['energy'] ?? null) && (float) $source['energy'] < (float) $threshold) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param array<string, mixed>|null $phase */

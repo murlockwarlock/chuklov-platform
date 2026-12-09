@@ -39,6 +39,7 @@ enum OrganizationSettingKey: string
     case AnalyticsAgeRanges = 'analytics_age_ranges';
     case AnalyticsPurchaseGroups = 'analytics_purchase_groups';
     case AnalyticsSessionAxisSemantics = 'analytics_session_axis_semantics';
+    case ServiceCategories = 'service_categories';
 
     public function type(): OrganizationSettingType
     {

@@ -14,4 +14,5 @@ enum CurrencyCode: string
     case THB = 'THB';
     case TRY = 'TRY';
     case USD = 'USD';
+    case USDT = 'USDT';
 }
