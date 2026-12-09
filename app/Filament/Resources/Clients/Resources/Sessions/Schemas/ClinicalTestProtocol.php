@@ -209,15 +209,26 @@ final class ClinicalTestProtocol
             ->modalHeading(__('Заполнить клинический тест'))
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
-            ->action(function (array $data, Component $livewire): void {
+            ->action(function (array $data, array $arguments, Component $livewire): void {
                 $testResults = $livewire->data['test_results'] ?? [];
                 if (! is_array($testResults)) {
                     return;
                 }
 
+                $itemKey = (string) ($arguments['item'] ?? '');
                 $testId = (int) ($data['test_id'] ?? 0);
+                $matched = false;
+                if ($itemKey !== '' && is_array($testResults[$itemKey] ?? null)) {
+                    $testResult = $testResults[$itemKey];
+                    $mergedItem = array_replace($testResult, $data);
+                    if (is_array($testResult['structured'] ?? null) && is_array($data['structured'] ?? null)) {
+                        $mergedItem['structured'] = array_replace_recursive($testResult['structured'], $data['structured']);
+                    }
+                    $testResults[$itemKey] = $mergedItem;
+                    $matched = true;
+                }
                 foreach ($testResults as $key => $testResult) {
-                    if (! is_array($testResult) || (int) ($testResult['test_id'] ?? 0) !== $testId) {
+                    if ($matched || ! is_array($testResult) || (int) ($testResult['test_id'] ?? 0) !== $testId) {
                         continue;
                     }
 
@@ -226,7 +237,13 @@ final class ClinicalTestProtocol
                         $mergedItem['structured'] = array_replace_recursive($testResult['structured'], $data['structured']);
                     }
                     $testResults[$key] = $mergedItem;
+                    $matched = true;
                     break;
+                }
+                if (! $matched) {
+                    Notification::make()->danger()->title(__('Тест не сохранён'))->body(__('Не удалось определить строку теста. Обновите страницу и повторите действие.'))->send();
+
+                    return;
                 }
 
                 $formData = $livewire->data;
