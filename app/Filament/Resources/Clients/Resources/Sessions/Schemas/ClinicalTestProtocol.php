@@ -237,7 +237,7 @@ final class ClinicalTestProtocol
             return [];
         }
 
-        return $component->getRawItemState($itemKey);
+        return $component->getItemState($itemKey);
     }
 
     public static function counters(): Placeholder
