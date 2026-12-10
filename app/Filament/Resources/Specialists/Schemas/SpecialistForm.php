@@ -139,7 +139,7 @@ class SpecialistForm
                     ->columnSpanFull(),
 
                 Section::make(__('Контакты'))
-                    ->description(__('Рабочие контакты специалиста. Доступны только администраторам CRM и не передаются клиентам.'))
+                    ->description(__('Рабочие контакты специалиста. Отдельно выберите, какие из них можно показать клиентам.'))
                     ->schema([
                         TextInput::make('phone')
                             ->label(__('Телефон'))
@@ -150,6 +150,9 @@ class SpecialistForm
                                 'max' => __('Телефон должен быть не длиннее 32 символов.'),
                             ])
                             ->placeholder(__('С кодом страны')),
+                        Toggle::make('phone_visible')
+                            ->label(__('Показывать телефон клиентам'))
+                            ->default(false),
                         TextInput::make('email')
                             ->label(__('Email'))
                             ->email()
@@ -166,10 +169,16 @@ class SpecialistForm
                             ])
                             ->placeholder(__('@username или https://t.me/username'))
                             ->helperText(__('Укажите username или ссылку на профиль, а не служебный Telegram ID.')),
+                        Toggle::make('email_visible')
+                            ->label(__('Показывать email клиентам'))
+                            ->default(false),
                         TextInput::make('instagram')
                             ->label(__('Instagram'))
                             ->maxLength(255)
                             ->placeholder(__('@username или https://instagram.com/username')),
+                        Toggle::make('telegram_visible')
+                            ->label(__('Показывать Telegram клиентам'))
+                            ->default(false),
                     ])
                     ->columns(2)
                     ->columnSpanFull(),

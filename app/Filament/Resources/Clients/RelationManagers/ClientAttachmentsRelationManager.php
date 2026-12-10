@@ -210,10 +210,8 @@ final class ClientAttachmentsRelationManager extends LocalizedRelationManager
                         ->icon('heroicon-o-trash')
                         ->color('danger')
                         ->requiresConfirmation()
-                        ->visible(fn (MedicalAttachment $record): bool => $record->attachment_type === AttachmentType::MedicalReport
-                            && app(AttachmentAuthorization::class)->allowsUpload($actor, $client))
-                        ->authorize(fn (MedicalAttachment $record): bool => $record->attachment_type === AttachmentType::MedicalReport
-                            && app(AttachmentAuthorization::class)->allowsUpload($actor, $client))
+                        ->visible(false)
+                        ->authorize(false)
                         ->action(function (MedicalAttachment $record) use ($actor): void {
                             app(DeleteMedicalAttachment::class)->handle($actor, $record);
                             $this->flushCachedTableRecords();

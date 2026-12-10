@@ -38,18 +38,17 @@ final class MedicalClinicalCatalogStage1BTest extends TestCase
         $catalog = app(MedicalClinicalCatalog::class);
         self::assertCount(33, $catalog->catalogRows((int) $organization->getKey()));
         self::assertSame([
-            '1', '2', '3', '4', '5', '6', '7', '9', '36',
+            '1', '5', '6', '2', '3', '4', '7', '9', '36',
         ], $catalog->defaultSessionSelection((int) $organization->getKey()));
         self::assertSame([
             'medical_test_001',
+            'medical_test_005',
+            'medical_test_006',
             'medical_test_002',
             'medical_test_003',
             'medical_test_004',
-            'medical_test_005',
-            'medical_test_006',
             'medical_test_007',
             'medical_test_009',
-            'medical_test_025',
             'medical_test_036',
         ], collect(ClinicalTestProtocol::defaultState())->pluck('test_id')->map(static fn (mixed $id): string => MedicalTestDefinition::query()->findOrFail((int) $id)->key)->all());
         self::assertArrayHasKey(

@@ -18,20 +18,19 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertCount(33, $definitions);
         self::assertSame([
             'medical_test_001',
+            'medical_test_005',
+            'medical_test_006',
             'medical_test_002',
             'medical_test_003',
             'medical_test_004',
-            'medical_test_005',
-            'medical_test_006',
             'medical_test_007',
             'medical_test_009',
-            'medical_test_025',
             'medical_test_036',
         ], MedicalStage1BCatalogPreset::defaultSelection());
 
         self::assertSame('Myotatic reflex, shoulder flexor', $definitions[0]['name']);
         self::assertSame(MedicalTestType::T1->value, $definitions[0]['type']);
-        self::assertSame('Energy structures', $definitions[30]['name']);
+        self::assertSame('Энергоструктуры', $definitions[30]['name']);
         self::assertSame(MedicalTestType::T12->value, $definitions[30]['type']);
         self::assertSame(['31.1'], $definitions[30]['configuration']['default_subtests']);
         self::assertSame('Энергопотенциал', $definitions[31]['name']);

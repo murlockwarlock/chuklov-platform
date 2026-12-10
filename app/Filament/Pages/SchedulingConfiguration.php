@@ -406,7 +406,13 @@ class SchedulingConfiguration extends LocalizedPage
             $state = ScheduleImpactPreview::mergeValidationPreview($this->safeFormState($data), $exception);
             $mapped = FormValidationFeedback::forForm(
                 $exception,
-                aliases: ['schedule_impact' => 'acknowledge_impact'],
+                aliases: [
+                    'account_id' => 'zoom_account_id',
+                    'client_id' => 'zoom_client_id',
+                    'client_secret' => 'zoom_client_secret',
+                    'host_user_id' => 'zoom_host_user_id',
+                    'schedule_impact' => 'acknowledge_impact',
+                ],
                 preserve: ['schedule_impact'],
             );
             $this->form->fill($state);

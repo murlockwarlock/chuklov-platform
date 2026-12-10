@@ -123,7 +123,7 @@ class SpecialistResource extends LocalizedResource
                             ->formatStateUsing(fn (?int $state): string => $state === null ? __('Нет данных') : (string) $state),
                         TextEntry::make('is_active')
                             ->label(__('Статус'))
-                            ->formatStateUsing(fn (bool $state): string => $state ? __('Доступен для новых записей') : __('Скрыт из новых записей')),
+                            ->formatStateUsing(fn (bool $state): string => $state ? __('Да · Доступен для новых записей') : __('Нет · Скрыт из новых записей')),
                         TextEntry::make('staffUser.name')
                             ->label(__('Аккаунт CRM'))
                             ->placeholder(__('Не привязан'))

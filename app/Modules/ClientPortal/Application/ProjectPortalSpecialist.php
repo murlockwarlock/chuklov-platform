@@ -54,6 +54,7 @@ final class ProjectPortalSpecialist
             'bio' => $this->stringValue($specialist->bio),
             'country' => $this->country($specialist, $locale),
             'city' => $this->stringValue($specialist->city),
+            'contacts' => $this->contacts($specialist, $locale),
             'services' => $services,
             'bookingUrl' => route('portal.bookings.create', $contextService === null
                 ? []
@@ -95,6 +96,25 @@ final class ProjectPortalSpecialist
             ->all();
 
         return array_values($services);
+    }
+
+    /** @return list<array{type: string, label: string, value: string}> */
+    private function contacts(Specialist $specialist, string $locale): array
+    {
+        $contacts = [
+            ['type' => 'phone', 'label' => $locale === 'en' ? 'Phone' : 'Телефон', 'value' => $this->stringValue($specialist->phone), 'visible' => (bool) $specialist->phone_visible],
+            ['type' => 'email', 'label' => 'Email', 'value' => $this->stringValue($specialist->email), 'visible' => (bool) $specialist->email_visible],
+            ['type' => 'telegram', 'label' => 'Telegram', 'value' => $this->stringValue($specialist->telegram), 'visible' => (bool) $specialist->telegram_visible],
+        ];
+
+        return array_values(array_map(
+            static fn (array $contact): array => [
+                'type' => $contact['type'],
+                'label' => $contact['label'],
+                'value' => $contact['value'],
+            ],
+            array_filter($contacts, static fn (array $contact): bool => $contact['visible'] && $contact['value'] !== null),
+        ));
     }
 
     private function location(Specialist $specialist, string $locale): ?string

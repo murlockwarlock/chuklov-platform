@@ -114,7 +114,7 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertCount(33, MedicalTestDefinition::query()->where('organization_id', $organization->getKey())->whereNotNull('test_type')->get());
         self::assertTrue(MedicalTestDefinition::query()->where('organization_id', $organization->getKey())->where('key', 'legacy_test')->where('is_active', true)->exists());
         self::assertSame([
-            '1', '2', '3', '4', '5', '6', '7', '9', '25', '31.1',
+            '1', '5', '6', '2', '3', '4', '7', '9', '36',
         ], app(MedicalClinicalCatalog::class)->defaultSessionSelection((int) $organization->getKey()));
     }
 

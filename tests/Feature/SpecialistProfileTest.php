@@ -517,6 +517,10 @@ final class SpecialistProfileTest extends TestCase
                 ->where('specialists.0.detailsUrl', route('portal.specialists.show', [
                     'specialist' => $active->getKey(),
                     'service_id' => $service->getKey(),
+                    'date_from' => '2026-06-01',
+                    'date_to' => '2026-06-30',
+                    'display_timezone' => 'UTC',
+                    'specialist_id' => $active->getKey(),
                 ])));
     }
 

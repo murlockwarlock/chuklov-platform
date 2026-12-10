@@ -254,9 +254,7 @@ class ListBookings extends LocalizedListRecords
             ];
         }
 
-        $selectedIds = $this->specialistFilterIds();
         $specialists = $this->journalSpecialistsQuery()
-            ->when($selectedIds !== [], fn (Builder $query): Builder => $query->whereIn('id', $selectedIds))
             ->orderBy('display_name')
             ->orderBy('id')
             ->get();
@@ -382,8 +380,7 @@ class ListBookings extends LocalizedListRecords
 
         $bookings = Booking::query()
             ->where('organization_id', $organizationId)
-            ->when($selectedIds !== [], fn (Builder $query): Builder => $query->whereIn('specialist_id', $selectedIds))
-            ->when($selectedIds === [] && ! $this->showArchivedSpecialists, fn (Builder $query): Builder => $query->whereHas(
+            ->when(! $this->showArchivedSpecialists, fn (Builder $query): Builder => $query->whereHas(
                 'specialist',
                 fn (Builder $specialistQuery): Builder => $specialistQuery->where('is_active', true),
             ))

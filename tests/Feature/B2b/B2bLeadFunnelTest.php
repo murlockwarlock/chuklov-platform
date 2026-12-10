@@ -513,7 +513,7 @@ final class B2bLeadFunnelTest extends TestCase
                 'impact_digest' => null,
             ])
             ->call('save')
-            ->assertHasErrors('account_id')
+            ->assertHasErrors('zoom_account_id')
             ->assertSet('data.zoom_client_secret', null)
             ->assertDontSee($secret);
     }
