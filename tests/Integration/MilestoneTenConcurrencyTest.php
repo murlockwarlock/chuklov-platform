@@ -64,6 +64,7 @@ use Illuminate\Support\Str;
 use Laravel\Ai\Tools\Request;
 use Laravel\SerializableClosure\SerializableClosure;
 use Symfony\Component\Process\Process as SymfonyProcess;
+use Tests\Support\InvokedProcessEnvelope;
 use Tests\TestCase;
 
 final class CountingInitialRagEmbeddingGenerator implements EmbeddingGenerator
@@ -497,6 +498,7 @@ final class MilestoneTenConcurrencyTest extends TestCase
 
         try {
             $command = ConsoleApplication::formatCommandString('invoke-serialized-closure');
+            $envelopeKey = bin2hex(random_bytes(32));
             $task = static fn (): array => self::reassignProviderCredentialInProcess(
                 $organization->id,
                 $admin->id,
@@ -505,10 +507,11 @@ final class MilestoneTenConcurrencyTest extends TestCase
                 $childApplicationName,
                 $readyToken,
             );
-            $pool = app(ProcessFactory::class)->pool(function (Pool $pool) use ($task, $command): void {
+            $pool = app(ProcessFactory::class)->pool(function (Pool $pool) use ($task, $command, $envelopeKey): void {
                 $pool->as('0')
                     ->path(base_path())
                     ->env([
+                        'LARAVEL_CONCURRENCY_HMAC_KEY' => $envelopeKey,
                         'LARAVEL_INVOKABLE_CLOSURE' => base64_encode(serialize(new SerializableClosure($task))),
                     ])
                     ->timeout(30)
@@ -543,8 +546,7 @@ final class MilestoneTenConcurrencyTest extends TestCase
             $processResult = $pool->wait()[0];
             self::assertInstanceOf(ProcessResult::class, $processResult);
             self::assertTrue($processResult->successful(), $processResult->errorOutput());
-            $payload = json_decode($processResult->output(), true);
-            self::assertIsArray($payload);
+            $payload = InvokedProcessEnvelope::payload($processResult, $envelopeKey);
             self::assertTrue($payload['successful'] ?? false, $processResult->output());
             self::assertIsString($payload['result'] ?? null);
             $result = unserialize($payload['result']);

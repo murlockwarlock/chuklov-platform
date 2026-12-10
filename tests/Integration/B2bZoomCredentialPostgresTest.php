@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Laravel\SerializableClosure\SerializableClosure;
 use RuntimeException;
+use Tests\Support\InvokedProcessEnvelope;
 use Tests\TestCase;
 use Throwable;
 
@@ -260,11 +261,15 @@ final class B2bZoomCredentialPostgresTest extends TestCase
 
         try {
             $command = ConsoleApplication::formatCommandString('invoke-serialized-closure');
-            $pool = app(ProcessFactory::class)->pool(function (Pool $pool) use ($tasks, $command): void {
+            $envelopeKeys = [];
+            $pool = app(ProcessFactory::class)->pool(function (Pool $pool) use ($tasks, $command, &$envelopeKeys): void {
                 foreach ($tasks as $key => $task) {
+                    $key = (string) $key;
+                    $envelopeKeys[$key] = bin2hex(random_bytes(32));
                     $pool->as((string) $key)
                         ->path(base_path())
                         ->env([
+                            'LARAVEL_CONCURRENCY_HMAC_KEY' => $envelopeKeys[$key],
                             'LARAVEL_INVOKABLE_CLOSURE' => base64_encode(serialize(new SerializableClosure($task))),
                         ])
                         ->timeout(30)
@@ -282,10 +287,9 @@ final class B2bZoomCredentialPostgresTest extends TestCase
 
             $connection->commit();
 
-            return $pool->wait()->collect()->map(function ($result): string {
+            return $pool->wait()->collect()->map(function ($result, $key) use ($envelopeKeys): string {
                 self::assertTrue($result->successful(), $result->errorOutput());
-                $payload = json_decode($result->output(), true);
-                self::assertIsArray($payload);
+                $payload = InvokedProcessEnvelope::payload($result, $envelopeKeys[(string) $key]);
                 self::assertTrue($payload['successful'] ?? false, $result->output());
                 self::assertIsString($payload['result'] ?? null);
                 $value = unserialize($payload['result']);
