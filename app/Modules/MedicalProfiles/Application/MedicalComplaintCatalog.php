@@ -129,7 +129,11 @@ final readonly class MedicalComplaintCatalog
         return is_string($name) && trim($name) !== '' ? trim($name) : null;
     }
 
-    /** @param array<int, mixed> $ids */
+    /**
+     * @param array<int, mixed> $ids
+     * @param array<int, mixed> $preserveInactiveIds
+     * @return list<int>
+     */
     public function assertKnown(int $organizationId, array $ids, array $preserveInactiveIds = []): array
     {
         $ids = array_values(array_unique(array_map(static fn (mixed $id): int => (int) $id, $ids)));

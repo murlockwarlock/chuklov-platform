@@ -74,7 +74,7 @@ final readonly class MedicalVitalsSafetyMarker
         });
     }
 
-    /** @param array<string, array<string, array{value: float|null, state: string>>> $evaluation */
+    /** @param array<string, array<string, array{value: float|null, state: string}>> $evaluation */
     private function containsRed(array $evaluation): bool
     {
         foreach ($evaluation as $phase) {

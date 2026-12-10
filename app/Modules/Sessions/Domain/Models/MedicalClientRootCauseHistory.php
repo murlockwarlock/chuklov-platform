@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable(['organization_id', 'client_id', 'medical_client_root_cause_id', 'medical_session_id', 'status', 'region', 'region_key_version', 'free_text', 'free_text_key_version', 'relations', 'relations_key_version', 'changed_by'])]
 class MedicalClientRootCauseHistory extends Model
 {
+    protected $table = 'medical_client_root_cause_history';
+
     /** @return BelongsTo<Organization, $this> */
     public function organization(): BelongsTo
     {
