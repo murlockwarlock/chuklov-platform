@@ -800,6 +800,7 @@ final class SessionCockpitTest extends TestCase
                     'name' => 'Шея',
                     'before_score' => 0,
                     'before_score_ui' => 0,
+                    'after_score_ui' => null,
                 ]],
             ])
             ->call('create')
@@ -998,6 +999,7 @@ final class SessionCockpitTest extends TestCase
                     'name' => 'Шея',
                     'before_score' => 5,
                     'before_score_ui' => 5,
+                    'after_score_ui' => null,
                 ]],
             ])
             ->call('create')

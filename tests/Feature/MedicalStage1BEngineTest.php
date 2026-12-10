@@ -28,7 +28,7 @@ final class MedicalStage1BEngineTest extends TestCase
             'medical_test_036',
         ], MedicalStage1BCatalogPreset::defaultSelection());
 
-        self::assertSame('Myotatic reflex, shoulder flexor', $definitions[0]['name']);
+        self::assertSame('Миотатический рефлекс, сгибатель плеча', $definitions[0]['name']);
         self::assertSame(MedicalTestType::T1->value, $definitions[0]['type']);
         self::assertSame('Энергоструктуры', $definitions[30]['name']);
         self::assertSame(MedicalTestType::T12->value, $definitions[30]['type']);

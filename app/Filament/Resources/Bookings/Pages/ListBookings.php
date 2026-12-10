@@ -254,7 +254,9 @@ class ListBookings extends LocalizedListRecords
             ];
         }
 
+        $selectedIds = $this->specialistFilterIds();
         $specialists = $this->journalSpecialistsQuery()
+            ->when($selectedIds !== [], fn (Builder $query): Builder => $query->whereIn('id', $selectedIds))
             ->orderBy('display_name')
             ->orderBy('id')
             ->get();
@@ -357,9 +359,7 @@ class ListBookings extends LocalizedListRecords
         $organizationId = app(OrganizationContext::class)->id();
         $minutes = [8 * 60, 20 * 60];
 
-        $selectedIds = $this->specialistFilterIds();
         $specialists = $this->journalSpecialistsQuery()
-            ->when($selectedIds !== [], fn (Builder $query): Builder => $query->whereIn('id', $selectedIds))
             ->orderBy('display_name')
             ->orderBy('id')
             ->get();

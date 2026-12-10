@@ -38,7 +38,7 @@ final class MedicalClinicalCatalogStage1BTest extends TestCase
         $catalog = app(MedicalClinicalCatalog::class);
         self::assertCount(33, $catalog->catalogRows((int) $organization->getKey()));
         self::assertSame([
-            '1', '5', '6', '2', '3', '4', '7', '9', '36',
+            '1', '5', '6', '2', '3', '4', '7', '9.1', '36',
         ], $catalog->defaultSessionSelection((int) $organization->getKey()));
         self::assertSame([
             'medical_test_001',
