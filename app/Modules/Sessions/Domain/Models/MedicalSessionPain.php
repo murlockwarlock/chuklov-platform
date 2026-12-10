@@ -3,8 +3,8 @@
 namespace App\Modules\Sessions\Domain\Models;
 
 use App\Modules\Identity\Domain\Models\Client;
-use App\Modules\MedicalProfiles\Domain\Models\MedicalProblemTag;
 use App\Modules\MedicalProfiles\Domain\Models\MedicalComplaintDefinition;
+use App\Modules\MedicalProfiles\Domain\Models\MedicalProblemTag;
 use App\Modules\Organizations\Domain\Models\Organization;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;

@@ -2,10 +2,10 @@
 
 namespace App\Modules\Sessions\Application;
 
+use App\Modules\MedicalProfiles\Application\MedicalComplaintCatalog;
 use App\Modules\MedicalProfiles\Application\MedicalFrequencyPeriodCatalog;
 use App\Modules\MedicalProfiles\Application\MedicalPainInput;
 use App\Modules\MedicalProfiles\Application\MedicalProblemTagCatalog;
-use App\Modules\MedicalProfiles\Application\MedicalComplaintCatalog;
 use App\Modules\MedicalProfiles\Domain\Contracts\MedicalEncryptorInterface;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalSessionPain;

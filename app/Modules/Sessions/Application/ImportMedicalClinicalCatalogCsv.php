@@ -578,6 +578,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
                 if (! collect($rows)->contains(static fn (mixed $item): bool => is_array($item) && (string) ($item['key'] ?? '') === $rowKey)) {
                     throw $this->bindingError('Привязка содержит неизвестную строку «'.$rowKey.'» подтеста «'.$subtestKey.'».', $rowNumber);
                 }
+
                 return $rowKey;
             }
 
@@ -591,6 +592,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
             if (! collect($rows)->contains(static fn (mixed $item): bool => is_array($item) && (string) ($item['key'] ?? '') === $rowKey)) {
                 throw $this->bindingError('Привязка содержит неизвестную строку «'.$rowKey.'» теста «'.$test->name.'».', $rowNumber);
             }
+
             return $rowKey;
         }
 

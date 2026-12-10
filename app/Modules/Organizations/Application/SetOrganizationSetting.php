@@ -10,9 +10,9 @@ use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
 use App\Modules\Organizations\Domain\Enums\OrganizationSettingKey;
 use App\Modules\Organizations\Domain\Enums\OrganizationSettingType;
 use App\Modules\Organizations\Domain\Models\OrganizationSetting;
-use App\Modules\Sessions\Application\MedicalMeasurementCalculator;
 use App\Modules\Organizations\Domain\ValueObjects\IanaTimezone;
 use App\Modules\Security\Application\RecordAuditEvent;
+use App\Modules\Sessions\Application\MedicalMeasurementCalculator;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 

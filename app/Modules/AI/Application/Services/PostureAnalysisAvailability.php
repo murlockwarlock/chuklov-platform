@@ -5,9 +5,9 @@ namespace App\Modules\AI\Application\Services;
 use App\Modules\AI\Application\Actions\ResolveAiExecutionCandidates;
 use App\Modules\AI\Domain\Enums\AiCapability;
 use App\Modules\AI\Domain\Enums\AiModelModality;
+use App\Modules\AI\Domain\Enums\PromptVersionStatus;
 use App\Modules\AI\Domain\Models\AiOrganizationSafetyControl;
 use App\Modules\AI\Domain\Models\AiPrompt;
-use App\Modules\AI\Domain\Enums\PromptVersionStatus;
 use App\Modules\Organizations\Application\OrganizationContext;
 use Illuminate\Validation\ValidationException;
 

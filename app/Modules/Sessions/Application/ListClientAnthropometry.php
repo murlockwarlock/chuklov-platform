@@ -4,7 +4,6 @@ namespace App\Modules\Sessions\Application;
 
 use App\Models\User;
 use App\Modules\Identity\Domain\Models\Client;
-use App\Modules\MedicalProfiles\Domain\Contracts\MedicalEncryptorInterface;
 use App\Modules\Sessions\Domain\Models\MedicalAnthropometricMeasurement;
 use Illuminate\Support\Collection;
 

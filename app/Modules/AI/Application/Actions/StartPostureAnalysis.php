@@ -172,7 +172,7 @@ final readonly class StartPostureAnalysis
         );
         $this->availability->assertReady();
 
-        $baseKey = 'posture_analysis_session:' . $session->getKey() . ':' . $gallery->value . ':' . hash('sha256', implode('|', array_values($normalizedIds)));
+        $baseKey = 'posture_analysis_session:'.$session->getKey().':'.$gallery->value.':'.hash('sha256', implode('|', array_values($normalizedIds)));
         $idempotencyKey = $this->sessionIdempotencyKey((int) $organization->getKey(), $baseKey, $rerun);
 
         return $this->dispatcher->handle($actor, new AiRunRequest(

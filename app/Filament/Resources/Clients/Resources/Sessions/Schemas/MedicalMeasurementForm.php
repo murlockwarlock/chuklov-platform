@@ -5,11 +5,11 @@ namespace App\Filament\Resources\Clients\Resources\Sessions\Schemas;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Sessions\Application\MedicalMeasurementCalculator;
 use App\Modules\Sessions\Application\MedicalVitalsSettings;
+use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Section;
-use Filament\Forms\Components\Placeholder;
+use Filament\Schemas\Components\Utilities\Get;
 
 final class MedicalMeasurementForm
 {
@@ -63,8 +63,7 @@ final class MedicalMeasurementForm
         string $mode,
         string $phase,
         string $key,
-    ): TextInput
-    {
+    ): TextInput {
         return TextInput::make($name)
             ->label($label)
             ->suffix($suffix)

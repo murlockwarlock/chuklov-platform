@@ -345,8 +345,7 @@ final readonly class StartClinicalSynthesis
         string $baseKey,
         bool $rerun,
         ?int $previousRunId = null,
-    ): string
-    {
+    ): string {
         if ($rerun) {
             if ($previousRunId !== null) {
                 return $baseKey.':rerun:'.$previousRunId;
@@ -402,8 +401,7 @@ final readonly class StartClinicalSynthesis
         ?array $result,
         ?string $humanEditedOutput = null,
         ?string $sourceLabel = null,
-    ): string
-    {
+    ): string {
         $sourcePrefix = $sourceLabel === null ? [] : [$sourceLabel];
         $editedOutput = trim((string) $humanEditedOutput);
         if ($editedOutput !== '') {
@@ -471,8 +469,7 @@ final readonly class StartClinicalSynthesis
         ?string $sourceLabel = null,
         ?string $humanEditedOutput = null,
         bool $factsOnly = false,
-    ): string
-    {
+    ): string {
         $sourcePrefix = $sourceLabel === null ? [] : [$sourceLabel];
         $editedOutput = trim((string) $humanEditedOutput);
         if ($editedOutput !== '') {

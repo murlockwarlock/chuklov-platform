@@ -20,10 +20,10 @@ use App\Modules\Sessions\Domain\Models\MedicalTestValue;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
-use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 final class MedicalClinicalCatalogConfigurationTest extends TestCase

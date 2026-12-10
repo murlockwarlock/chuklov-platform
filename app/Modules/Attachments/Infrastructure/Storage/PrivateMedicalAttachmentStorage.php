@@ -2,8 +2,8 @@
 
 namespace App\Modules\Attachments\Infrastructure\Storage;
 
-use App\Modules\Attachments\Domain\Contracts\AttachmentStorageInterface;
 use App\Modules\Attachments\Application\MedicalFilePolicy;
+use App\Modules\Attachments\Domain\Contracts\AttachmentStorageInterface;
 use App\Modules\Attachments\Domain\Enums\AttachmentType;
 use App\Modules\Attachments\Domain\Exceptions\InvalidAttachmentException;
 use App\Modules\Attachments\Domain\Exceptions\UnsupportedDicomException;

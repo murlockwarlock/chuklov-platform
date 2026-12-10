@@ -18,7 +18,7 @@ final readonly class SessionDynamicsData
     ];
 
     /**
-     * @param list<array{period:string,data:MedicalSessionData,specialist:string,booking:string}> $history
+     * @param  list<array{period:string,data:MedicalSessionData,specialist:string,booking:string}>  $history
      */
     public function __construct(
         public MedicalSessionData $current,
@@ -193,7 +193,7 @@ final readonly class SessionDynamicsData
     }
 
     /**
-     * @param list<array{session_id:int,date:string,full_date:string,before:mixed,after:mixed}> $rows
+     * @param  list<array{session_id:int,date:string,full_date:string,before:mixed,after:mixed}>  $rows
      * @return array<string,mixed>|null
      */
     private function numericSeries(string $key, string $label, string $unit, array $rows): ?array
@@ -252,7 +252,7 @@ final readonly class SessionDynamicsData
     }
 
     /**
-     * @param list<array{period:string,data:MedicalSessionData,specialist:string,booking:string,date:string,full_date:string,is_current:bool}> $snapshots
+     * @param  list<array{period:string,data:MedicalSessionData,specialist:string,booking:string,date:string,full_date:string,is_current:bool}>  $snapshots
      * @return list<array<string,mixed>>
      */
     private function painSeries(array $snapshots): array
@@ -300,7 +300,7 @@ final readonly class SessionDynamicsData
     }
 
     /**
-     * @param list<array{period:string,data:MedicalSessionData,specialist:string,booking:string,date:string,full_date:string,is_current:bool}> $snapshots
+     * @param  list<array{period:string,data:MedicalSessionData,specialist:string,booking:string,date:string,full_date:string,is_current:bool}>  $snapshots
      * @return list<array<string,mixed>>
      */
     private function testGroups(array $snapshots): array
@@ -393,7 +393,7 @@ final readonly class SessionDynamicsData
     }
 
     /**
-     * @param list<array<string,mixed>> $points
+     * @param  list<array<string,mixed>>  $points
      * @return list<list<array{x:float,y:float}>>
      */
     private static function segments(array $points): array
@@ -406,6 +406,7 @@ final readonly class SessionDynamicsData
                     $segments[] = $segment;
                     $segment = [];
                 }
+
                 continue;
             }
 
@@ -534,7 +535,7 @@ final readonly class SessionDynamicsData
     }
 
     /**
-     * @param array<string, mixed>|null $measurements
+     * @param  array<string, mixed>|null  $measurements
      * @return list<string>
      */
     private static function measurementValues(?array $measurements, string $phase): array

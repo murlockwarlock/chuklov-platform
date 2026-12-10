@@ -20,6 +20,7 @@ use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Domain\Enums\OrganizationRole;
 use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Security\Domain\Models\AuditEvent;
+use App\Modules\Sessions\Application\AcceptClinicalSessionAiDraft;
 use App\Modules\Sessions\Application\CreateSession;
 use App\Modules\Sessions\Application\DTOs\CreateSessionCommand;
 use App\Modules\Sessions\Application\DTOs\UpdateSessionCommand;
@@ -221,7 +222,7 @@ class AiHumanReviewTest extends TestCase
             ),
         ]);
 
-        $review = app(\App\Modules\Sessions\Application\AcceptClinicalSessionAiDraft::class)->handle(
+        $review = app(AcceptClinicalSessionAiDraft::class)->handle(
             actor: $this->specialistUser,
             session: $session,
             client: $client,
@@ -307,7 +308,7 @@ class AiHumanReviewTest extends TestCase
         );
 
         try {
-            app(\App\Modules\Sessions\Application\AcceptClinicalSessionAiDraft::class)->handle(
+            app(AcceptClinicalSessionAiDraft::class)->handle(
                 actor: $this->specialistUser,
                 session: $session,
                 client: $client,

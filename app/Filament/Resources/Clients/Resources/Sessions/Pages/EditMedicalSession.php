@@ -47,8 +47,8 @@ use App\Modules\Organizations\Application\OrganizationAuthorizer;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
 use App\Modules\Scheduling\Domain\Models\Booking;
-use App\Modules\Sessions\Application\AggregateMedicalSessionCauses;
 use App\Modules\Sessions\Application\AcceptClinicalSessionAiDraft;
+use App\Modules\Sessions\Application\AggregateMedicalSessionCauses;
 use App\Modules\Sessions\Application\CalculateSessionEffectiveness;
 use App\Modules\Sessions\Application\CompleteSession;
 use App\Modules\Sessions\Application\DTOs\MedicalSessionData;
@@ -57,25 +57,25 @@ use App\Modules\Sessions\Application\GenerateSessionResult;
 use App\Modules\Sessions\Application\GetSession;
 use App\Modules\Sessions\Application\LinkMedicalSessionBooking;
 use App\Modules\Sessions\Application\ListClientSessionRecommendations;
+use App\Modules\Sessions\Application\ListSessionAttachments;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalSafetyMarkerReader;
 use App\Modules\Sessions\Application\MedicalSessionFieldLimits;
 use App\Modules\Sessions\Application\MedicalSessionSnapshotHasher;
-use App\Modules\Sessions\Application\MedicalSessionTestReader;
 use App\Modules\Sessions\Application\MedicalSessionTestHistoryReader;
-use App\Modules\Sessions\Application\ListSessionAttachments;
-use App\Modules\Sessions\Application\SaveSessionRecommendationDraft;
+use App\Modules\Sessions\Application\MedicalSessionTestReader;
 use App\Modules\Sessions\Application\RejectClinicalSessionAiDraft;
 use App\Modules\Sessions\Application\ReviewSessionPostureAiDraft;
+use App\Modules\Sessions\Application\SaveSessionRecommendationDraft;
 use App\Modules\Sessions\Application\SendSessionRecommendation;
 use App\Modules\Sessions\Application\UpdateSession;
 use App\Modules\Sessions\Application\UploadSessionPhoto;
+use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentGallery;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentPlane;
-use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
-use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalSessionPain;
+use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Support\Images\SupportedImageTypes;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
@@ -1139,9 +1139,7 @@ class EditMedicalSession extends LocalizedEditRecord
         ];
     }
 
-    public function refreshClinicalSessionAiPanel(): void
-    {
-    }
+    public function refreshClinicalSessionAiPanel(): void {}
 
     /** @return array<string, mixed> */
     public function clinicalDocumentAiPanelData(): array
@@ -2414,8 +2412,7 @@ class EditMedicalSession extends LocalizedEditRecord
         ValidationException $exception,
         ?string $changedKey,
         mixed $changedValue,
-    ): bool
-    {
+    ): bool {
         if (! $this->isSnapshotConflict($exception)) {
             return false;
         }

@@ -3,8 +3,8 @@
 namespace App\Modules\ClientPortal\Application;
 
 use App\Modules\Identity\Application\ResolvePatientClinicalClient;
-use App\Modules\MedicalProfiles\Application\MedicalProfileHistoryReader;
 use App\Modules\MedicalProfiles\Application\MedicalComplaintCatalog;
+use App\Modules\MedicalProfiles\Application\MedicalProfileHistoryReader;
 use App\Modules\MedicalProfiles\Application\MedicalProfilePainReader;
 use App\Modules\MedicalProfiles\Application\MedicalProfileSnapshotHasher;
 use App\Modules\MedicalProfiles\Domain\Contracts\MedicalEncryptorInterface;

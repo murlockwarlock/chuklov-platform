@@ -3,6 +3,7 @@
 namespace App\Modules\Sessions\Application;
 
 use App\Modules\MedicalProfiles\Domain\Contracts\MedicalEncryptorInterface;
+use App\Modules\Sessions\Domain\Enums\MedicalTestType;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalClientRootCause;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
@@ -399,7 +400,7 @@ final readonly class MedicalSessionTestWriter
         $this->validateCauseLimits($definition, $before, $after);
         $evaluation = $this->typeEngine->evaluate($type, $definition->catalogConfiguration(), $before, $after, $generalIndexes);
         $complexCaseKeys = $this->complexCaseKeys($before, $after);
-        if ($type === \App\Modules\Sessions\Domain\Enums\MedicalTestType::T4) {
+        if ($type === MedicalTestType::T4) {
             $complexCaseKeys = array_values(array_unique([
                 ...$complexCaseKeys,
                 ...$this->myozonalComplexCaseKeys($before, $after),
@@ -485,9 +486,9 @@ final readonly class MedicalSessionTestWriter
     }
 
     /** @param array<string, mixed> $configuration
-     * @param array<string, mixed>|null $before
-     * @param array<string, mixed>|null $after
-     * @param array<string, int>|null $existing
+     * @param  array<string, mixed>|null  $before
+     * @param  array<string, mixed>|null  $after
+     * @param  array<string, int>|null  $existing
      * @return array<string, int>|null
      */
     private function autoGeneralIndexesFromTone(array $configuration, ?array $before, ?array $after, ?array $existing): ?array
@@ -618,7 +619,7 @@ final readonly class MedicalSessionTestWriter
     }
 
     /** @param array<string, mixed> $input
-     * @param array<string, mixed> $raw
+     * @param  array<string, mixed>  $raw
      * @return list<int>
      */
     private function primaryCauseIds(array $input, array $raw): array
@@ -645,7 +646,7 @@ final readonly class MedicalSessionTestWriter
             }
         }
 
-        if ($definition->type() !== \App\Modules\Sessions\Domain\Enums\MedicalTestType::T4) {
+        if ($definition->type() !== MedicalTestType::T4) {
             return;
         }
         $rules = $definition->catalogConfiguration()['rules'] ?? [];
@@ -693,7 +694,7 @@ final readonly class MedicalSessionTestWriter
     }
 
     /** @param array<string, mixed>|null $before
-     * @param array<string, mixed>|null $after
+     * @param  array<string, mixed>|null  $after
      * @return list<string>
      */
     private function complexCaseKeys(?array $before, ?array $after): array
@@ -712,7 +713,7 @@ final readonly class MedicalSessionTestWriter
     }
 
     /** @param array<string, mixed>|null $before
-     * @param array<string, mixed>|null $after
+     * @param  array<string, mixed>|null  $after
      */
     private function complexCase(?array $before, ?array $after): bool
     {
@@ -729,7 +730,7 @@ final readonly class MedicalSessionTestWriter
     }
 
     /** @param array<string, mixed>|null $before
-     * @param array<string, mixed>|null $after
+     * @param  array<string, mixed>|null  $after
      * @return list<string>
      */
     private function myozonalComplexCaseKeys(?array $before, ?array $after): array

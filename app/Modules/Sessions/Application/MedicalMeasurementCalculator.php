@@ -98,6 +98,7 @@ final class MedicalMeasurementCalculator
             $value = $values[$key] ?? null;
             if ($value === null || $value === '') {
                 $normalized[$key] = null;
+
                 continue;
             }
             if (! is_numeric($value)) {

@@ -16,8 +16,8 @@ use App\Modules\Surveys\Application\SurveyComparisonPresentation;
 use App\Modules\Surveys\Domain\Models\SurveyAttempt;
 use App\Modules\Surveys\Domain\Models\SurveyComparison;
 use App\Support\SupportedLocale;
-use Throwable;
 use Illuminate\Database\Eloquent\Builder;
+use Throwable;
 
 final readonly class ListClientHealthOverview
 {
@@ -67,6 +67,7 @@ final readonly class ListClientHealthOverview
             ->orderByDesc('id')
             ->limit(50)
             ->get();
+
         return $sessions->map(function (MedicalSession $session) use ($organizationId, $locale): array {
             $result = null;
             try {

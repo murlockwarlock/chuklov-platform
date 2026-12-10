@@ -4,9 +4,9 @@ namespace App\Modules\Sessions\Application;
 
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalSessionPain;
+use App\Modules\Sessions\Domain\Models\MedicalSessionProtocolStep;
 use App\Modules\Sessions\Domain\Models\MedicalSessionRootCause;
 use App\Modules\Sessions\Domain\Models\MedicalSessionTestResult;
-use App\Modules\Sessions\Domain\Models\MedicalSessionProtocolStep;
 
 final class MedicalSessionSnapshotHasher
 {

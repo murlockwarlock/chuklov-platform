@@ -130,8 +130,8 @@ final class ClinicalTestProtocol
                     'review_again' => (bool) ($structured['review_again'] ?? false),
                     'previous_after' => $result['previous_after'] ?? null,
                     'cause_ids' => is_array($result['cause_ids'] ?? null) ? array_values($result['cause_ids']) : [],
-                'priority' => (bool) ($result['priority'] ?? false),
-                'priority_regions' => is_array($result['priority_regions'] ?? null) ? array_values($result['priority_regions']) : [],
+                    'priority' => (bool) ($result['priority'] ?? false),
+                    'priority_regions' => is_array($result['priority_regions'] ?? null) ? array_values($result['priority_regions']) : [],
                 ];
             })
             ->values()

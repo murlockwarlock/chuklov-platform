@@ -46,5 +46,4 @@ final class RuntimeStorageMaintenance
 
         return ['path' => $path] + $context;
     }
-
 }

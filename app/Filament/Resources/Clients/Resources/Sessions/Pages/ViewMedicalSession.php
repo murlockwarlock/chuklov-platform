@@ -21,8 +21,8 @@ use App\Support\Images\SupportedImageTypes;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Http\UploadedFile;
 
 class ViewMedicalSession extends LocalizedViewRecord

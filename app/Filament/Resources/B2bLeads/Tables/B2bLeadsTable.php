@@ -50,18 +50,18 @@ final class B2bLeadsTable
             ])
             ->filters([
                 SelectFilter::make('status')->label(__('Статус'))->options([
-                    B2bLeadStatus::New->value => CrmLabel::enum(B2bLeadStatus::New),
-                    B2bLeadStatus::Contacted->value => CrmLabel::enum(B2bLeadStatus::Contacted),
-                    B2bLeadStatus::ZoomScheduled->value => CrmLabel::enum(B2bLeadStatus::ZoomScheduled),
-                    B2bLeadStatus::Closed->value => CrmLabel::enum(B2bLeadStatus::Closed),
+                    B2bLeadStatus::New->value => CrmLabel::enum(B2bLeadStatus::New) ?? __('Новый'),
+                    B2bLeadStatus::Contacted->value => CrmLabel::enum(B2bLeadStatus::Contacted) ?? __('Связались'),
+                    B2bLeadStatus::ZoomScheduled->value => CrmLabel::enum(B2bLeadStatus::ZoomScheduled) ?? __('Разговор запланирован'),
+                    B2bLeadStatus::Closed->value => CrmLabel::enum(B2bLeadStatus::Closed) ?? __('Закрыт'),
                 ]),
                 SelectFilter::make('provider_sync_status')
                     ->label(__('Синхронизация Zoom'))
                     ->options([
-                        VideoMeetingSyncStatus::Pending->value => CrmLabel::enum(VideoMeetingSyncStatus::Pending),
-                        VideoMeetingSyncStatus::Ready->value => CrmLabel::enum(VideoMeetingSyncStatus::Ready),
-                        VideoMeetingSyncStatus::Failed->value => CrmLabel::enum(VideoMeetingSyncStatus::Failed),
-                        VideoMeetingSyncStatus::ReconciliationRequired->value => CrmLabel::enum(VideoMeetingSyncStatus::ReconciliationRequired),
+                        VideoMeetingSyncStatus::Pending->value => CrmLabel::enum(VideoMeetingSyncStatus::Pending) ?? __('Ожидает'),
+                        VideoMeetingSyncStatus::Ready->value => CrmLabel::enum(VideoMeetingSyncStatus::Ready) ?? __('Готово'),
+                        VideoMeetingSyncStatus::Failed->value => CrmLabel::enum(VideoMeetingSyncStatus::Failed) ?? __('Ошибка'),
+                        VideoMeetingSyncStatus::ReconciliationRequired->value => CrmLabel::enum(VideoMeetingSyncStatus::ReconciliationRequired) ?? __('Требуется сверка'),
                     ])
                     ->query(fn ($query, array $data) => $query->when(
                         $data['value'] ?? null,

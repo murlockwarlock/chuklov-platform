@@ -11,8 +11,8 @@ use App\Modules\AI\Application\Actions\StartClinicalDocumentAnalysis;
 use App\Modules\AI\Application\Actions\StartClinicalSynthesis;
 use App\Modules\AI\Application\Actions\StartPostureAnalysis;
 use App\Modules\AI\Application\Evaluations\ControlledPostureFixtureRepository;
-use App\Modules\AI\Application\Services\ReadClinicalAiClientSummary;
 use App\Modules\AI\Application\Services\ListClinicalSessionDocumentAiRuns;
+use App\Modules\AI\Application\Services\ReadClinicalAiClientSummary;
 use App\Modules\AI\Domain\Enums\AiCapability;
 use App\Modules\AI\Domain\Enums\AiExecutionMode;
 use App\Modules\AI\Domain\Enums\AiModelModality;
@@ -1756,7 +1756,7 @@ final class ClinicalAiWorkflowTest extends TestCase
                 ? 'Use only source facts. If session_preparation_mode is factual_session_preparation, prepare factual facts only. Не создавай диагнозы и не интерпретируй факты. Return structured output with hypotheses, critical_limitations_risks, and recommended_first_session_focus fields.'
                 : 'Use only source facts. Return structured output.',
             'user_prompt_template' => $capability === AiCapability::ClinicalSynthesizer
-                ? $template." {{session_preparation_mode}}"
+                ? $template.' {{session_preparation_mode}}'
                 : $template,
             'variables_schema' => $capability === AiCapability::ClinicalSynthesizer
                 ? [

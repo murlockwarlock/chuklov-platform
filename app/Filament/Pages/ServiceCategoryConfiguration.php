@@ -11,6 +11,7 @@ use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
 use App\Modules\Organizations\Domain\Enums\OrganizationSettingKey;
 use App\Modules\Services\Application\ServiceCategoryCatalog;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Actions;
@@ -18,7 +19,6 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
@@ -30,10 +30,15 @@ use UnitEnum;
 final class ServiceCategoryConfiguration extends LocalizedPage
 {
     protected static ?string $title = 'Категории услуг';
+
     protected static ?string $navigationLabel = 'Категории услуг';
+
     protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
+
     protected static string|UnitEnum|null $navigationGroup = 'Услуги';
+
     protected static ?int $navigationSort = 15;
+
     protected string $view = 'filament.pages.service-category-configuration';
 
     /** @var array<string, mixed>|null */
@@ -63,7 +68,7 @@ final class ServiceCategoryConfiguration extends LocalizedPage
             Section::make(__('Категории услуг'))
                 ->description(__('Эти значения доступны администраторам при создании и изменении услуги. Удаление категории не переписывает уже сохранённые услуги.'))
                 ->schema([
-                    \Filament\Forms\Components\Repeater::make('categories')
+                    Repeater::make('categories')
                         ->label(__('Категории'))
                         ->schema([TextInput::make('name')->label(__('Название'))->required()->maxLength(120)])
                         ->defaultItems(0)

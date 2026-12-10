@@ -291,7 +291,7 @@ final class MedicalClinicalTypeEngine
     }
 
     /** @param array<string, mixed>|null $phase
-     * @param callable(array<string, mixed>): bool $isViolation
+     * @param  callable(array<string, mixed>): bool  $isViolation
      * @return list<array<string, mixed>>
      */
     private function muscleRows(?array $phase, callable $isViolation): array
