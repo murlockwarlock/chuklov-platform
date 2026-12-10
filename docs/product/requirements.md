@@ -135,18 +135,18 @@ The detailed canonical requirements for the 2026-11-14 medical scope are maintai
 The D-1…D-23 labels below are the owner amendment labels from the supplied
 05.12.2026 document. They are links to the existing REQ IDs, not a second
 requirements catalogue. Code and staging evidence are recorded separately in
-the delivery report; unresolved owner data remains explicit.
+the existing PR evidence; unresolved owner data remains explicit.
 
 | D item | Existing requirement link | Current implementation/evidence state |
 |---|---|---|
 | D-1, D-2, D-12 | `REQ-SPECIALIST-001`, `REQ-PORTAL-001`, `REQ-CRM-001` | `VERIFIED` for the ordinary protected Portal path restored through the existing email plus staging Mailpit login: home/navigation, service selection and booking entry, specialist cards, contacts and reload were exercised. The approved Telegram client journey remains under D-19. |
-| D-3, D-4, D-5, D-6, D-7 | `REQ-MED-1B-CATALOG-001`, `REQ-MED-1B-COMMON-002`, `REQ-MED-1B-TYPE-009`, `REQ-MED-1B-TYPE-012`, `REQ-MED-1B-TEST-006`, `REQ-MED-1B-TEST-025`, `REQ-MED-1B-TEST-031` | `VERIFIED` on the final staging candidate: backup/current comparison preserved definitions, values, historical result aggregates, encrypted payload hashes and links for tests 6, 9, 25, 31, 32, 36 and 37; dynamics group by method signature and do not merge different versions. |
+| D-3, D-4, D-5, D-6, D-7 | `REQ-MED-1B-CATALOG-001`, `REQ-MED-1B-COMMON-002`, `REQ-MED-1B-TYPE-009`, `REQ-MED-1B-TYPE-012`, `REQ-MED-1B-TEST-006`, `REQ-MED-1B-TEST-025`, `REQ-MED-1B-TEST-031` | `VERIFIED` in existing staging evidence: backup/current comparison preserved definitions, values, historical result aggregates, encrypted payload hashes and links for tests 6, 9, 25, 31, 32, 36 and 37; dynamics group by method signature and do not merge different versions. |
 | D-8 | `REQ-MED-1C-PHOTO-001`, `REQ-MED-1C-FILES-001`, `REQ-MED-1C-FILES-002` | CRM service/specialist/photo/video upload paths are `PASS`; authenticated Mini App medical upload and real bot photo/video upload are `PARTIALLY VERIFIED`, blocked by the unavailable signed-in Telegram QA client session. |
 | D-9 | `REQ-SERVICE-002`, `REQ-MED-1C-FILES-002` | Isolated service save, reload, correction and restoration were exercised on staging candidate `82b8272cb22c728b77a09f895525a9ebac2d3285`; no shared record was deleted. |
-| D-10 | `REQ-SERVICE-002`, `REQ-CURRENCY-001`, `REQ-CURRENCY-002` | `VERIFIED` on the current staging candidate: CRM **Настройки валют** exposes `Tether (USDT)` and the existing fixed-price validation remains in use; no new payment gateway is claimed. |
+| D-10 | `REQ-SERVICE-002`, `REQ-CURRENCY-001`, `REQ-CURRENCY-002` | `VERIFIED` in existing staging evidence: CRM **Настройки валют** exposes `Tether (USDT)` and the existing fixed-price validation remains in use; no new payment gateway is claimed. |
 | D-11, D-14 | `REQ-PORTAL-001`, `REQ-CHANNEL-003`, `REQ-FEEDBACK-001` | `VERIFIED` on staging SHA `c2f37a746d405f542b3d536e05533cbfa08af3db` with Chromium and WebKit: RU/EN, back navigation, biography wrapping and the approved review sentence. The submitted result remains visible after RU to EN switching; the old no-period Russian variant is absent. |
 | D-13 | `REQ-DATA-001`, `REQ-SERVICE-001` | `VERIFIED` at the staging Application/PostgreSQL boundary: historyless deletion, history rejection and concurrent booking appearance were checked with tenant-scoped locking; no owner service was deleted. |
-| D-15 | `REQ-MED-1A-CORE-009`, `REQ-MED-1B-CATALOG-001` | `VERIFIED`: disk-backed temporary paths, health thresholds, active timers, open-file-safe cleanup and isolated ENOSPC were checked on the final staging candidate. |
+| D-15 | `REQ-MED-1A-CORE-009`, `REQ-MED-1B-CATALOG-001` | `VERIFIED`: disk-backed temporary paths, health thresholds, active timers, open-file-safe cleanup and isolated ENOSPC were checked in existing staging evidence. |
 | D-16, D-17 | `REQ-MED-1B-TAG-001` through `REQ-MED-1B-TAG-013` | `VERIFIED`: the existing directory, row-numbered errors, atomic CSV/XLSX import, tenant/lock checks and the active demonstration-cause session save/reload scenario passed. Template and full binding reference are linked in the operator guide. |
 | D-18 | `REQ-MED-1A-PROFILE-002` | Optional operation/injury year requirement is retained; additional questionnaire changes are not inferred. |
 | D-19 | `REQ-PORTAL-002`, `REQ-SEC-004` | `PARTIALLY VERIFIED`: application checks for initData, signature, TTL, replay, CSRF and recoverable timeout/redirect errors are `PASS`. Real Web/K, Web/A and Desktop open to QR/login; iOS/Android are unavailable and were not emulated. The remaining external blocker is the absence of a signed-in approved Telegram QA profile in the control-plane browser, so the real Mini App login and protected follow-up requests are not claimed. |
@@ -154,3 +154,22 @@ the delivery report; unresolved owner data remains explicit.
 | D-21 | `REQ-SERVICE-002`, `REQ-ORG-004` | `VERIFIED`: the administrator-managed category was added, saved, observed in the service selector, then removed and the six approved initial values were restored; no owner service was changed. |
 | D-22 | `REQ-DATA-001`, `REQ-SEC-001`, `REQ-SEC-005` | `NOT VERIFIED` as deletion: concrete candidate IDs and dependencies are in `docs/operations/stage1-cleanup-candidates.md`; no deletion was performed pending owner approval. |
 | D-23 | `REQ-SEC-001`, `REQ-DATA-001` | `VERIFIED` for staging mechanism and isolated application restore: daily PostgreSQL/storage backup, pre-risk backup, checksum/manifest, free-space checks, failure units and restore with encryption keys/private file read passed. Retention and protected offsite storage remain `CONFIGURATION REQUIRED`; archives were not deleted. |
+
+## 2026-12-10 integration status
+
+This section reconciles implementation and verification evidence already recorded
+for PRs #80 through #91. It is not a second acceptance run and does not replace
+owner acceptance. `IMPLEMENTED` describes the code state; `VERIFIED` describes
+the evidence state; neither means `OWNER ACCEPTED`.
+
+| Scope | REQ coverage | Implementation state | Evidence state | Existing evidence and limit |
+|---|---|---|---|---|
+| Stage 1A and compatibility | `REQ-MED-1A-*`, `REQ-MED-COMPAT-*` | `IMPLEMENTED` | `VERIFIED` for covered journeys | PRs #80, #82, and #91 record PostgreSQL and CRM/Portal Chromium/WebKit evidence for session save, reload, return, compatibility, and protected access. Full Stage 1 owner acceptance remains `NOT RUN`. |
+| Stage 1B structured tests, causes, tags, results, and history | `REQ-MED-1B-*` | `IMPLEMENTED` | `VERIFIED` for covered journeys | PRs #83, #84, #86, #90, and #91 record catalog, tag import/use, historical preservation, dynamics, PostgreSQL, and browser evidence. This does not claim acceptance of every matrix row. |
+| Stage 1C measurements, files, media, and delivery | `REQ-MED-1C-*` | `IMPLEMENTED` | `PARTIALLY VERIFIED` | CRM upload and storage paths are covered by existing evidence. Real Telegram/Mini App media paths remain limited by D-8 and D-19; D-23 retention and protected offsite storage remain configuration work. |
+| Implemented Stage 2 AI slices | `REQ-MED-2-AI-002`, `REQ-MED-2-AI-003`, `REQ-MED-2-AI-004`, `REQ-MED-2-AI-009`, `REQ-MED-2-AI-011`, `REQ-MED-2-AI-012` | `IMPLEMENTED` | `VERIFIED` for covered slices | PRs #85, #87, #88, and #89 record application-runtime AI provenance, specialist review, posture/document observations, and factual session preparation. Diagnosis, clinical interpretation, automatic promotion, and client-facing medical conclusions remain out of scope. |
+| Stage 2 factual dynamics | `REQ-MED-2-AI-011`, `REQ-MED-2-AI-012` | `PARTIALLY IMPLEMENTED` | `VERIFIED` for factual display | PRs #86 and #90 record current/previous-session display, reload, and history evidence. Trend interpretation and medical conclusions remain deferred. |
+
+The exact integration candidate still requires its final Quality, PostgreSQL,
+privacy, runtime, staging health, and focused browser checks before this PR can
+be considered ready for merge. The owner acceptance state remains `NOT RUN`.

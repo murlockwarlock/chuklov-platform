@@ -2274,7 +2274,11 @@ The following items must not be implemented as part of Stage 1. The correspondin
 
 ## Official Stage 1 delivery packages and acceptance matrices
 
-The following are the official package boundaries. They are acceptance checklists, not evidence that any check has run. Package status in this documentation task is `NOT RUN`; later implementation tasks must attach named evidence to the relevant REQs.
+The following are the official package boundaries. They are acceptance checklists,
+not a second acceptance run. A row remains `NOT RUN` when that exact row was not
+rerun in this documentation update. Existing implementation and verification
+evidence is consolidated in the current requirements ledger and the integration
+PR; `NOT RUN` here does not mean that the corresponding code is absent.
 
 Each package is independently checked by the agent on staging with PostgreSQL and safe test data. Real clients and real medical data are not required for technical package acceptance. Personal or medical information from real clients must not appear in public reports or pull requests. The separate final Stage 1 usability confirmation below does not replace this agent-led QA.
 
@@ -2401,12 +2405,12 @@ The test catalog traceability matrix, including each generic form row, each of t
 
 ## Documentation-only guardrails
 
-- Application code changed: `NO` at the requirements-only checkpoint; the dependent implementation packages follow this delta.
+- Application code changed by this ledger: `NO`; the integration candidate contains the implementation changes from PRs #80-#91.
 - Migrations changed or run: `NO`.
-- Staging deployed: `NO`.
+- Staging deployed by this ledger: `NO`; staging evidence is supplied by the existing PR chain and the integration candidate gate.
 - Existing product bugs fixed: `NO`.
-- UX redesign performed: `NO`; this file records the usability acceptance contract only.
-- Heavy CI or full product audit required for this documentation candidate: `NO`.
+- UX redesign performed by this ledger: `NO`; this file records the usability acceptance contract only.
+- Heavy CI or full product audit performed by this ledger: `NO`; the integration PR defines the required candidate checks.
 - Future implementation must not mark a REQ `IMPLEMENTED` or `VERIFIED` from this documentation alone.
 - Owner acceptance for this documentation task: `NOT RUN`.
 

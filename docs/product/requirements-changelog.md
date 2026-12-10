@@ -1,5 +1,10 @@
 # Requirements Changelog
 
+## 2026-12-10 - Integration evidence reconciliation
+
+- Reconciled the existing Stage 1 and implemented Stage 2 status language with evidence already recorded for PRs #80-#91.
+- Kept `IMPLEMENTED`, `VERIFIED`, `PARTIALLY VERIFIED`, `OWNER ACCEPTED`, and configuration or external blockers distinct; no new product scope or owner acceptance was added.
+
 ## 2026-11-14 — Medical Stage 1 canonical requirements
 
 - Added the canonical, source-traceable ledger in `docs/product/requirements/2026-11-14-medical-stage1.md` and `docs/product/requirements/2026-11-14-medical-test-catalog.md`.
