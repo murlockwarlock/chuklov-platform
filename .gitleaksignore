@@ -36,3 +36,12 @@ c22415789f88112e548739119178900490ecc6a2:database/migrations/2026_12_09_120000_a
 
 # Historical framework configuration example contains a placeholder, not a credential.
 7f9b2052c3a6e3cc7d5218d34fd65a59c74af7ca:.agents/skills/laravel-best-practices/rules/config.md:generic-api-key:30
+
+# The same deterministic identifiers in the sanitized Docker build context.
+/scan/app/Modules/Sessions/Application/CreateSession.php:generic-api-key:299
+/scan/app/Modules/Sessions/Application/UpdateSession.php:generic-api-key:358
+/scan/database/migrations/2026_11_17_100000_add_medical_stage1b_delta.php:generic-api-key:152
+/scan/database/migrations/2026_12_09_120000_apply_stage1_catalog_05_12.php:generic-api-key:70
+/scan/tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:56
+/scan/tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:79
+/scan/tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:134
