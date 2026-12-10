@@ -82,10 +82,10 @@ class EditAiPrompt extends LocalizedEditRecord
         $source = $draft ?? $this->activeVersion();
 
         return Action::make('editPrompt')
-            ->label($draft instanceof AiPromptVersion ? __('Продолжить черновик') : __('Изменить промпт'))
+            ->label(fn (): string => $this->draftVersion() instanceof AiPromptVersion ? __('Продолжить черновик') : __('Изменить промпт'))
             ->icon(Heroicon::OutlinedPencilSquare)
-            ->modalHeading($draft instanceof AiPromptVersion
-                ? __('Черновик v:version', ['version' => $draft->version])
+            ->modalHeading(fn (): string => $this->draftVersion() instanceof AiPromptVersion
+                ? __('Черновик v:version', ['version' => $this->draftVersion()?->version])
                 : __('Новая версия промпта'))
             ->modalDescription(__('Изменения сохраняются в черновике. Текущая активная версия останется неизменной до явной активации.'))
             ->fillForm(fn (): array => $source instanceof AiPromptVersion ? PromptVersionForm::data($source) : [])

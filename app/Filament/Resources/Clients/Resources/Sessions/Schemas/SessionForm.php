@@ -133,6 +133,13 @@ final class SessionForm
                                     ->nullable()
                                     ->dehydrated(false)
                                     ->live()
+                                    ->afterStateHydrated(static function (Set $set, mixed $state): void {
+                                        if ($state !== null) {
+                                            return;
+                                        }
+
+                                        $set('before_score_ui', 0);
+                                    })
                                     ->afterStateUpdated(static function (Set $set, mixed $state): void {
                                         $set('before_score', is_numeric($state) ? (int) $state : null);
                                     })
@@ -168,6 +175,13 @@ final class SessionForm
                                     ->nullable()
                                     ->dehydrated(false)
                                     ->live()
+                                    ->afterStateHydrated(static function (Set $set, mixed $state): void {
+                                        if ($state !== null) {
+                                            return;
+                                        }
+
+                                        $set('after_score_ui', 0);
+                                    })
                                     ->afterStateUpdated(static function (Set $set, mixed $state): void {
                                         $set('after_score', is_numeric($state) ? (int) $state : null);
                                     })
@@ -522,6 +536,20 @@ final class SessionForm
             foreach ($state[$field] as $key => $item) {
                 if (! is_array($item)) {
                     continue;
+                }
+
+                if ($field === 'pains') {
+                    foreach (['before_score', 'after_score'] as $scoreField) {
+                        $uiField = $scoreField.'_ui';
+                        if (is_numeric($item[$uiField] ?? null)) {
+                            continue;
+                        }
+
+                        $score = $item[$scoreField] ?? null;
+                        $state[$field][$key][$uiField] = is_numeric($score) && (int) $score >= 0 && (int) $score <= 10
+                            ? (int) $score
+                            : 0;
+                    }
                 }
 
                 $lineageKey = $item['lineage_key'] ?? null;

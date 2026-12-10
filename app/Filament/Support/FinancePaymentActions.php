@@ -159,6 +159,7 @@ final class FinancePaymentActions
         return Action::make($name)
             ->label(__('Записать оплату'))
             ->color('success')
+            ->extraAttributes(['wire:loading.attr' => 'disabled'])
             ->modalHeading(__('Записать оплату'))
             ->modalSubmitActionLabel(__('Записать оплату'))
             ->modalSubmitAction(fn (Action $action): Action => $action->extraAttributes([
