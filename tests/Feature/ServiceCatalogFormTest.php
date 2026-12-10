@@ -369,7 +369,7 @@ final class ServiceCatalogFormTest extends TestCase
                 'name' => 'Онлайн-курс',
                 'summary' => 'Доступ к материалам курса.',
                 'catalog_type' => CatalogItemType::OnlineProduct->value,
-                'category' => 'Курсы',
+                'category' => 'Консультация',
                 'is_active' => true,
                 'price' => '15000.50',
                 'price_currency' => 'RUB',

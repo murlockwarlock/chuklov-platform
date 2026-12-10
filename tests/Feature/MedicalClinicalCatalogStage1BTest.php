@@ -36,9 +36,9 @@ final class MedicalClinicalCatalogStage1BTest extends TestCase
         app(SaveMedicalClinicalCatalog::class)->handle($admin, $definitions, [$cause->toArray()]);
 
         $catalog = app(MedicalClinicalCatalog::class);
-        self::assertCount(32, $catalog->catalogRows((int) $organization->getKey()));
+        self::assertCount(33, $catalog->catalogRows((int) $organization->getKey()));
         self::assertSame([
-            '1', '2', '3', '4', '5', '6', '7', '9', '25', '31.1',
+            '1', '2', '3', '4', '5', '6', '7', '9', '36',
         ], $catalog->defaultSessionSelection((int) $organization->getKey()));
         self::assertSame([
             'medical_test_001',
@@ -50,7 +50,7 @@ final class MedicalClinicalCatalogStage1BTest extends TestCase
             'medical_test_007',
             'medical_test_009',
             'medical_test_025',
-            'medical_test_031',
+            'medical_test_036',
         ], collect(ClinicalTestProtocol::defaultState())->pluck('test_id')->map(static fn (mixed $id): string => MedicalTestDefinition::query()->findOrFail((int) $id)->key)->all());
         self::assertArrayHasKey(
             (int) MedicalTestDefinition::query()->where('organization_id', $organization->getKey())->where('key', 'medical_test_012')->value('id'),
@@ -74,16 +74,14 @@ final class MedicalClinicalCatalogStage1BTest extends TestCase
             ->where('is_active', true)
             ->exists());
 
-        $orthopedic = MedicalTestDefinition::query()
+        $energy = MedicalTestDefinition::query()
             ->where('organization_id', $organization->getKey())
-            ->where('key', 'medical_test_032')
+            ->where('key', 'medical_test_036')
             ->sole();
-        self::assertSame('T13', $orthopedic->test_type);
-        self::assertSame('specialized', $orthopedic->catalog_set);
-        self::assertSame(
-            ['32.1', '32.2', '32.3', '32.4', '32.5'],
-            array_column($orthopedic->catalogConfiguration()['subtests'], 'key'),
-        );
+        self::assertSame('T12', $energy->test_type);
+        self::assertSame('main', $energy->catalog_set);
+        self::assertSame(['min' => 0, 'max' => 1000], $energy->catalogConfiguration()['range']);
+        self::assertSame(500, $energy->catalogConfiguration()['rules']['energy_threshold']);
     }
 
     public function test_catalog_rejects_unknown_types(): void

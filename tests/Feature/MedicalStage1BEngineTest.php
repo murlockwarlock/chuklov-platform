@@ -11,11 +11,11 @@ use Tests\TestCase;
 
 final class MedicalStage1BEngineTest extends TestCase
 {
-    public function test_preset_contains_all_32_tests_and_the_required_main_selection(): void
+    public function test_preset_contains_all_current_tests_and_the_required_main_selection(): void
     {
         $definitions = MedicalStage1BCatalogPreset::definitions();
 
-        self::assertCount(32, $definitions);
+        self::assertCount(33, $definitions);
         self::assertSame([
             'medical_test_001',
             'medical_test_002',
@@ -26,7 +26,7 @@ final class MedicalStage1BEngineTest extends TestCase
             'medical_test_007',
             'medical_test_009',
             'medical_test_025',
-            'medical_test_031',
+            'medical_test_036',
         ], MedicalStage1BCatalogPreset::defaultSelection());
 
         self::assertSame('Myotatic reflex, shoulder flexor', $definitions[0]['name']);
@@ -34,12 +34,17 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertSame('Energy structures', $definitions[30]['name']);
         self::assertSame(MedicalTestType::T12->value, $definitions[30]['type']);
         self::assertSame(['31.1'], $definitions[30]['configuration']['default_subtests']);
-        self::assertSame('Orthopedic mobility probes', $definitions[31]['name']);
-        self::assertSame(MedicalTestType::T13->value, $definitions[31]['type']);
-        self::assertSame('specialized', $definitions[31]['catalog_set']);
+        self::assertSame('Энергопотенциал', $definitions[31]['name']);
+        self::assertSame(MedicalTestType::T12->value, $definitions[31]['type']);
+        self::assertSame('main', $definitions[31]['catalog_set']);
+        self::assertSame(['min' => 0, 'max' => 1000], $definitions[31]['configuration']['range']);
+        self::assertSame(500, $definitions[31]['configuration']['rules']['energy_threshold']);
+        self::assertSame('Специализированный тест по точке боли', $definitions[32]['name']);
+        self::assertSame(MedicalTestType::T6->value, $definitions[32]['type']);
+        self::assertSame('specialized', $definitions[32]['catalog_set']);
         self::assertSame(
-            ['32.1', '32.2', '32.3', '32.4', '32.5'],
-            array_column($definitions[31]['configuration']['subtests'], 'key'),
+            ['37.1'],
+            array_column($definitions[32]['configuration']['subtests'], 'key'),
         );
         self::assertCount(9, $definitions[14]['configuration']['subtests'][1]['rows']);
         self::assertSame(['Наклон вперёд', 'Наклон назад', 'Наклон вправо', 'Наклон влево'], array_column($definitions[24]['configuration']['subtests'][5]['rows'], 'label'));

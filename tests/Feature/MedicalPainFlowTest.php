@@ -723,7 +723,7 @@ final class MedicalPainFlowTest extends TestCase
         $foreignCause = MedicalCauseDefinition::query()->create([
             'organization_id' => $organization->getKey(),
             'name' => 'Причина вне сеанса',
-            'is_active' => true,
+            'is_active' => false,
             'sort_order' => 2,
         ]);
 
