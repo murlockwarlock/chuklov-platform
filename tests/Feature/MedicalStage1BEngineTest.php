@@ -47,7 +47,9 @@ final class MedicalStage1BEngineTest extends TestCase
             array_column($definitions[32]['configuration']['subtests'], 'key'),
         );
         self::assertCount(9, $definitions[14]['configuration']['subtests'][1]['rows']);
-        self::assertSame(['Наклон вперёд', 'Наклон назад', 'Наклон вправо', 'Наклон влево'], array_column($definitions[24]['configuration']['subtests'][5]['rows'], 'label'));
+        self::assertSame('25.6', $definitions[24]['configuration']['subtests'][5]['key']);
+        self::assertSame('Тест Томайера (наклон вперёд)', $definitions[24]['configuration']['subtests'][5]['label']);
+        self::assertSame('Расстояние до пола', $definitions[24]['configuration']['subtests'][5]['rows'][0]['label']);
     }
 
     public function test_registry_has_an_explicit_rule_for_each_type(): void
