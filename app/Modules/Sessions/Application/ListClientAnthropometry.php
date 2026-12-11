@@ -5,6 +5,7 @@ namespace App\Modules\Sessions\Application;
 use App\Models\User;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Sessions\Domain\Models\MedicalAnthropometricMeasurement;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 final readonly class ListClientAnthropometry
@@ -14,7 +15,7 @@ final readonly class ListClientAnthropometry
         private MedicalAnthropometryReader $reader,
     ) {}
 
-    /** @return Collection<int, array{id: int, measured_at: mixed, values: array<string, mixed>}> */
+    /** @return Collection<int, array{id: int, measured_at: CarbonImmutable, values: array<string, mixed>}> */
     public function handle(User $actor, Client $client): Collection
     {
         $organization = $this->authorization->authorizeViewClient($actor, $client);

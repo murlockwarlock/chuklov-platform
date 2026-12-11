@@ -100,6 +100,7 @@ final class ClinicalAiResultAction
         }
     }
 
+    /** @return list<Action> */
     private static function reviewActions(User $actor, Closure $resolveRun): array
     {
         return [
@@ -198,6 +199,7 @@ final class ClinicalAiResultAction
         }
     }
 
+    /** @return list<object> */
     private static function schema(bool $canViewTrace): array
     {
         $schema = [
@@ -238,6 +240,7 @@ final class ClinicalAiResultAction
         return $schema;
     }
 
+    /** @param array<string, mixed> $provenance */
     private static function sourceText(AiRun $record, array $provenance): string
     {
         if ($record->capability === AiCapability::ClinicalSynthesizer) {

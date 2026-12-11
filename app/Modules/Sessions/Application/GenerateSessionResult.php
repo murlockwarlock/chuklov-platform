@@ -84,7 +84,7 @@ final readonly class GenerateSessionResult
             $persisted->forceFill([
                 'result' => $this->encryptor->encryptField($orgId, $assembled->summary, $keyVersion),
             ]);
-            if ($persisted->status?->value === 'completed') {
+            if ($persisted->status->value === 'completed') {
                 $persisted->forceFill(['edited_at' => now()]);
             }
             $persisted->save();

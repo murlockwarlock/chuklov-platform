@@ -225,7 +225,6 @@ final readonly class SendMedicalAudioToClient
                 NotificationDeliveryOutcome::Unavailable => 'unavailable',
                 NotificationDeliveryOutcome::Suppressed => 'unavailable',
                 NotificationDeliveryOutcome::Unknown => 'unknown',
-                NotificationDeliveryOutcome::InFlight => 'unknown',
             };
             $delivery->forceFill([
                 'status' => $status,

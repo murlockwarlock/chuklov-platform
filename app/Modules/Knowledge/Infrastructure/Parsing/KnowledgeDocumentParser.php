@@ -11,7 +11,7 @@ use OpenSpout\Reader\CSV\Options as CsvOptions;
 use OpenSpout\Reader\CSV\Reader as CsvReader;
 use OpenSpout\Reader\ODS\Options as OdsOptions;
 use OpenSpout\Reader\ODS\Reader as OdsReader;
-use OpenSpout\Reader\ReaderInterface;
+use OpenSpout\Reader\RowIteratorInterface;
 use OpenSpout\Reader\SheetInterface;
 use OpenSpout\Reader\XLSX\Options as XlsxOptions;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
@@ -240,6 +240,7 @@ final class KnowledgeDocumentParser
         $spreadsheet = $reader->load($path);
         $this->assertWithinTimeLimit($startedAt);
         $totalCells = 0;
+        /** @var array<string, array{worksheetName: string, lastColumnLetter: string, lastColumnIndex: int, totalRows: int, totalColumns: int, sheetState: string}> $worksheetInfoByName */
         $worksheetInfoByName = [];
         foreach ($worksheetInfo as $info) {
             $worksheetInfoByName[$info['worksheetName']] = $info;
@@ -247,7 +248,10 @@ final class KnowledgeDocumentParser
         try {
             $sheets = [];
             foreach ($spreadsheet->getWorksheetIterator() as $worksheet) {
-                $info = $worksheetInfoByName[(string) $worksheet->getTitle()] ?? [];
+                $info = $worksheetInfoByName[(string) $worksheet->getTitle()] ?? null;
+                if ($info === null) {
+                    continue;
+                }
                 $sheets[] = $this->readLegacySheet(
                     $worksheet,
                     $startedAt,
@@ -264,8 +268,7 @@ final class KnowledgeDocumentParser
         return $this->buildSpreadsheetResult($mimeType, $originalChecksum, 'xls', $sheets);
     }
 
-    /** @return ReaderInterface<Row> */
-    private function openOpenSpoutReader(string $format): ReaderInterface
+    private function openOpenSpoutReader(string $format): CsvReader|XlsxReader|OdsReader
     {
         return match ($format) {
             'csv' => new CsvReader(new CsvOptions),
@@ -280,7 +283,7 @@ final class KnowledgeDocumentParser
     }
 
     /**
-     * @param SheetInterface<Row> $sheet
+     * @param SheetInterface<RowIteratorInterface> $sheet
      * @return array<string, mixed>
      */
     private function readOpenSpoutSheet(SheetInterface $sheet, string $originalFilename, string $format, int $startedAt, int &$totalCells): array
@@ -288,6 +291,9 @@ final class KnowledgeDocumentParser
         $rows = [];
         $rowIterator = $sheet->getRowIterator();
         foreach ($rowIterator as $sourceRowNumber => $row) {
+            if (! $row instanceof Row) {
+                continue;
+            }
             $sourceRowNumber = (int) $sourceRowNumber;
             if ($sourceRowNumber < 1 || $sourceRowNumber > $this->maximumRows()) {
                 throw new \RuntimeException('sheet_row_limit_exceeded');
@@ -343,9 +349,6 @@ final class KnowledgeDocumentParser
                 $totalCells++;
                 if ($totalCells > (int) config('rag.uploads.parsing.maximum_spreadsheet_cells')) {
                     throw new \RuntimeException('cell_count_limit_exceeded');
-                }
-                if ($cell === null) {
-                    continue;
                 }
                 if ($cell->getDataType() === DataType::TYPE_FORMULA) {
                     $value = '[формула не вычисляется]';

@@ -345,7 +345,7 @@ final class ReferralPayoutRequestResource extends LocalizedResource
     /** @return list<array<string, string>> */
     private static function statusHistory(ReferralPayoutRequest $record): array
     {
-        return $record->events
+        $items = $record->events
             ->sortBy('occurred_at')
             ->map(function (ReferralPayoutRequestEvent $event): array {
                 $from = self::statusLabel($event->from_status);
@@ -365,11 +365,13 @@ final class ReferralPayoutRequestResource extends LocalizedResource
                         ? __('Создана: :status', ['status' => $to])
                         : __(':from → :to', ['from' => $from, 'to' => $to])),
                     'actor' => $actor,
-                    'occurred_at' => $event->occurred_at?->format('d.m.Y H:i') ?? '—',
+                    'occurred_at' => $event->occurred_at->format('d.m.Y H:i'),
                     'details' => $details === '' ? '—' : $details,
                 ];
             })
             ->values()
             ->all();
+        /** @var list<array<string, string>> $items */
+        return $items;
     }
 }

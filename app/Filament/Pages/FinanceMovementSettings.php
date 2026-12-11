@@ -190,7 +190,7 @@ final class FinanceMovementSettings extends LocalizedPage
      */
     private static function withOrder(array $rows): array
     {
-        return array_map(static function (mixed $row, int $index): mixed {
+        return array_map(static function (mixed $row, int|string $index): mixed {
             if (is_array($row)) {
                 $row['sort_order'] = $index;
             }

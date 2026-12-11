@@ -70,7 +70,7 @@ trait InteractsWithFormValidationFeedback
             'entity_id' => $context['entity_id'] ?? null,
             'safe_error_code' => 'medical_session_autosave_failed',
             'exception_class' => $exception::class,
-            'exception_code' => is_scalar($exception->getCode()) ? (string) $exception->getCode() : null,
+            'exception_code' => (string) $exception->getCode(),
             'request_id' => request()->header('X-Request-Id') ?? request()->header('X-Correlation-Id'),
             'reference_id' => $referenceId,
             'occurred_at_utc' => now()->utc()->toIso8601String(),

@@ -16,7 +16,7 @@ final readonly class MedicalComplaintCatalog
         private OrganizationAuthorizer $authorizer,
     ) {}
 
-    /** @return array<int, string> */
+    /** @param list<int|string> $selectedIds @return array<int, string> */
     public function options(int $organizationId, array $selectedIds = []): array
     {
         $options = MedicalComplaintDefinition::query()
@@ -52,7 +52,7 @@ final readonly class MedicalComplaintCatalog
     /** @return list<array{id:int,name:string,group_name:?string}> */
     public function items(int $organizationId): array
     {
-        return MedicalComplaintDefinition::query()
+        $items = MedicalComplaintDefinition::query()
             ->where('organization_id', $organizationId)
             ->where('is_active', true)
             ->orderBy('sort_order')
@@ -63,9 +63,11 @@ final readonly class MedicalComplaintCatalog
                 'name' => (string) $complaint->name,
                 'group_name' => $complaint->group_name !== null ? (string) $complaint->group_name : null,
             ])->all();
+        /** @var list<array{id:int,name:string,group_name:?string}> $items */
+        return $items;
     }
 
-    /** @return array<int, string> */
+    /** @param list<int|string> $selectedIds @return array<int, string> */
     public function search(int $organizationId, string $search, array $selectedIds = []): array
     {
         $needle = trim($search);

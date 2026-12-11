@@ -14,17 +14,17 @@ abstract class LocalizedResource extends BaseResource
 {
     public static function getNavigationLabel(): string
     {
-        return __(parent::getNavigationLabel());
+        return (string) __((string) parent::getNavigationLabel());
     }
 
     public static function getModelLabel(): string
     {
-        return __(parent::getModelLabel());
+        return (string) __((string) parent::getModelLabel());
     }
 
     public static function getPluralModelLabel(): string
     {
-        return __(parent::getPluralModelLabel());
+        return (string) __((string) parent::getPluralModelLabel());
     }
 
     public static function getLabel(): ?string
@@ -55,6 +55,6 @@ abstract class LocalizedResource extends BaseResource
 
     public static function getBreadcrumb(): string
     {
-        return __(parent::getBreadcrumb());
+        return (string) __((string) parent::getBreadcrumb());
     }
 }

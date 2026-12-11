@@ -85,7 +85,7 @@ class EditAiPrompt extends LocalizedEditRecord
             ->label(fn (): string => $this->draftVersion() instanceof AiPromptVersion ? __('Продолжить черновик') : __('Изменить промпт'))
             ->icon(Heroicon::OutlinedPencilSquare)
             ->modalHeading(fn (): string => $this->draftVersion() instanceof AiPromptVersion
-                ? __('Черновик v:version', ['version' => $this->draftVersion()?->version])
+                ? __('Черновик v:version', ['version' => $this->draftVersion()->version])
                 : __('Новая версия промпта'))
             ->modalDescription(__('Изменения сохраняются в черновике. Текущая активная версия останется неизменной до явной активации.'))
             ->fillForm(fn (): array => $source instanceof AiPromptVersion ? PromptVersionForm::data($source) : [])
@@ -214,7 +214,7 @@ class EditAiPrompt extends LocalizedEditRecord
 
         return $prompt->capability->value === 'client_companion'
             ? __('AI-компаньон')
-            : CrmLabel::enum($prompt->capability);
+            : (string) (CrmLabel::enum($prompt->capability) ?? '');
     }
 
     public function activeVersion(): ?AiPromptVersion

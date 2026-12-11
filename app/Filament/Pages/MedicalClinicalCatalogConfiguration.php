@@ -131,7 +131,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 'id' => $complaint->getKey(),
                 'name' => $complaint->name,
                 'group_name' => $complaint->group_name,
-                'synonyms' => is_array($complaint->synonyms) ? implode("\n", $complaint->synonyms) : null,
+                'synonyms' => $complaint->synonyms === null ? null : implode("\n", $complaint->synonyms),
                 'is_active' => $complaint->is_active,
                 'sort_order' => $complaint->sort_order,
             ])->all();
@@ -1042,7 +1042,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
      */
     private static function withTestOrder(array $rows): array
     {
-        return array_map(static function (mixed $row, int $index): mixed {
+        return array_map(static function (mixed $row, int|string $index): mixed {
             if (! is_array($row)) {
                 return $row;
             }
@@ -1052,7 +1052,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             $row['rows'] = self::withOrder(is_array($row['rows'] ?? null) ? $row['rows'] : []);
             $row['feelings'] = self::withOrder(is_array($row['feelings'] ?? null) ? $row['feelings'] : []);
             $subtests = is_array($row['subtests'] ?? null) ? array_values($row['subtests']) : [];
-            $row['subtests'] = array_map(static function (mixed $subtest, int $subtestIndex): mixed {
+            $row['subtests'] = array_map(static function (mixed $subtest, int|string $subtestIndex): mixed {
                 if (! is_array($subtest)) {
                     return $subtest;
                 }
@@ -1075,7 +1075,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
      */
     private static function withOrder(array $rows): array
     {
-        return array_map(static function (mixed $row, int $index): mixed {
+        return array_map(static function (mixed $row, int|string $index): mixed {
             if (is_array($row)) {
                 $row['sort_order'] = $index;
             }

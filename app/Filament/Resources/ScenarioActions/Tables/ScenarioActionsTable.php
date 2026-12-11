@@ -131,7 +131,7 @@ final class ScenarioActionsTable
 
     private static function statusLabel(string $status): string
     {
-        return CrmLabel::enum(ScenarioActionStatus::tryFrom($status)) ?? __('Статус недоступен');
+        return (string) (CrmLabel::enum(ScenarioActionStatus::tryFrom($status)) ?? __('Статус недоступен'));
     }
 
     private static function reasonLabel(?string $reason): ?string

@@ -8,6 +8,7 @@ use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Application\OrganizationFeatureGate;
 use App\Modules\Organizations\Domain\Enums\OrganizationFeature;
 use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
+use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Scheduling\Application\EnsureScheduleMutationImpactAcknowledged;
 use App\Modules\Scheduling\Application\ScheduleMutationImpactCalculator;
 use App\Modules\Security\Application\RecordAuditEvent;
@@ -392,7 +393,7 @@ class UpdateService
         return is_string($value) && trim($value) !== '';
     }
 
-    private function validateCategory(object $organization, mixed $category, Service $service): void
+    private function validateCategory(Organization $organization, mixed $category, Service $service): void
     {
         if ($category === null || $category === '') {
             return;

@@ -59,8 +59,8 @@ class UnavailablePeriodsTable
                     ->fillForm(fn (UnavailablePeriod $record): array => ScheduleImpactPreview::stateFromImpact(
                         app(ScheduleMutationImpactCalculator::class)->forUnavailablePeriod(
                             specialist: $record->specialist,
-                            startsAt: $record->starts_at,
-                            endsAt: $record->ends_at,
+                            startsAt: $record->instantInterval()->start,
+                            endsAt: $record->instantInterval()->end,
                         ),
                     ))
                     ->action(function (Action $action, UnavailablePeriod $record, array $data, Schema $schema): void {

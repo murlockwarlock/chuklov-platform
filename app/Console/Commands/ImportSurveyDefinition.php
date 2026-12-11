@@ -42,7 +42,7 @@ class ImportSurveyDefinition extends Command
         }
 
         $definition = $create->handle($user, $data);
-        $this->info('Создан черновик опросника: '.$definition->title);
+        $this->info('Создан черновик опросника: '.(string) $definition->title);
 
         return self::SUCCESS;
     }

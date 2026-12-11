@@ -173,12 +173,14 @@ final readonly class BuildClinicalCourseReportInput
     {
         $columns = ['id', 'organization_id', 'client_id', 'occurred_at'];
         if ($total <= self::MAX_SESSIONS) {
-            return $query
+            $sessions = $query
                 ->orderBy('occurred_at')
                 ->orderBy('id')
                 ->limit(self::MAX_SESSIONS)
                 ->get($columns)
                 ->all();
+            /** @var list<MedicalSession> $sessions */
+            return $sessions;
         }
 
         $headCount = intdiv(self::MAX_SESSIONS, 2);
@@ -193,7 +195,7 @@ final readonly class BuildClinicalCourseReportInput
             ->limit(self::MAX_SESSIONS - $headCount)
             ->get($columns);
 
-        return $head
+        $sessions = $head
             ->concat($tail)
             ->unique(fn (MedicalSession $session): int => (int) $session->getKey())
             ->sort(function (MedicalSession $left, MedicalSession $right): int {
@@ -205,6 +207,8 @@ final readonly class BuildClinicalCourseReportInput
             })
             ->values()
             ->all();
+        /** @var list<MedicalSession> $sessions */
+        return $sessions;
     }
 
     /** @return array{0: string, 1: list<AiInputReference>} */

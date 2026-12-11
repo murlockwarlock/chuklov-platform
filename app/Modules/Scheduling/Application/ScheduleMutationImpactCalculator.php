@@ -356,6 +356,7 @@ final class ScheduleMutationImpactCalculator
         )), $mutation);
     }
 
+    /** @param array<string, mixed> $mutation */
     private function mergeImpacts(
         ScheduleMutationImpact $first,
         ScheduleMutationImpact $second,
@@ -367,7 +368,10 @@ final class ScheduleMutationImpactCalculator
         ])), $mutation);
     }
 
-    /** @param list<int> $bookingIds */
+    /**
+     * @param list<int> $bookingIds
+     * @param array<string, mixed> $mutation
+     */
     private function fromBookingIds(array $bookingIds, array $mutation = []): ScheduleMutationImpact
     {
         sort($bookingIds);

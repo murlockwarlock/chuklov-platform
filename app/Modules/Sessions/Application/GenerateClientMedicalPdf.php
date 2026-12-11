@@ -9,6 +9,7 @@ use App\Modules\Organizations\Application\OrganizationAuthorizer;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionStatus;
+use Carbon\CarbonImmutable;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 
@@ -40,9 +41,10 @@ final readonly class GenerateClientMedicalPdf
                 continue;
             }
             $sessionRows[] = [
-                'date' => $data->occurredAt?->setTimezone($organization->defaultTimezone())->format('d.m.Y H:i')
-                    ?? __('Дата не указана'),
-                'specialist' => trim((string) $session->specialist?->display_name) ?: __('Не указан'),
+                'date' => $data->occurredAt === null
+                    ? __('Дата не указана')
+                    : CarbonImmutable::instance($data->occurredAt)->setTimezone($organization->defaultTimezone())->format('d.m.Y H:i'),
+                'specialist' => trim((string) $session->specialist->display_name) ?: __('Не указан'),
                 'status' => MedicalSessionStatus::tryFrom($data->status)?->label() ?? __('Неизвестный статус'),
                 'result' => $this->cleanText($data->result),
                 'tests' => array_map(static fn ($test): array => [
@@ -59,8 +61,9 @@ final readonly class GenerateClientMedicalPdf
 
         $recommendations = array_map(
             fn ($recommendation): array => [
-                'date' => $recommendation->occurredAt?->setTimezone($organization->defaultTimezone())->format('d.m.Y H:i')
-                    ?? __('Дата не указана'),
+                'date' => $recommendation->occurredAt === null
+                    ? __('Дата не указана')
+                    : CarbonImmutable::instance($recommendation->occurredAt)->setTimezone($organization->defaultTimezone())->format('d.m.Y H:i'),
                 'text' => $this->cleanText($recommendation->draft),
             ],
             $this->recommendations->handle($actor, $client),
@@ -93,7 +96,10 @@ final readonly class GenerateClientMedicalPdf
         return $value === '' ? null : $value;
     }
 
-    /** @return list<array{label: string, value: string}> */
+    /**
+     * @param array<string, mixed>|null $measurements
+     * @return list<array{label: string, value: string}>
+     */
     private function exportMeasurements(?array $measurements): array
     {
         if (! is_array($measurements)) {

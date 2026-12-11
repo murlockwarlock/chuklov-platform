@@ -4,6 +4,7 @@ namespace App\Modules\AI\Application\Actions;
 
 use App\Models\User;
 use App\Modules\AI\Application\Data\AiRunRequest;
+use App\Modules\AI\Application\Data\ClinicalAiResultData;
 use App\Modules\AI\Application\Services\ClinicalSynthesizerMedicalProfileContext;
 use App\Modules\AI\Application\Services\FindLatestReviewedAiRun;
 use App\Modules\AI\Application\Services\ListClinicalSessionAiRuns;
@@ -200,7 +201,7 @@ final readonly class StartClinicalSynthesis
         ));
     }
 
-    /** @return Collection<int, array<string, mixed>> */
+    /** @return Collection<int, array{run: AiRun, result: ClinicalAiResultData}> */
     private function documentSources(
         User $actor,
         Client $client,
@@ -253,7 +254,7 @@ final readonly class StartClinicalSynthesis
         return is_array($attachmentId) ? (int) $attachmentId['id'] : null;
     }
 
-    /** @return Collection<int, array<string, mixed>> */
+    /** @return Collection<int, array{run: AiRun, result: ClinicalAiResultData}> */
     private function postureSources(
         User $actor,
         Client $client,

@@ -28,10 +28,9 @@ final readonly class SyncTelegramClientAvatar
             $photos = $bot->getUserProfilePhotos((int) $externalId, null, 1);
             $photoSet = $photos?->photos[0] ?? [];
             $photo = collect($photoSet)
-                ->filter(fn (mixed $item): bool => $item instanceof PhotoSize)
                 ->sortByDesc(fn (PhotoSize $item): int => $item->width * $item->height)
                 ->first();
-            if (! $photo instanceof PhotoSize) {
+            if ($photo === null) {
                 return;
             }
 

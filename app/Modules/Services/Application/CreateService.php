@@ -8,6 +8,7 @@ use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Application\OrganizationFeatureGate;
 use App\Modules\Organizations\Domain\Enums\OrganizationFeature;
 use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
+use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Security\Application\RecordAuditEvent;
 use App\Modules\Services\Domain\Contracts\ServiceMediaStorageInterface;
 use App\Modules\Services\Domain\Models\Service;
@@ -175,7 +176,7 @@ class CreateService
         return is_string($value) && trim($value) !== '';
     }
 
-    private function validateCategory(object $organization, mixed $category): void
+    private function validateCategory(Organization $organization, mixed $category): void
     {
         if ($category === null || $category === '') {
             return;

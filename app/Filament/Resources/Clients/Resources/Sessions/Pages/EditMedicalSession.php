@@ -976,6 +976,9 @@ class EditMedicalSession extends LocalizedEditRecord
             ->mapWithKeys(static fn (array $reference): array => [(string) ($reference['role'] ?? '') => (int) ($reference['id'] ?? 0)])
             ->filter(static fn (int $id): bool => $id > 0)
             ->all();
+
+        /** @var array<string, int> $usedPhotos */
+        return $usedPhotos;
     }
 
     private function latestPostureAiRun(MedicalSessionAttachmentGallery $gallery): ?AiRun
@@ -1051,7 +1054,7 @@ class EditMedicalSession extends LocalizedEditRecord
             ->filter(fn ($attachment): bool => $attachment->galleryKey === $gallery->value)
             ->keyBy('attachmentId');
 
-        return collect((array) $run->input_references)
+        $usedPhotos = collect((array) $run->input_references)
             ->filter(static fn (mixed $reference): bool => is_array($reference) && ($reference['type'] ?? null) === 'medical_attachment')
             ->map(function (array $reference) use ($photos): array {
                 $attachment = $photos->get((int) ($reference['id'] ?? 0));
@@ -1101,7 +1104,7 @@ class EditMedicalSession extends LocalizedEditRecord
     /** @return array<string, string|null> */
     private function postureAiHistoryRow(AiRun $run): array
     {
-        $review = $run->humanReviews()->get()->last();
+        $review = $run->humanReviews()->orderByDesc('review_step')->first();
 
         return [
             'date' => $run->created_at?->format('d.m.Y H:i'),

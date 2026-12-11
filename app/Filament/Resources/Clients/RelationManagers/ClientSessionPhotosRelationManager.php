@@ -10,6 +10,7 @@ use App\Modules\Attachments\Application\GetTemporaryAttachmentUrl;
 use App\Modules\Attachments\Domain\Models\MedicalAttachment;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Sessions\Application\ListClientSessionPhotos;
+use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentPlane;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalSessionAttachment;
 use Filament\Actions\Action;
@@ -152,8 +153,8 @@ final class ClientSessionPhotosRelationManager extends LocalizedRelationManager
     {
         $values = $record->sessionLinks
             ->map(function (MedicalSessionAttachment $link): string {
-                $date = $link->session?->occurred_at?->format('d.m.Y') ?? '—';
-                $moment = $link->gallery?->label() ?? 'Фото';
+                $date = $link->session?->occurred_at->format('d.m.Y') ?? '—';
+                $moment = $link->gallery->label();
                 $sessionNumber = $this->sessionNumber($link->medical_session_id);
                 $plane = $link->plane?->label() ?? 'Направление не указано';
 
@@ -198,11 +199,13 @@ final class ClientSessionPhotosRelationManager extends LocalizedRelationManager
             ->whereNotNull('plane')
             ->firstOrFail();
         $opposite = $link->gallery->value === 'before' ? 'after' : 'before';
+        $plane = $link->plane;
+        abort_unless($plane instanceof MedicalSessionAttachmentPlane, 422);
         $counterpartLink = MedicalSessionAttachment::query()
             ->where('organization_id', $record->organization_id)
             ->where('client_id', $record->client_id)
             ->where('medical_session_id', $link->medical_session_id)
-            ->where('plane', $link->plane->value)
+            ->where('plane', $plane->value)
             ->where('gallery', $opposite)
             ->firstOrFail();
         $attachments = MedicalAttachment::query()

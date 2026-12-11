@@ -59,6 +59,6 @@ final readonly class AggregateMedicalSessionCauses
                 <=> [(int) $left['is_primary'], $left['test_count'], $right['cause_id']];
         });
 
-        return array_values($summary);
+        return $summary;
     }
 }

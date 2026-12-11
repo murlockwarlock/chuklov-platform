@@ -9,7 +9,7 @@ abstract class LocalizedPage extends Page
 {
     public static function getNavigationLabel(): string
     {
-        $label = parent::getNavigationLabel();
+        $label = (string) parent::getNavigationLabel();
         $translated = __($label);
 
         return is_string($translated) ? $translated : $label;

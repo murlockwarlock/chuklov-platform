@@ -79,7 +79,7 @@ final readonly class MedicalVitalsSafetyMarker
     {
         foreach ($evaluation as $phase) {
             foreach ($phase as $item) {
-                if (($item['state'] ?? null) === 'red') {
+                if ($item['state'] === 'red') {
                     return true;
                 }
             }

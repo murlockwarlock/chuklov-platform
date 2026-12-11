@@ -19,7 +19,7 @@ final readonly class MedicalClientRootCauseReader
     {
         $organization = $this->authorization->authorizeViewClient($actor, $client);
 
-        return MedicalClientRootCause::query()
+        $items = MedicalClientRootCause::query()
             ->where('organization_id', $organization->getKey())
             ->where('client_id', $client->getKey())
             ->with('cause')
@@ -39,6 +39,8 @@ final readonly class MedicalClientRootCauseReader
             ])
             ->values()
             ->all();
+        /** @var list<array<string, mixed>> $items */
+        return $items;
     }
 
     private function decrypt(int $organizationId, mixed $value, mixed $version): ?string

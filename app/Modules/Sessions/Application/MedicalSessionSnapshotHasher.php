@@ -29,7 +29,7 @@ final class MedicalSessionSnapshotHasher
             'root_cause_hypothesis' => $session->getRawOriginal('root_cause_hypothesis'),
             'protocol' => $session->getRawOriginal('protocol'),
             'result' => $session->getRawOriginal('result'),
-            'status' => $session->status?->value,
+            'status' => $session->status->value,
             'completed_at' => $session->getRawOriginal('completed_at'),
             'edited_at' => $session->getRawOriginal('edited_at'),
             'causes_manual_override' => (bool) $session->causes_manual_override,

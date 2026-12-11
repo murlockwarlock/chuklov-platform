@@ -410,7 +410,7 @@ final class ClientClinicalAiRelationManager extends LocalizedRelationManager
             ->mapWithKeys(static fn (MedicalSession $session): array => [
                 (int) $session->getKey() => __('Сеанс #:id · :date · :status', [
                     'id' => $session->getKey(),
-                    'date' => $session->occurred_at?->format('d.m.Y H:i') ?? '—',
+                    'date' => $session->occurred_at->format('d.m.Y H:i'),
                     'status' => $session->status->label(),
                 ]),
             ])

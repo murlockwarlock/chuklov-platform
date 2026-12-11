@@ -394,7 +394,7 @@ final class ClinicalAiPresentation
         return __('Решение :step · :author · :date', [
             'step' => (int) $review->review_step,
             'author' => $reviewer === null ? __('специалист') : $reviewer->name,
-            'date' => $review->reviewed_at?->format('d.m.Y H:i') ?? '—',
+            'date' => $review->reviewed_at->format('d.m.Y H:i'),
         ]);
     }
 

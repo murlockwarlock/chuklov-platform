@@ -11,6 +11,7 @@ use Illuminate\Notifications\DatabaseNotification;
 
 final class DatabaseNotifications extends FilamentDatabaseNotifications
 {
+    /** @return Builder<DatabaseNotification>|Relation<DatabaseNotification, DatabaseNotification, mixed> */
     public function getNotificationsQuery(): Builder|Relation
     {
         return parent::getNotificationsQuery()

@@ -36,7 +36,10 @@ final class PaymentGatewayReconciliationPresentation
     public static function product(PaymentGatewayEvent $record): string
     {
         $obligation = $record->transaction?->obligation;
-        $service = $obligation?->booking?->service ?? $obligation?->service;
+        $service = $obligation?->booking?->service;
+        if (! $service instanceof Service && $obligation !== null) {
+            $service = $obligation->service;
+        }
 
         if ($service instanceof Service) {
             return $service->name;

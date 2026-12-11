@@ -552,7 +552,7 @@ class ListBookings extends LocalizedListRecords
     /** @param array{start_minutes: int, end_minutes: int, overlap_column?: int, overlap_column_count?: int} $booking */
     public function bookingStyle(array $booking): string
     {
-        $grid = $this->journalGrid;
+        $grid = $this->getJournalGridProperty();
         $top = max(0, $booking['start_minutes'] - $grid['start']) * (44 / 30);
         $height = max(36, ($booking['end_minutes'] - $booking['start_minutes']) * (44 / 30));
         $column = max(0, (int) ($booking['overlap_column'] ?? 0));
@@ -689,7 +689,7 @@ class ListBookings extends LocalizedListRecords
         $clientAvatarUrl = null;
         $clientAvatarInitials = '?';
         $actor = auth()->user();
-        if ($canViewClients && $actor instanceof User && $booking->client instanceof Client) {
+        if ($canViewClients && $actor instanceof User) {
             $avatar = app(ClientAvatarPresentation::class)->forCrm($actor, $booking->client);
             $clientAvatarUrl = $avatar['url'];
             $clientAvatarInitials = $avatar['initials'];

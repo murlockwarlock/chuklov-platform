@@ -46,7 +46,7 @@ final readonly class UpdateSurveyDefinitionDraft
                 ]);
             }
             if ($preserveUnsupportedScoring
-                && $previousVersion instanceof SurveyVersion
+                && $previousVersion !== null
                 && ! $this->sameValue($data['definition'], $previousVersion->definition)) {
                 throw ValidationException::withMessages([
                     'definition' => ['Этот тест использует расширенные правила подсчёта. Вопросы нельзя изменять, пока эти правила не поддерживаются редактором.'],

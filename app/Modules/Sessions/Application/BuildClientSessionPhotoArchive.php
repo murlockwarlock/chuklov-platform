@@ -66,8 +66,8 @@ final readonly class BuildClientSessionPhotoArchive
 
                 $link = $attachment->sessionLinks->first();
                 $date = $link?->session?->occurred_at?->format('Y-m-d') ?? 'without-date';
-                $moment = $link?->gallery?->value ?? 'photo';
-                $plane = $link?->plane?->value ?? 'without-plane';
+                $moment = $link?->gallery->value ?? 'photo';
+                $plane = $link?->plane->value ?? 'without-plane';
                 $extension = pathinfo($attachment->original_filename, PATHINFO_EXTENSION) ?: 'bin';
                 $name = $date.'/'.$moment.'-'.$plane.'-'.$attachment->getKey().'-'.Str::slug(pathinfo($attachment->original_filename, PATHINFO_FILENAME)).'.'.$extension;
                 $archive->addFromString($name, $contents);

@@ -54,10 +54,8 @@ final readonly class CalculateSessionEffectiveness
             }
         }
         foreach ($causes as $cause) {
-            $causeId = is_int($cause['id'] ?? null) || is_string($cause['id'] ?? null)
-                ? (int) ($cause['id'] ?? 0)
-                : 0;
-            $causeName = is_string($cause['name'] ?? null) ? trim($cause['name']) : '';
+            $causeId = (int) $cause['id'];
+            $causeName = trim($cause['name']);
             $causeKey = $causeId > 0 ? 'id:'.$causeId : 'name:'.$causeName;
             if ($causeKey !== 'name:') {
                 $causeKeys[$causeKey] = true;

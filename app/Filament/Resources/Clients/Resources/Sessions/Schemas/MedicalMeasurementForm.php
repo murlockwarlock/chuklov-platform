@@ -121,7 +121,7 @@ final class MedicalMeasurementForm
         )[$phase] ?? [];
         /** @var array<string, array{value: mixed, state: string}> $evaluation */
         $status = collect($evaluation)
-            ->filter(fn (array $item): bool => ($item['value'] ?? null) !== null && ($item['state'] ?? 'unknown') !== 'unknown')
+            ->filter(fn (array $item): bool => ($item['value'] ?? null) !== null && $item['state'] !== 'unknown')
             ->map(fn (array $item, string $key): string => self::stateLabel($key, (string) $item['state']))
             ->values()
             ->implode(', ');

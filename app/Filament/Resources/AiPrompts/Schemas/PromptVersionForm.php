@@ -15,6 +15,7 @@ use Filament\Schemas\Components\Utilities\Get;
 
 final class PromptVersionForm
 {
+    /** @return list<object> */
     public static function components(?AiPromptVersion $source): array
     {
         $parameters = AiParameterConfig::fromArray((array) ($source?->parameter_config ?? []));
@@ -71,6 +72,7 @@ final class PromptVersionForm
         ];
     }
 
+    /** @return array<string, mixed> */
     public static function data(AiPromptVersion $source): array
     {
         $parameters = AiParameterConfig::fromArray((array) $source->parameter_config);

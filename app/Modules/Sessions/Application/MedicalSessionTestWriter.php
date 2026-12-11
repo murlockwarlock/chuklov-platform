@@ -47,6 +47,7 @@ final readonly class MedicalSessionTestWriter
             ->values()
             ->all();
         /** @var list<int> $preservedCauseIds */
+        $preservedCauseIds = [...$preservedCauseIds];
         $previousSnapshots = $this->previousTestSnapshots($session);
         $normalizedTests = $this->normalizeTests($organizationId, $tests, $preservedTestIds, $preservedValueIds, $preservedCauseIds);
         $normalizedTests = $this->annotateHistory($normalizedTests, $previousSnapshots);
@@ -493,7 +494,7 @@ final readonly class MedicalSessionTestWriter
     /** @param array<string, mixed> $configuration
      * @param  array<string, mixed>|null  $before
      * @param  array<string, mixed>|null  $after
-     * @param  array<string, int>|null  $existing
+     * @param  array<string, int|null>|null  $existing
      * @return array<string, int|null>|null
      */
     private function autoGeneralIndexesFromTone(array $configuration, ?array $before, ?array $after, ?array $existing): ?array
@@ -913,6 +914,7 @@ final readonly class MedicalSessionTestWriter
             ->unique()
             ->values()
             ->all();
+        /** @var list<int> $influences */
         if (array_diff($influences, $availableCauseIds) !== []) {
             throw ValidationException::withMessages(['root_causes' => 'Связь «На это влияет» содержит недоступную причину.']);
         }
