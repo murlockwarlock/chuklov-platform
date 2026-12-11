@@ -5,6 +5,8 @@ services:
       MAIL_QA_AUTH_DOMAIN: qa.invalid
       MAIL_QA_AUTH_HOST: 127.0.0.1
       MAIL_QA_AUTH_PORT: "1025"
+  horizon:
+    mem_limit: 1024m
   mailpit:
     image: ghcr.io/axllent/mailpit:v1.31.3
     restart: unless-stopped
