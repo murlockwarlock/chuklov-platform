@@ -327,7 +327,7 @@ final readonly class StartClinicalSynthesis
             $sources
                 ->map(fn (array $source): string => $this->postureContext(
                     $source['result']->outputPayload,
-                    $source['run'] instanceof AiRun ? 'Проверенный источник AiRun #'.(int) $source['run']->getKey().'.' : null,
+                    'Проверенный источник AiRun #'.(int) $source['run']->getKey().'.',
                     $source['result']->humanEditedOutput,
                     $factsOnly,
                 ))

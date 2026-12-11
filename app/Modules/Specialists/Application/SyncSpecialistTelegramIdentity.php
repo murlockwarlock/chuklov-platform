@@ -39,7 +39,7 @@ final class SyncSpecialistTelegramIdentity
 
         $this->authorizer->authorize($actor, $organization, OrganizationPermission::ManageSpecialists);
 
-        DB::transaction(function () use ($actor, $organization, $specialist, $telegramId): void {
+        DB::transaction(function () use ($actor, $organization, $specialist): void {
             $staffUserId = $specialist->staff_user_id;
 
             if ($staffUserId === null) {

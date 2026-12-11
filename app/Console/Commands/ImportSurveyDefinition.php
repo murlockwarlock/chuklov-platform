@@ -35,11 +35,13 @@ class ImportSurveyDefinition extends Command
 
             return self::FAILURE;
         }
-        if (! is_array($data)) {
+        if (! is_array($data) || array_is_list($data)) {
             $this->error('Корень файла должен быть объектом.');
 
             return self::FAILURE;
         }
+
+        /** @var array<string, mixed> $data */
 
         $definition = $create->handle($user, $data);
         $title = $definition->getAttribute('title');

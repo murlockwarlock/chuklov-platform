@@ -9,12 +9,13 @@ use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Reader\CSV\Options as CsvOptions;
 use OpenSpout\Reader\CSV\Reader as CsvReader;
+use OpenSpout\Reader\CSV\Sheet as CsvSheet;
 use OpenSpout\Reader\ODS\Options as OdsOptions;
 use OpenSpout\Reader\ODS\Reader as OdsReader;
-use OpenSpout\Reader\RowIteratorInterface;
-use OpenSpout\Reader\SheetInterface;
+use OpenSpout\Reader\ODS\Sheet as OdsSheet;
 use OpenSpout\Reader\XLSX\Options as XlsxOptions;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
+use OpenSpout\Reader\XLSX\Sheet as XlsxSheet;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
@@ -282,12 +283,8 @@ final class KnowledgeDocumentParser
         };
     }
 
-    /**
-     * @template T of RowIteratorInterface
-     * @param SheetInterface<T> $sheet
-     * @return array<string, mixed>
-     */
-    private function readOpenSpoutSheet(SheetInterface $sheet, string $originalFilename, string $format, int $startedAt, int &$totalCells): array
+    /** @return array<string, mixed> */
+    private function readOpenSpoutSheet(CsvSheet|OdsSheet|XlsxSheet $sheet, string $originalFilename, string $format, int $startedAt, int &$totalCells): array
     {
         $rows = [];
         $rowIterator = $sheet->getRowIterator();
