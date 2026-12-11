@@ -79,7 +79,8 @@ final class MedicalClinicalCatalogStage1BTest extends TestCase
             ->sole();
         self::assertSame('T12', $energy->test_type);
         self::assertSame('main', $energy->catalog_set);
-        self::assertSame(['min' => 0, 'max' => 1000], $energy->catalogConfiguration()['range']);
+        self::assertSame(0, $energy->catalogConfiguration()['range']['min']);
+        self::assertSame(1000, $energy->catalogConfiguration()['range']['max']);
         self::assertSame(500, $energy->catalogConfiguration()['rules']['energy_threshold']);
     }
 

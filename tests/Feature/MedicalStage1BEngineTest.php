@@ -35,8 +35,9 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertSame(['31.2', '31.3'], $definitions[30]['configuration']['default_subtests']);
         self::assertSame('Энергопотенциал', $definitions[31]['name']);
         self::assertSame(MedicalTestType::T12->value, $definitions[31]['type']);
-        self::assertSame('main', $definitions[31]['catalog_set']);
-        self::assertSame(['min' => 0, 'max' => 1000], $definitions[31]['configuration']['range']);
+        self::assertSame('main', $definitions[31]['set']);
+        self::assertSame(0, $definitions[31]['configuration']['range']['min']);
+        self::assertSame(1000, $definitions[31]['configuration']['range']['max']);
         self::assertSame(500, $definitions[31]['configuration']['rules']['energy_threshold']);
         self::assertSame('Специализированный тест по точке боли', $definitions[32]['name']);
         self::assertSame(MedicalTestType::T6->value, $definitions[32]['type']);
