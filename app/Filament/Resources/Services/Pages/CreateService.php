@@ -71,7 +71,10 @@ class CreateService extends LocalizedCreateRecord
 
             foreach ((array) ($data['lava_offers'] ?? []) as $mapping) {
                 if (is_array($mapping)) {
-                    $mappings[] = $mapping;
+                    $mappings[] = [
+                        'currency' => $mapping['currency'] ?? null,
+                        'offer_id' => $mapping['offer_id'] ?? null,
+                    ];
                 }
             }
         }

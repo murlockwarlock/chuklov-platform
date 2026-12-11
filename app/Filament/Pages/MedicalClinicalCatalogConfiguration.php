@@ -131,7 +131,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 'id' => $complaint->getKey(),
                 'name' => $complaint->name,
                 'group_name' => $complaint->group_name,
-                'synonyms' => $complaint->synonyms === null ? null : implode("\n", $complaint->synonyms),
+                'synonyms' => self::synonymsText($complaint),
                 'is_active' => $complaint->is_active,
                 'sort_order' => $complaint->sort_order,
             ])->all();
@@ -1034,6 +1034,13 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
         };
 
         return $label.' · '.$status;
+    }
+
+    private static function synonymsText(MedicalComplaintDefinition $complaint): ?string
+    {
+        $synonyms = $complaint->getAttribute('synonyms');
+
+        return is_array($synonyms) ? implode("\n", array_map('strval', $synonyms)) : null;
     }
 
     /**

@@ -61,23 +61,21 @@ final class SyncSpecialistTelegramIdentity
                 ->lockForUpdate()
                 ->first();
 
-            if ($telegramId === null) {
-                if ($identity === null) {
-                    return;
-                }
-
-                $identity->delete();
-                $this->audit->handle(
-                    organization: $organization,
-                    actor: $actor,
-                    action: 'specialist.telegram_identity.removed',
-                    targetType: Specialist::class,
-                    targetId: (string) $specialist->getKey(),
-                    metadata: ['channel' => 'telegram'],
-                );
-
+            if ($identity === null) {
                 return;
             }
+
+            $identity->delete();
+            $this->audit->handle(
+                organization: $organization,
+                actor: $actor,
+                action: 'specialist.telegram_identity.removed',
+                targetType: Specialist::class,
+                targetId: (string) $specialist->getKey(),
+                metadata: ['channel' => 'telegram'],
+            );
+
+            return;
 
         });
     }

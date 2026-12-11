@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Log;
 
 final class RuntimeStorageMaintenance
 {
-    /** @return array{status?: string, free_bytes: int|null, total_bytes: int|null, path: string, warning_bytes?: int, critical_bytes?: int} */
+    /** @return array{status: string, free_bytes: int|null, total_bytes: int|null, path: string, warning_bytes?: int, critical_bytes?: int} */
     public function health(): array
     {
         $path = storage_path();

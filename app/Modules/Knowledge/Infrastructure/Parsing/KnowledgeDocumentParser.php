@@ -283,7 +283,8 @@ final class KnowledgeDocumentParser
     }
 
     /**
-     * @param SheetInterface<RowIteratorInterface> $sheet
+     * @template T of RowIteratorInterface
+     * @param SheetInterface<T> $sheet
      * @return array<string, mixed>
      */
     private function readOpenSpoutSheet(SheetInterface $sheet, string $originalFilename, string $format, int $startedAt, int &$totalCells): array
@@ -291,9 +292,6 @@ final class KnowledgeDocumentParser
         $rows = [];
         $rowIterator = $sheet->getRowIterator();
         foreach ($rowIterator as $sourceRowNumber => $row) {
-            if (! $row instanceof Row) {
-                continue;
-            }
             $sourceRowNumber = (int) $sourceRowNumber;
             if ($sourceRowNumber < 1 || $sourceRowNumber > $this->maximumRows()) {
                 throw new \RuntimeException('sheet_row_limit_exceeded');

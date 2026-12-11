@@ -153,7 +153,7 @@ final class ClientSessionPhotosRelationManager extends LocalizedRelationManager
     {
         $values = $record->sessionLinks
             ->map(function (MedicalSessionAttachment $link): string {
-                $date = $link->session?->occurred_at->format('d.m.Y') ?? '—';
+                $date = $link->session->occurred_at->format('d.m.Y');
                 $moment = $link->gallery->label();
                 $sessionNumber = $this->sessionNumber($link->medical_session_id);
                 $plane = $link->plane?->label() ?? 'Направление не указано';

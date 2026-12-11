@@ -707,7 +707,7 @@ class BookingForm
         $format = VisitFormat::tryFrom((string) $get('visit_format'));
 
         if (! $specialist instanceof Specialist || ! $format instanceof VisitFormat) {
-            return $specialist instanceof Specialist
+            return $specialist instanceof Specialist && $specialist->timezone !== null
                 ? $specialist->timezone
                 : $organization->defaultTimezone();
         }

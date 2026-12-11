@@ -46,8 +46,6 @@ final readonly class MedicalSessionTestWriter
             ->unique()
             ->values()
             ->all();
-        /** @var list<int> $preservedCauseIds */
-        $preservedCauseIds = [...$preservedCauseIds];
         $previousSnapshots = $this->previousTestSnapshots($session);
         $normalizedTests = $this->normalizeTests($organizationId, $tests, $preservedTestIds, $preservedValueIds, $preservedCauseIds);
         $normalizedTests = $this->annotateHistory($normalizedTests, $previousSnapshots);
@@ -356,7 +354,7 @@ final readonly class MedicalSessionTestWriter
 
     /**
      * @param  array<string, mixed>  $raw
-     * @param  list<int>  $preservedCauseIds
+     * @param  array<int, int>  $preservedCauseIds
      * @return array<string, mixed>|null
      */
     private function structuredPayload(int $organizationId, MedicalTestDefinition $definition, array $raw, array $preservedCauseIds = []): ?array
@@ -778,7 +776,7 @@ final readonly class MedicalSessionTestWriter
 
     /** @param list<int> $causeIds
      * @param  array<string, mixed>  $input
-     * @param  list<int>  $preservedCauseIds
+     * @param  array<int, int>  $preservedCauseIds
      */
     private function validateAllowedCauses(int $organizationId, MedicalTestDefinition $definition, array $causeIds, array $input, array $preservedCauseIds = []): void
     {

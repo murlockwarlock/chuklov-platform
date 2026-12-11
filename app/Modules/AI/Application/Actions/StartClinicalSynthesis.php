@@ -316,7 +316,7 @@ final readonly class StartClinicalSynthesis
         return is_array($reference) ? (string) $reference['role'] : '';
     }
 
-    /** @param Collection<int, array<string, mixed>> $sources */
+    /** @param Collection<int, array{run: AiRun, result: ClinicalAiResultData}> $sources */
     private function postureSourcesContext(Collection $sources, bool $factsOnly = false): string
     {
         if ($sources->isEmpty()) {
@@ -336,7 +336,7 @@ final readonly class StartClinicalSynthesis
         );
     }
 
-    /** @param Collection<int, array<string, mixed>> $sources */
+    /** @param Collection<int, array{run: AiRun, result: ClinicalAiResultData}> $sources */
     private function sessionDocumentContext(Collection $sources): string
     {
         if ($sources->isEmpty()) {

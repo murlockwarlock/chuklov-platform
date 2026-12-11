@@ -16,7 +16,10 @@ final readonly class MedicalComplaintCatalog
         private OrganizationAuthorizer $authorizer,
     ) {}
 
-    /** @param list<int|string> $selectedIds @return array<int, string> */
+    /**
+     * @param list<int|string> $selectedIds
+     * @return array<int, string>
+     */
     public function options(int $organizationId, array $selectedIds = []): array
     {
         $options = MedicalComplaintDefinition::query()
@@ -67,7 +70,10 @@ final readonly class MedicalComplaintCatalog
         return $items;
     }
 
-    /** @param list<int|string> $selectedIds @return array<int, string> */
+    /**
+     * @param list<int|string> $selectedIds
+     * @return array<int, string>
+     */
     public function search(int $organizationId, string $search, array $selectedIds = []): array
     {
         $needle = trim($search);
@@ -84,7 +90,7 @@ final readonly class MedicalComplaintCatalog
             })
             ->where(function ($query) use ($selectedIds): void {
                 $query->where('is_active', true)
-                    ->orWhereIn('id', array_values(array_map(static fn (mixed $id): int => (int) $id, $selectedIds)));
+                ->orWhereIn('id', array_map(static fn (mixed $id): int => (int) $id, $selectedIds));
             })
             ->orderBy('sort_order')
             ->orderBy('name')
