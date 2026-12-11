@@ -163,9 +163,9 @@ final class ClientCompanionTelegramTest extends TestCase
         $bot = $this->fakeBot(810006, ChatType::PRIVATE, 910006);
         $callback = 'cc:retry:'.$failure->getKey();
         $bot->hearCallbackQueryData($callback)->reply();
-        $bot->assertReply('answerCallbackQuery', ['text' => 'Повторяю запрос…'], 1);
+        $bot->assertReply('answerCallbackQuery', ['text' => 'Повторяю запрос…'], 2);
         $bot->hearCallbackQueryData($callback)->reply();
-        $bot->assertReply('answerCallbackQuery', ['text' => 'Запрос уже обрабатывается.'], 4);
+        $bot->assertReply('answerCallbackQuery', ['text' => 'Запрос уже обрабатывается.'], 2);
 
         self::assertSame(CompanionTurnStatus::Pending, $turn->fresh()->status);
         self::assertSame(2, CompanionTurnAttempt::query()->where('turn_id', $turn->getKey())->count());

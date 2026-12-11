@@ -23,6 +23,7 @@ use App\Modules\Specialists\Domain\Models\Specialist;
 use App\Modules\Specialists\Domain\ValueObjects\SpecialistNotificationSettings;
 use App\Support\SupportedLocale;
 use Filament\Facades\Filament;
+use Filament\Notifications\NotificationMailbox;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -382,7 +383,9 @@ final class TelegramOrganizationLinkTest extends TestCase
 
         $specialist = Specialist::query()->sole();
         $linkToken = OrganizationChannelLinkToken::query()->sole();
-        $notifications = session('filament.notifications');
+        $mailbox = app(NotificationMailbox::class);
+        $mailbox->flush();
+        $notifications = $mailbox->pull();
 
         self::assertSame($staff->getKey(), $specialist->staff_user_id);
         self::assertSame($staff->getKey(), $linkToken->user_id);
@@ -417,7 +420,12 @@ final class TelegramOrganizationLinkTest extends TestCase
 
         self::assertSame('existing-telegram-id', OrganizationChannelIdentity::query()->sole()->external_id);
         self::assertSame($tokenCount, OrganizationChannelLinkToken::query()->count());
-        self::assertStringContainsString('уже подключён', (string) (session('filament.notifications.0.body')));
+        $mailbox = app(NotificationMailbox::class);
+        $mailbox->flush();
+        $notifications = $mailbox->pull();
+
+        self::assertCount(1, $notifications);
+        self::assertStringContainsString('уже подключён', (string) ($notifications[0]['body'] ?? ''));
     }
 
     public function test_specialist_card_can_generate_a_copyable_connection_link_for_an_unconnected_employee(): void
@@ -476,7 +484,7 @@ final class TelegramOrganizationLinkTest extends TestCase
             ->assertActionVisible('createTelegramLink')
             ->assertSee('Подключить Telegram')
             ->assertSee('Аккаунт CRM')
-            ->assertSee('Пользователь CRM, связанный с этим специалистом.')
+            ->assertSee('Внутренний аккаунт CRM для служебной работы. Его контакты не становятся публичными.')
             ->assertDontSee('Привязка Telegram сотрудника')
             ->assertDontSee('Подтверждённый Telegram ID')
             ->mountAction('createTelegramLink')
