@@ -130,8 +130,8 @@ final readonly class MedicalComplaintCatalog
     }
 
     /**
-     * @param array<int, mixed> $ids
-     * @param array<int, mixed> $preserveInactiveIds
+     * @param  array<int, mixed>  $ids
+     * @param  array<int, mixed>  $preserveInactiveIds
      * @return list<int>
      */
     public function assertKnown(int $organizationId, array $ids, array $preserveInactiveIds = []): array

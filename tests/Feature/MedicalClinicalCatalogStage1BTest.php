@@ -53,7 +53,7 @@ final class MedicalClinicalCatalogStage1BTest extends TestCase
         ], collect(ClinicalTestProtocol::defaultState())->pluck('test_id')->map(static fn (mixed $id): string => MedicalTestDefinition::query()->findOrFail((int) $id)->key)->all());
         self::assertArrayHasKey(
             (int) MedicalTestDefinition::query()->where('organization_id', $organization->getKey())->where('key', 'medical_test_012')->value('id'),
-            $catalog->specializedTestOptions((int) $organization->getKey(), 'lumbar'),
+            $catalog->specializedTestOptions((int) $organization->getKey(), 'поясницы'),
         );
 
         $test = MedicalTestDefinition::query()

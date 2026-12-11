@@ -800,9 +800,10 @@ final class SessionCockpitTest extends TestCase
                     'name' => 'Шея',
                     'before_score' => 0,
                     'before_score_ui' => 0,
-                    'after_score_ui' => null,
+                    'after_score_ui' => 0,
                 ]],
             ])
+            ->set('data.pains.0.after_score', null)
             ->call('create')
             ->assertHasNoErrors();
 
@@ -999,9 +1000,10 @@ final class SessionCockpitTest extends TestCase
                     'name' => 'Шея',
                     'before_score' => 5,
                     'before_score_ui' => 5,
-                    'after_score_ui' => null,
+                    'after_score_ui' => 0,
                 ]],
             ])
+            ->set('data.pains.0.after_score', null)
             ->call('create')
             ->assertHasNoErrors();
 

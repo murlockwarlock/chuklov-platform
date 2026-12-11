@@ -32,7 +32,7 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertSame(MedicalTestType::T1->value, $definitions[0]['type']);
         self::assertSame('Энергоструктуры', $definitions[30]['name']);
         self::assertSame(MedicalTestType::T12->value, $definitions[30]['type']);
-        self::assertSame(['31.1'], $definitions[30]['configuration']['default_subtests']);
+        self::assertSame(['31.2', '31.3'], $definitions[30]['configuration']['default_subtests']);
         self::assertSame('Энергопотенциал', $definitions[31]['name']);
         self::assertSame(MedicalTestType::T12->value, $definitions[31]['type']);
         self::assertSame('main', $definitions[31]['catalog_set']);

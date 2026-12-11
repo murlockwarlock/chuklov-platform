@@ -193,7 +193,6 @@ final class SetScheduleExceptionSet
                 }
 
                 /** @var array<string, mixed> $definition */
-
                 $dateDefinitions[] = ScheduleExceptionDefinition::from([
                     ...$definition,
                     'exception_date' => $date,
