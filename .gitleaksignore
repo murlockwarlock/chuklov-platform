@@ -45,3 +45,6 @@ c22415789f88112e548739119178900490ecc6a2:database/migrations/2026_12_09_120000_a
 /scan/tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:56
 /scan/tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:79
 /scan/tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:134
+
+# Deterministic medical catalog key in the synchronized regression test, not a credential.
+ed7d16b3bffce55a20d0850a8b5d655560c5a5b9:tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:79

@@ -170,7 +170,7 @@ final class SurveyDefinitionScoringFormMapper
     {
         $data = [];
 
-        $answerScale = self::derivedAnswerScale(self::normalizeRules(is_array($scoring['rules'] ?? null) ? $scoring['rules'] : []));
+        $answerScale = self::derivedAnswerScale(self::scoringRules($scoring['rules'] ?? null));
         if ($answerScale !== null) {
             $data['answer_scale'] = [];
             foreach ($answerScale as $value => $points) {
@@ -295,6 +295,23 @@ final class SurveyDefinitionScoringFormMapper
             $metricKey,
             self::boundedMaxValues(self::normalizeRules($rules)),
         );
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function scoringRules(mixed $rules): array
+    {
+        if (! is_array($rules)) {
+            return [];
+        }
+
+        $result = [];
+        foreach ($rules as $rule) {
+            if (is_array($rule)) {
+                $result[] = $rule;
+            }
+        }
+
+        return $result;
     }
 
     /**
