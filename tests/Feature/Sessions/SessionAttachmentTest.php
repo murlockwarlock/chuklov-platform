@@ -332,7 +332,7 @@ final class SessionAttachmentTest extends TestCase
     /** @return array{Organization, User, Client, Specialist} */
     private function fixture(): array
     {
-        $organization = Organization::factory()->create();
+        $organization = Organization::factory()->create(['timezone' => 'UTC']);
         $organization->featureFlags()->create([
             'feature_key' => OrganizationFeature::ClientRecords->value,
             'enabled' => true,
