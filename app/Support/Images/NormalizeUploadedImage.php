@@ -103,7 +103,6 @@ final class NormalizeUploadedImage
         $outputMimeType = $sourceMimeType === 'image/heic' || $sourceMimeType === 'image/heif'
             ? 'image/webp'
             : $sourceMimeType;
-        $contents = $this->normalizeEncodedJpegOrientation($contents, $outputMimeType);
         if ($this->sniffMimeTypeFromContents($contents) !== $outputMimeType) {
             throw $this->invalid();
         }
@@ -140,27 +139,6 @@ final class NormalizeUploadedImage
             'image/png' => $image->encode(new PngEncoder(false, false, true)),
             default => throw $this->invalid(),
         };
-    }
-
-    private function normalizeEncodedJpegOrientation(string $contents, string $mimeType): string
-    {
-        if ($mimeType !== 'image/jpeg' || ! extension_loaded('imagick')) {
-            return $contents;
-        }
-
-        $image = new \Imagick;
-
-        try {
-            $image->readImageBlob($contents);
-            $image->setImageOrientation(\Imagick::ORIENTATION_TOPLEFT);
-
-            return $image->getImagesBlob();
-        } catch (Throwable $exception) {
-            throw $this->invalid($exception);
-        } finally {
-            $image->clear();
-            $image->destroy();
-        }
     }
 
     private function requiresMetadataNormalization(string $path): bool
@@ -217,7 +195,7 @@ final class NormalizeUploadedImage
         }
     }
 
-    private function canonicalMimeType(string $mimeType): ?string
+    private function canonicalMimeType(string $mimeType): string
     {
         return match (strtolower($mimeType)) {
             'image/jpg', 'image/pjpeg', 'image/x-jpeg' => 'image/jpeg',
