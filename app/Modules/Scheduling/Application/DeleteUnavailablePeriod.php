@@ -61,10 +61,11 @@ class DeleteUnavailablePeriod
                 ->whereKey($locked->specialist_id)
                 ->lockForUpdate()
                 ->firstOrFail();
+            $lockedInterval = $locked->instantInterval();
             $impact = $this->impactCalculator->forUnavailablePeriod(
                 specialist: $lockedSpecialist,
-                startsAt: $locked->starts_at,
-                endsAt: $locked->ends_at,
+                startsAt: $lockedInterval->start,
+                endsAt: $lockedInterval->end,
             );
             $this->impactAcknowledgement->handle($impact, $acknowledgeImpact, $acknowledgedImpactDigest);
 

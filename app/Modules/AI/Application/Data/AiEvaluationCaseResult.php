@@ -10,6 +10,8 @@ final readonly class AiEvaluationCaseResult
      * @param  list<array<string, mixed>>  $assertions
      * @param  array<string, mixed>  $execution
      * @param  array<string, mixed>  $rag
+     * @param  array<int|string, mixed>  $testInputs
+     * @param  array<int|string, mixed>  $expectedAssertions
      */
     public function __construct(
         public int $caseId,

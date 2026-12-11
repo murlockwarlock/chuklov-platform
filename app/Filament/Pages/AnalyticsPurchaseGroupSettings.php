@@ -109,7 +109,7 @@ final class AnalyticsPurchaseGroupSettings extends LocalizedPage
                         ->reorderableWithButtons()
                         ->collapsible()
                         ->collapsed()
-                        ->itemLabel(fn (array $state): ?string => self::groupItemLabel($state))
+                        ->itemLabel(fn (array $state): string => self::groupItemLabel($state))
                         ->addActionLabel(__('Добавить группу'))
                         ->columnSpanFull(),
                 ])
@@ -187,6 +187,7 @@ final class AnalyticsPurchaseGroupSettings extends LocalizedPage
             ->send();
     }
 
+    /** @param array<string, mixed> $state */
     private static function groupItemLabel(array $state): string
     {
         $label = trim((string) ($state['label'] ?? ''));

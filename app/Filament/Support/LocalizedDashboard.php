@@ -10,6 +10,7 @@ abstract class LocalizedDashboard extends Dashboard
     public static function getNavigationLabel(): string
     {
         $label = parent::getNavigationLabel();
+        $label = $label instanceof Htmlable ? $label->toHtml() : $label;
         $translated = __($label);
 
         return is_string($translated) ? $translated : $label;

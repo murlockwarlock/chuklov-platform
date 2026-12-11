@@ -6,34 +6,78 @@ use App\Filament\Pages\MedicalClinicalCatalogConfiguration;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Resources\Sessions\MedicalSessionResource;
 use App\Filament\Resources\Clients\Resources\Sessions\Schemas\ClinicalTestProtocol;
+use App\Filament\Resources\Clients\Resources\Sessions\Schemas\MedicalComplaintSelect;
+use App\Filament\Resources\Clients\Resources\Sessions\Schemas\MedicalMeasurementForm;
+use App\Filament\Resources\Clients\Resources\Sessions\Schemas\SessionForm;
+use App\Filament\Support\ClinicalAiPresentation;
+use App\Filament\Support\CrmLabel;
 use App\Filament\Support\FormValidationFeedback;
 use App\Filament\Support\InteractsWithFormValidationFeedback;
 use App\Filament\Support\LocalizedEditRecord;
 use App\Models\User;
+use App\Modules\AI\Application\Actions\GetClinicalAiResult;
+use App\Modules\AI\Application\Actions\GetClinicalSessionDocumentAiResult;
+use App\Modules\AI\Application\Actions\ReviewClinicalSessionDocumentAiRun;
+use App\Modules\AI\Application\Actions\StartClinicalDocumentAnalysis;
+use App\Modules\AI\Application\Actions\StartClinicalSynthesis;
+use App\Modules\AI\Application\Actions\StartPostureAnalysis;
+use App\Modules\AI\Application\Services\ListClinicalSessionAiRuns;
+use App\Modules\AI\Application\Services\ListClinicalSessionDocumentAiRuns;
+use App\Modules\AI\Application\Services\ListSessionPostureAiRuns;
+use App\Modules\AI\Application\Services\PostureAnalysisAvailability;
+use App\Modules\AI\Domain\Enums\AiCapability;
+use App\Modules\AI\Domain\Enums\AiRunStatus;
+use App\Modules\AI\Domain\Enums\HumanReviewDecision;
+use App\Modules\AI\Domain\Enums\HumanReviewReasonCode;
+use App\Modules\AI\Domain\Enums\HumanReviewStatus;
+use App\Modules\AI\Domain\Models\AiRun;
 use App\Modules\Analytics\Application\AcceptAnalyticsClassification;
 use App\Modules\Analytics\Application\SuggestAnalyticsTags;
 use App\Modules\Analytics\Domain\Enums\ClassificationRunStatus;
 use App\Modules\Analytics\Domain\Models\AnalyticsClassificationRun;
 use App\Modules\Attachments\Application\AttachmentAuthorization;
+use App\Modules\Attachments\Application\ListClientAttachments;
+use App\Modules\Attachments\Domain\Enums\AttachmentType;
+use App\Modules\Attachments\Domain\Models\MedicalAttachment;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\MedicalProfiles\Application\DTOs\MedicalPainData;
 use App\Modules\MedicalProfiles\Application\MedicalFrequencyPeriodCatalog;
 use App\Modules\MedicalProfiles\Application\MedicalProblemTagCatalog;
+use App\Modules\Organizations\Application\OrganizationAuthorizer;
 use App\Modules\Organizations\Application\OrganizationContext;
+use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
 use App\Modules\Scheduling\Domain\Models\Booking;
+use App\Modules\Sessions\Application\AcceptClinicalSessionAiDraft;
+use App\Modules\Sessions\Application\AggregateMedicalSessionCauses;
+use App\Modules\Sessions\Application\CalculateSessionEffectiveness;
+use App\Modules\Sessions\Application\CompleteSession;
 use App\Modules\Sessions\Application\DTOs\MedicalSessionData;
 use App\Modules\Sessions\Application\DTOs\UpdateSessionCommand;
 use App\Modules\Sessions\Application\GenerateSessionResult;
 use App\Modules\Sessions\Application\GetSession;
 use App\Modules\Sessions\Application\LinkMedicalSessionBooking;
+use App\Modules\Sessions\Application\ListClientSessionRecommendations;
+use App\Modules\Sessions\Application\ListSessionAttachments;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
+use App\Modules\Sessions\Application\MedicalSafetyMarkerReader;
+use App\Modules\Sessions\Application\MedicalSessionFieldLimits;
 use App\Modules\Sessions\Application\MedicalSessionSnapshotHasher;
+use App\Modules\Sessions\Application\MedicalSessionTestHistoryReader;
+use App\Modules\Sessions\Application\MedicalSessionTestReader;
+use App\Modules\Sessions\Application\RejectClinicalSessionAiDraft;
+use App\Modules\Sessions\Application\ReviewSessionPostureAiDraft;
+use App\Modules\Sessions\Application\SaveSessionRecommendationDraft;
+use App\Modules\Sessions\Application\SendSessionRecommendation;
 use App\Modules\Sessions\Application\UpdateSession;
 use App\Modules\Sessions\Application\UploadSessionPhoto;
+use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentGallery;
+use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentPlane;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalSessionPain;
+use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Support\Images\SupportedImageTypes;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\FileUpload;
@@ -44,17 +88,23 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Slider;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+use Livewire\Attributes\Locked;
 use Throwable;
 
 class EditMedicalSession extends LocalizedEditRecord
@@ -68,6 +118,11 @@ class EditMedicalSession extends LocalizedEditRecord
     protected static ?string $breadcrumb = 'Редактирование';
 
     public int $resultFormVersion = 0;
+
+    #[Locked]
+    public bool $autosaveReady = false;
+
+    protected bool $autosaveInProgress = false;
 
     protected function getHeaderActions(): array
     {
@@ -139,30 +194,24 @@ class EditMedicalSession extends LocalizedEditRecord
                     }
                 })
                 ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->session()->booking_id !== null),
-            Action::make('fillResult')
-                ->label(__('Заполнить результат'))
-                ->icon('heroicon-o-sparkles')
-                ->requiresConfirmation(fn (): bool => filled($this->data['result'] ?? null))
-                ->modalHeading(fn (): ?string => filled($this->data['result'] ?? null) ? (string) __('Заменить текст результата?') : null)
-                ->modalDescription(fn (): ?string => filled($this->data['result'] ?? null) ? (string) __('Текущий текст будет заменён сводкой по данным сеанса.') : null)
+            $this->collectResultAction(),
+            $this->editRecommendationAction(),
+            $this->sendRecommendationAction(),
+            Action::make('completeSession')
+                ->label(__('Завершить сеанс'))
+                ->icon('heroicon-o-check-circle')
+                ->color('success')
+                ->requiresConfirmation()
+                ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->session()->status->value !== 'completed')
                 ->action(function (Action $action): void {
                     try {
-                        $actor = $this->actor();
-                        $record = $this->getRecord();
-                        abort_unless($record instanceof MedicalSession, 404);
-                        $result = app(GenerateSessionResult::class)->handleDraft(
-                            $actor,
-                            $record,
-                            $this->parentClient(),
-                            $this->draftForResult(),
-                        );
-                        $this->data['result'] = $result;
-                        $this->resultFormVersion++;
-                        $this->form->fillPartially(['result' => $result], ['result']);
-                        Notification::make()->title(__('Результат заполнен'))->success()->send();
+                        $this->record = app(CompleteSession::class)->handle($this->actor(), $this->session(), $this->parentClient());
+                        $this->form->model($this->record);
+                        $this->fillForm();
+                        Notification::make()->success()->title(__('Сеанс завершён'))->send();
                     } catch (ValidationException $exception) {
                         $mapped = FormValidationFeedback::forAction($exception, $action);
-                        FormValidationFeedback::notifyValidation($mapped, __('Не удалось выполнить действие. Попробуйте ещё раз.'));
+                        FormValidationFeedback::notifyValidation($mapped);
                         throw $mapped;
                     } catch (Throwable $exception) {
                         $mapped = FormValidationFeedback::unexpectedForAction($exception, $action);
@@ -175,6 +224,1698 @@ class EditMedicalSession extends LocalizedEditRecord
         ];
     }
 
+    public function getFormContentComponent(): Component
+    {
+        return Group::make([
+            parent::getFormContentComponent(),
+        ])->extraAttributes([
+            'wire:loading.attr' => 'inert',
+        ]);
+    }
+
+    private function prepareClinicalSessionAiAction(): Action
+    {
+        return Action::make('prepareClinicalSessionAi')
+            ->label(fn (): string => $this->sessionAiPrepareLabel())
+            ->icon('heroicon-o-sparkles')
+            ->color('primary')
+            ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canUseClinicalSessionAi())
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canUseClinicalSessionAi())
+            ->disabled(fn (): bool => $this->sessionAiRunInProgress())
+            ->action(function (Action $action): void {
+                try {
+                    $latest = $this->latestSessionAiRun();
+                    app(StartClinicalSynthesis::class)->handleSession(
+                        actor: $this->actor(),
+                        client: $this->parentClient(),
+                        session: $this->session(),
+                        rerun: $latest?->status->isTerminal() ?? false,
+                    );
+                    Notification::make()
+                        ->success()
+                        ->title($latest === null ? __('Подготовка с ИИ запущена') : __('Новая версия черновика запущена'))
+                        ->body(__('Предыдущие версии останутся в истории.'))
+                        ->send();
+                } catch (ValidationException $exception) {
+                    $mapped = FormValidationFeedback::forAction($exception, $action);
+                    FormValidationFeedback::notifyValidation($mapped, __('Не удалось запустить подготовку.'));
+                    throw $mapped;
+                } catch (InvalidArgumentException $exception) {
+                    Notification::make()
+                        ->danger()
+                        ->title(__('AI пока недоступен'))
+                        ->body(ClinicalAiPresentation::failure(null, $exception))
+                        ->send();
+                } catch (Throwable $exception) {
+                    $mapped = FormValidationFeedback::unexpectedForAction($exception, $action);
+                    FormValidationFeedback::notifyValidation($mapped);
+                    throw $mapped;
+                }
+            });
+    }
+
+    private function openClinicalSessionAiDraftAction(): Action
+    {
+        return Action::make('openClinicalSessionAiDraft')
+            ->label(__('Проверить черновик'))
+            ->icon('heroicon-o-pencil-square')
+            ->color('warning')
+            ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewClinicalSessionAi())
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewClinicalSessionAi() && $this->reviewableSessionAiRun() instanceof AiRun)
+            ->fillForm(function (): array {
+                $run = $this->reviewableSessionAiRun();
+                abort_unless($run instanceof AiRun, 404);
+                $result = app(GetClinicalAiResult::class)->handle($this->actor(), $run->getKey(), $this->parentClient()->getKey());
+
+                return [
+                    'run_id' => $run->getKey(),
+                    'expected_snapshot' => app(MedicalSessionSnapshotHasher::class)->forSession($this->session()),
+                    'edited_output' => ClinicalAiPresentation::result(
+                        $run->capability,
+                        $result->outputPayload,
+                        $result->outputText,
+                        $run->workflow_key,
+                    ),
+                    'ai_version' => ClinicalAiPresentation::aiVersion($run),
+                    'specialist_version' => ClinicalAiPresentation::specialistVersion($run),
+                    'sources' => $this->sessionAiSourcesForRun($run),
+                    'target' => ClinicalSessionAiDraftTarget::Result->value,
+                ];
+            })
+            ->schema([
+                Hidden::make('run_id')->dehydrated(),
+                Hidden::make('expected_snapshot')->dehydrated(),
+                TextInput::make('ai_version')
+                    ->label(__('Версия AI'))
+                    ->disabled()
+                    ->dehydrated(false),
+                TextInput::make('specialist_version')
+                    ->label(__('Версия специалиста'))
+                    ->disabled()
+                    ->dehydrated(false),
+                Textarea::make('edited_output')
+                    ->label(__('Черновик для проверки и исправления'))
+                    ->rows(14)
+                    ->required()
+                    ->maxLength(MedicalSessionFieldLimits::MaxTextLength),
+                Select::make('target')
+                    ->label(__('Куда перенести после принятия'))
+                    ->options(collect(ClinicalSessionAiDraftTarget::cases())
+                        ->filter(static fn (ClinicalSessionAiDraftTarget $target): bool => $target->isAvailable())
+                        ->mapWithKeys(static fn (ClinicalSessionAiDraftTarget $target): array => [$target->value => __($target->label())])
+                        ->all())
+                    ->default(ClinicalSessionAiDraftTarget::Result->value)
+                    ->native(false)
+                    ->required(),
+                Textarea::make('sources')
+                    ->label(__('Факты и сеансы, использованные для подготовки'))
+                    ->rows(5)
+                    ->disabled()
+                    ->dehydrated(false),
+                Placeholder::make('disabled_targets')
+                    ->label(__('Пока выключено'))
+                    ->content(fn (): string => $this->sessionAiDisabledTargets())
+                    ->dehydrated(false),
+            ])
+            ->modalHeading(__('Проверка черновика AI'))
+            ->modalDescription(__('Измените текст и выберите только допустимое поле. Принятие не отправляет сообщение клиенту.'))
+            ->modalSubmitActionLabel(__('Принять в сеанс'))
+            ->action(function (Action $action, array $data): void {
+                try {
+                    $target = ClinicalSessionAiDraftTarget::tryFrom((string) ($data['target'] ?? ''));
+                    if ($target === null) {
+                        throw ValidationException::withMessages(['target' => 'Выберите допустимое поле сеанса.']);
+                    }
+                    app(AcceptClinicalSessionAiDraft::class)->handle(
+                        actor: $this->actor(),
+                        session: $this->session(),
+                        client: $this->parentClient(),
+                        runId: (int) ($data['run_id'] ?? 0),
+                        target: $target,
+                        editedOutput: (string) ($data['edited_output'] ?? ''),
+                        expectedSnapshot: is_string($data['expected_snapshot'] ?? null) ? $data['expected_snapshot'] : null,
+                    );
+                    $this->refreshAfterClinicalSessionAiAction();
+                    Notification::make()->success()->title(__('Черновик принят и перенесён в сеанс'))->send();
+                } catch (ValidationException $exception) {
+                    $message = collect($exception->errors())->flatten()->first();
+                    Notification::make()
+                        ->danger()
+                        ->title(__('Черновик не перенесён.'))
+                        ->body(is_string($message) && filled($message)
+                            ? __($message)
+                            : __('Проверьте поля, отмеченные ошибкой.'))
+                        ->send();
+                    $action->halt();
+                } catch (Throwable $exception) {
+                    FormValidationFeedback::notifyValidation(FormValidationFeedback::unexpectedForAction($exception, $action));
+                    $action->halt();
+                }
+            });
+    }
+
+    private function rejectClinicalSessionAiDraftAction(): Action
+    {
+        return Action::make('rejectClinicalSessionAiDraft')
+            ->label(__('Отклонить черновик'))
+            ->icon('heroicon-o-x-circle')
+            ->color('danger')
+            ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewClinicalSessionAi())
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewClinicalSessionAi() && $this->reviewableSessionAiRun() instanceof AiRun)
+            ->schema([
+                Hidden::make('run_id')->dehydrated(),
+                Select::make('reason_code')
+                    ->label(__('Причина'))
+                    ->options(collect(HumanReviewReasonCode::cases())->mapWithKeys(
+                        static fn (HumanReviewReasonCode $code): array => [$code->value => CrmLabel::enum($code) ?? ''],
+                    )->all())
+                    ->default(HumanReviewReasonCode::IncorrectContent->value)
+                    ->native(false)
+                    ->required(),
+                Textarea::make('notes')
+                    ->label(__('Заметка специалиста'))
+                    ->rows(4)
+                    ->maxLength(MedicalSessionFieldLimits::MaxTextLength),
+            ])
+            ->fillForm(fn (): array => [
+                'run_id' => $this->reviewableSessionAiRun()?->getKey(),
+                'reason_code' => HumanReviewReasonCode::IncorrectContent->value,
+            ])
+            ->modalHeading(__('Отклонить черновик AI'))
+            ->modalDescription(__('Черновик останется в истории. Данные медицинского сеанса не изменятся.'))
+            ->modalSubmitActionLabel(__('Отклонить'))
+            ->action(function (Action $action, array $data): void {
+                try {
+                    app(RejectClinicalSessionAiDraft::class)->handle(
+                        actor: $this->actor(),
+                        session: $this->session(),
+                        client: $this->parentClient(),
+                        runId: (int) ($data['run_id'] ?? 0),
+                        reasonCode: (string) ($data['reason_code'] ?? ''),
+                        notes: filled($data['notes'] ?? null) ? (string) $data['notes'] : null,
+                    );
+                    Notification::make()->danger()->title(__('Черновик отклонён и сохранён в истории'))->send();
+                } catch (ValidationException $exception) {
+                    FormValidationFeedback::notifyValidation(
+                        FormValidationFeedback::forAction($exception, $action),
+                        __('Черновик не отклонён.'),
+                    );
+                    $action->halt();
+                } catch (Throwable $exception) {
+                    FormValidationFeedback::notifyValidation(FormValidationFeedback::unexpectedForAction($exception, $action));
+                    $action->halt();
+                }
+            });
+    }
+
+    private function analyzeClinicalDocumentAction(): Action
+    {
+        return Action::make('analyzeClinicalDocument')
+            ->label(fn (): string => $this->clinicalDocumentAiActionLabel())
+            ->icon('heroicon-o-document-magnifying-glass')
+            ->color('primary')
+            ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canUseClinicalSessionAi())
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canUseClinicalSessionAi())
+            ->disabled(fn (): bool => $this->clinicalDocumentAiActionDisabled())
+            ->schema([
+                Placeholder::make('clinical_document_selection_hint')
+                    ->hiddenLabel()
+                    ->content(__('Выберите загруженный документ клиента. AI извлекает сведения из файла, но не ставит диагноз и не меняет поля сеанса.'))
+                    ->columnSpanFull(),
+                Select::make('attachment_id')
+                    ->label(__('Медицинский документ'))
+                    ->options(fn (): array => $this->clinicalDocumentOptions())
+                    ->native(false)
+                    ->searchable()
+                    ->required(),
+            ])
+            ->fillForm(fn (): array => ['attachment_id' => $this->clinicalDocumentSelection()])
+            ->modalHeading(__('Разбор медицинского документа с ИИ'))
+            ->modalDescription(__('Результат останется в истории текущего сеанса. После завершения его нужно проверить и явно принять или отклонить. Клиенту результат не отправляется.'))
+            ->modalSubmitActionLabel(__('Разобрать с ИИ'))
+            ->action(function (Action $action, array $data): void {
+                try {
+                    $attachment = $this->clinicalDocumentForAction((int) ($data['attachment_id'] ?? 0));
+                    $latest = $this->latestClinicalDocumentAiRunForAttachment((int) $attachment->getKey());
+                    app(StartClinicalDocumentAnalysis::class)->handleSession(
+                        actor: $this->actor(),
+                        client: $this->parentClient(),
+                        session: $this->session(),
+                        attachment: $attachment,
+                        rerun: $latest?->status->isTerminal() ?? false,
+                    );
+                    Notification::make()
+                        ->success()
+                        ->title($latest === null ? __('Разбор документа запущен') : __('Новая версия разбора запущена'))
+                        ->body(__('Предыдущие версии останутся в истории текущего сеанса.'))
+                        ->send();
+                } catch (ValidationException $exception) {
+                    FormValidationFeedback::notifyValidation(
+                        FormValidationFeedback::forAction($exception, $action),
+                        __('Разбор документа не запущен.'),
+                    );
+                    $action->halt();
+                } catch (InvalidArgumentException $exception) {
+                    Notification::make()
+                        ->danger()
+                        ->title(__('Разбор документа недоступен'))
+                        ->body(ClinicalAiPresentation::failure(null, $exception))
+                        ->send();
+                    $action->halt();
+                } catch (Throwable $exception) {
+                    FormValidationFeedback::notifyValidation(FormValidationFeedback::unexpectedForAction($exception, $action));
+                    $action->halt();
+                }
+            });
+    }
+
+    private function openClinicalDocumentAiDraftAction(): Action
+    {
+        return Action::make('openClinicalDocumentAiDraft')
+            ->label(__('Проверить результат'))
+            ->icon('heroicon-o-pencil-square')
+            ->color('warning')
+            ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewClinicalSessionAi())
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord())
+                && $this->canReviewClinicalSessionAi()
+                && $this->reviewableClinicalDocumentAiRun() instanceof AiRun)
+            ->fillForm(function (): array {
+                $run = $this->reviewableClinicalDocumentAiRun();
+                abort_unless($run instanceof AiRun, 404);
+                $result = app(GetClinicalSessionDocumentAiResult::class)->handle(
+                    $this->actor(),
+                    $this->parentClient(),
+                    $this->session(),
+                    $run->getKey(),
+                );
+                $original = ClinicalAiPresentation::result(
+                    $run->capability,
+                    $result->outputPayload,
+                    $result->outputText,
+                    $run->workflow_key,
+                );
+
+                return [
+                    'run_id' => $run->getKey(),
+                    'ai_version' => ClinicalAiPresentation::aiVersion($run),
+                    'specialist_version' => ClinicalAiPresentation::specialistVersion($run),
+                    'original_output' => $original,
+                    'edited_output' => $result->humanEditedOutput ?? $original,
+                    'sources' => $this->clinicalDocumentAiSourcesForRun($run, $result->attachmentProvenance),
+                ];
+            })
+            ->schema([
+                Hidden::make('run_id')->dehydrated(),
+                TextInput::make('ai_version')
+                    ->label(__('Версия AI'))
+                    ->disabled()
+                    ->dehydrated(false),
+                TextInput::make('specialist_version')
+                    ->label(__('Версия специалиста'))
+                    ->disabled()
+                    ->dehydrated(false),
+                Textarea::make('original_output')
+                    ->label(__('Оригинальный результат AI'))
+                    ->rows(12)
+                    ->disabled()
+                    ->dehydrated(false),
+                Textarea::make('edited_output')
+                    ->label(__('Проверенная версия: исправьте только извлечённые сведения'))
+                    ->rows(12)
+                    ->required()
+                    ->maxLength(MedicalSessionFieldLimits::MaxTextLength),
+                Textarea::make('sources')
+                    ->label(__('Источник результата'))
+                    ->rows(4)
+                    ->disabled()
+                    ->dehydrated(false),
+            ])
+            ->modalHeading(__('Проверка разбора медицинского документа'))
+            ->modalDescription(__('Оригинальный результат сохраняется отдельно. Принятие не меняет диагноз, причины, тесты, протокол или рекомендации сеанса.'))
+            ->modalSubmitActionLabel(__('Принять результат'))
+            ->action(function (Action $action, array $data): void {
+                try {
+                    $run = $this->reviewableClinicalDocumentAiRun((int) ($data['run_id'] ?? 0));
+                    abort_unless($run instanceof AiRun, 404);
+                    $editedOutput = trim((string) ($data['edited_output'] ?? ''));
+                    if ($editedOutput === '') {
+                        throw ValidationException::withMessages(['edited_output' => __('Введите проверенную версию результата.')]);
+                    }
+
+                    $result = app(GetClinicalSessionDocumentAiResult::class)->handle(
+                        $this->actor(),
+                        $this->parentClient(),
+                        $this->session(),
+                        $run->getKey(),
+                    );
+                    $originalOutput = trim(ClinicalAiPresentation::result(
+                        $run->capability,
+                        $result->outputPayload,
+                        $result->outputText,
+                        $run->workflow_key,
+                    ));
+                    $edited = $editedOutput !== $originalOutput;
+                    app(ReviewClinicalSessionDocumentAiRun::class)->handle(
+                        actor: $this->actor(),
+                        client: $this->parentClient(),
+                        session: $this->session(),
+                        runId: (int) $run->getKey(),
+                        decision: $edited ? HumanReviewDecision::EditedAndAccepted : HumanReviewDecision::Accepted,
+                        safeReasonCode: ($edited ? HumanReviewReasonCode::SpecialistEdited : HumanReviewReasonCode::SpecialistConfirmed)->value,
+                        editedOutput: $edited ? $editedOutput : null,
+                    );
+                    $this->refreshAfterClinicalDocumentAiAction();
+                    Notification::make()->success()->title(__('Результат документа принят и сохранён в истории'))->send();
+                } catch (ValidationException $exception) {
+                    FormValidationFeedback::notifyValidation(
+                        FormValidationFeedback::forAction($exception, $action),
+                        __('Результат документа не принят.'),
+                    );
+                    $action->halt();
+                } catch (Throwable $exception) {
+                    FormValidationFeedback::notifyValidation(FormValidationFeedback::unexpectedForAction($exception, $action));
+                    $action->halt();
+                }
+            });
+    }
+
+    private function rejectClinicalDocumentAiDraftAction(): Action
+    {
+        return Action::make('rejectClinicalDocumentAiDraft')
+            ->label(__('Отклонить результат'))
+            ->icon('heroicon-o-x-circle')
+            ->color('danger')
+            ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewClinicalSessionAi())
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord())
+                && $this->canReviewClinicalSessionAi()
+                && $this->reviewableClinicalDocumentAiRun() instanceof AiRun)
+            ->schema([
+                Hidden::make('run_id')->dehydrated(),
+                Select::make('reason_code')
+                    ->label(__('Причина'))
+                    ->options(collect(HumanReviewReasonCode::cases())->mapWithKeys(
+                        static fn (HumanReviewReasonCode $code): array => [$code->value => CrmLabel::enum($code) ?? ''],
+                    )->all())
+                    ->default(HumanReviewReasonCode::IncorrectContent->value)
+                    ->native(false)
+                    ->required(),
+                Textarea::make('notes')
+                    ->label(__('Заметка специалиста'))
+                    ->rows(4)
+                    ->maxLength(MedicalSessionFieldLimits::MaxTextLength),
+            ])
+            ->fillForm(fn (): array => [
+                'run_id' => $this->reviewableClinicalDocumentAiRun()?->getKey(),
+                'reason_code' => HumanReviewReasonCode::IncorrectContent->value,
+            ])
+            ->modalHeading(__('Отклонить разбор медицинского документа'))
+            ->modalDescription(__('Результат останется в истории текущего сеанса и не станет подтверждённым источником. Поля сеанса не изменятся.'))
+            ->modalSubmitActionLabel(__('Отклонить результат'))
+            ->action(function (Action $action, array $data): void {
+                try {
+                    $run = $this->reviewableClinicalDocumentAiRun((int) ($data['run_id'] ?? 0));
+                    abort_unless($run instanceof AiRun, 404);
+                    app(ReviewClinicalSessionDocumentAiRun::class)->handle(
+                        actor: $this->actor(),
+                        client: $this->parentClient(),
+                        session: $this->session(),
+                        runId: (int) $run->getKey(),
+                        decision: HumanReviewDecision::Rejected,
+                        safeReasonCode: (string) ($data['reason_code'] ?? HumanReviewReasonCode::IncorrectContent->value),
+                        notes: filled($data['notes'] ?? null) ? (string) $data['notes'] : null,
+                    );
+                    $this->refreshAfterClinicalDocumentAiAction();
+                    Notification::make()->danger()->title(__('Результат документа отклонён и сохранён в истории'))->send();
+                } catch (ValidationException $exception) {
+                    FormValidationFeedback::notifyValidation(
+                        FormValidationFeedback::forAction($exception, $action),
+                        __('Результат документа не отклонён.'),
+                    );
+                    $action->halt();
+                } catch (Throwable $exception) {
+                    FormValidationFeedback::notifyValidation(FormValidationFeedback::unexpectedForAction($exception, $action));
+                    $action->halt();
+                }
+            });
+    }
+
+    private function analyzePostureAction(MedicalSessionAttachmentGallery $gallery): Action
+    {
+        $phaseLabel = $gallery->label();
+
+        return Action::make('analyzePosture'.ucfirst($gallery->value))
+            ->label(fn (): string => $this->postureAiActionLabel($gallery))
+            ->icon('heroicon-o-camera')
+            ->color('primary')
+            ->authorize(fn (): bool => $this->canUsePostureAi())
+            ->visible(fn (): bool => $this->canUsePostureAi())
+            ->disabled(fn (): bool => $this->postureAiActionDisabled($gallery))
+            ->tooltip(fn (): ?string => $this->postureAiActionTooltip($gallery))
+            ->schema([
+                Placeholder::make('posture_selection_hint')
+                    ->hiddenLabel()
+                    ->content(__('Выберите три фото из галереи «:phase»: спереди, сбоку и сзади. Внешнему AI уйдут только эти изображения через приватный контролируемый контур.', ['phase' => $phaseLabel]))
+                    ->columnSpanFull(),
+                Select::make('front')
+                    ->label(__('Спереди'))
+                    ->options(fn (): array => $this->sessionPosturePhotoOptions($gallery, MedicalSessionAttachmentPlane::Front))
+                    ->native(false)
+                    ->required(),
+                Select::make('side')
+                    ->label(__('Сбоку'))
+                    ->options(fn (): array => $this->sessionPosturePhotoOptions($gallery, MedicalSessionAttachmentPlane::Side))
+                    ->native(false)
+                    ->required(),
+                Select::make('back')
+                    ->label(__('Сзади'))
+                    ->options(fn (): array => $this->sessionPosturePhotoOptions($gallery, MedicalSessionAttachmentPlane::Back))
+                    ->native(false)
+                    ->required(),
+            ])
+            ->fillForm(fn (): array => $this->postureAiSelection($gallery))
+            ->modalHeading(__('Анализ осанки: :phase', ['phase' => $phaseLabel]))
+            ->modalDescription(__('Анализ создаст отдельный черновик. Подтверждённые данные сеанса и тест №2 не изменяются.'))
+            ->modalSubmitActionLabel(__('Анализировать с ИИ'))
+            ->action(function (Action $action, array $data) use ($gallery): void {
+                try {
+                    $latest = $this->latestPostureAiRun($gallery);
+                    app(StartPostureAnalysis::class)->handleSession(
+                        actor: $this->actor(),
+                        client: $this->parentClient(),
+                        session: $this->session(),
+                        gallery: $gallery,
+                        attachmentIds: [
+                            'front' => (int) ($data['front'] ?? 0),
+                            'side' => (int) ($data['side'] ?? 0),
+                            'back' => (int) ($data['back'] ?? 0),
+                        ],
+                        rerun: $latest?->status->isTerminal() ?? false,
+                    );
+                    Notification::make()
+                        ->success()
+                        ->title(__('Анализ осанки запущен'))
+                        ->body(__('Предыдущие версии этой фазы останутся в истории.'))
+                        ->send();
+                } catch (ValidationException $exception) {
+                    FormValidationFeedback::notifyValidation(
+                        FormValidationFeedback::forAction($exception, $action),
+                        __('Анализ не запущен.'),
+                    );
+                    $action->halt();
+                } catch (InvalidArgumentException $exception) {
+                    Notification::make()
+                        ->danger()
+                        ->title(__('Анализ осанки недоступен'))
+                        ->body($exception->getMessage())
+                        ->send();
+                    $action->halt();
+                } catch (Throwable $exception) {
+                    FormValidationFeedback::notifyValidation(FormValidationFeedback::unexpectedForAction($exception, $action));
+                    $action->halt();
+                }
+            });
+    }
+
+    private function openPostureAiDraftAction(MedicalSessionAttachmentGallery $gallery): Action
+    {
+        $phaseLabel = $gallery->label();
+
+        return Action::make('openPostureAiDraft'.ucfirst($gallery->value))
+            ->label(__('Проверить черновик'))
+            ->icon('heroicon-o-pencil-square')
+            ->color('warning')
+            ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewPostureAi())
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord())
+                && $this->canReviewPostureAi()
+                && $this->reviewablePostureAiRun($gallery) instanceof AiRun)
+            ->fillForm(function () use ($gallery): array {
+                $run = $this->reviewablePostureAiRun($gallery);
+                abort_unless($run instanceof AiRun, 404);
+                $result = app(GetClinicalAiResult::class)->handle($this->actor(), $run->getKey(), $this->parentClient()->getKey());
+
+                return [
+                    'run_id' => $run->getKey(),
+                    'ai_version' => ClinicalAiPresentation::aiVersion($run),
+                    'specialist_version' => ClinicalAiPresentation::specialistVersion($run),
+                    'edited_output' => ClinicalAiPresentation::postureObservationResult($result->outputPayload, $result->outputText),
+                    'sources' => $this->postureAiSourcesForRun($run),
+                ];
+            })
+            ->schema([
+                Hidden::make('run_id')->dehydrated(),
+                TextInput::make('ai_version')->label(__('Версия AI'))->disabled()->dehydrated(false),
+                TextInput::make('specialist_version')->label(__('Версия специалиста'))->disabled()->dehydrated(false),
+                Textarea::make('edited_output')
+                    ->label(__('Наблюдения по изображениям: проверьте и исправьте'))
+                    ->rows(12)
+                    ->required()
+                    ->maxLength(MedicalSessionFieldLimits::MaxTextLength),
+                Textarea::make('sources')
+                    ->label(__('Использованные фото и связанные факты'))
+                    ->rows(6)
+                    ->disabled()
+                    ->dehydrated(false),
+            ])
+            ->modalHeading(__('Проверка анализа осанки: :phase', ['phase' => $phaseLabel]))
+            ->modalDescription(__('Оставьте только наблюдения, которые подтверждаются фото. Принятие не изменяет тест №2, показатели или подтверждённые поля сеанса.'))
+            ->modalSubmitActionLabel(__('Принять наблюдения'))
+            ->action(function (Action $action, array $data): void {
+                try {
+                    app(ReviewSessionPostureAiDraft::class)->accept(
+                        actor: $this->actor(),
+                        session: $this->session(),
+                        client: $this->parentClient(),
+                        runId: (int) ($data['run_id'] ?? 0),
+                        editedOutput: (string) ($data['edited_output'] ?? ''),
+                    );
+                    Notification::make()->success()->title(__('Наблюдения приняты и сохранены в истории'))->send();
+                } catch (ValidationException $exception) {
+                    FormValidationFeedback::notifyValidation(
+                        FormValidationFeedback::forAction($exception, $action),
+                        __('Наблюдения не приняты.'),
+                    );
+                    $action->halt();
+                } catch (Throwable $exception) {
+                    FormValidationFeedback::notifyValidation(FormValidationFeedback::unexpectedForAction($exception, $action));
+                    $action->halt();
+                }
+            });
+    }
+
+    private function rejectPostureAiDraftAction(MedicalSessionAttachmentGallery $gallery): Action
+    {
+        $phaseLabel = $gallery->label();
+
+        return Action::make('rejectPostureAiDraft'.ucfirst($gallery->value))
+            ->label(__('Отклонить черновик'))
+            ->icon('heroicon-o-x-circle')
+            ->color('danger')
+            ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewPostureAi())
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord())
+                && $this->canReviewPostureAi()
+                && $this->reviewablePostureAiRun($gallery) instanceof AiRun)
+            ->schema([
+                Hidden::make('run_id')->dehydrated(),
+                Select::make('reason_code')
+                    ->label(__('Причина'))
+                    ->options(collect(HumanReviewReasonCode::cases())->mapWithKeys(
+                        static fn (HumanReviewReasonCode $code): array => [$code->value => CrmLabel::enum($code) ?? ''],
+                    )->all())
+                    ->default(HumanReviewReasonCode::IncorrectContent->value)
+                    ->native(false)
+                    ->required(),
+                Textarea::make('notes')
+                    ->label(__('Заметка специалиста'))
+                    ->rows(4)
+                    ->maxLength(MedicalSessionFieldLimits::MaxTextLength),
+            ])
+            ->fillForm(fn (): array => [
+                'run_id' => $this->reviewablePostureAiRun($gallery)?->getKey(),
+                'reason_code' => HumanReviewReasonCode::IncorrectContent->value,
+            ])
+            ->modalHeading(__('Отклонить анализ осанки: :phase', ['phase' => $phaseLabel]))
+            ->modalDescription(__('Черновик останется в истории. Данные медицинского сеанса не изменятся.'))
+            ->modalSubmitActionLabel(__('Отклонить'))
+            ->action(function (Action $action, array $data): void {
+                try {
+                    app(ReviewSessionPostureAiDraft::class)->reject(
+                        actor: $this->actor(),
+                        session: $this->session(),
+                        client: $this->parentClient(),
+                        runId: (int) ($data['run_id'] ?? 0),
+                        reasonCode: (string) ($data['reason_code'] ?? ''),
+                        notes: filled($data['notes'] ?? null) ? (string) $data['notes'] : null,
+                    );
+                    Notification::make()->danger()->title(__('Черновик отклонён и сохранён в истории'))->send();
+                } catch (ValidationException $exception) {
+                    FormValidationFeedback::notifyValidation(
+                        FormValidationFeedback::forAction($exception, $action),
+                        __('Черновик не отклонён.'),
+                    );
+                    $action->halt();
+                } catch (Throwable $exception) {
+                    FormValidationFeedback::notifyValidation(FormValidationFeedback::unexpectedForAction($exception, $action));
+                    $action->halt();
+                }
+            });
+    }
+
+    /** @return array<string, mixed> */
+    public function postureAiPanelData(): array
+    {
+        if (! $this->canUsePostureAi()) {
+            return ['before' => [], 'after' => [], 'confirmed_text' => null, 'test_two' => null];
+        }
+
+        $runs = app(ListSessionPostureAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient());
+
+        $phaseData = [];
+        foreach ([MedicalSessionAttachmentGallery::Before, MedicalSessionAttachmentGallery::After] as $gallery) {
+            /** @var AiRun|null $run */
+            $run = $runs->first(fn (AiRun $candidate): bool => $this->runGallery($candidate) === $gallery->value);
+            $result = null;
+            if ($run instanceof AiRun && $run->status === AiRunStatus::Succeeded) {
+                $result = app(GetClinicalAiResult::class)->handle($this->actor(), $run->getKey(), $this->parentClient()->getKey());
+            }
+
+            $phaseData[$gallery->value] = [
+                'label' => $gallery->label(),
+                'status' => $this->postureAiStatus($gallery, $run),
+                'run' => $run,
+                'result' => $result === null ? null : ClinicalAiPresentation::postureObservationResult($result->outputPayload, $result->outputText),
+                'specialist_result' => $result?->humanEditedOutput,
+                'photos' => $run instanceof AiRun ? $this->postureAiUsedPhotos($run, $gallery) : [],
+                'history' => $runs
+                    ->filter(fn (AiRun $candidate): bool => $this->runGallery($candidate) === $gallery->value)
+                    ->take(8)
+                    ->map(fn (AiRun $candidate): array => $this->postureAiHistoryRow($candidate))
+                    ->all(),
+            ];
+        }
+
+        $current = app(GetSession::class)->handle($this->actor(), $this->session(), $this->parentClient());
+
+        return [
+            'before' => $phaseData[MedicalSessionAttachmentGallery::Before->value],
+            'after' => $phaseData[MedicalSessionAttachmentGallery::After->value],
+            'confirmed_text' => $current?->visualPostureDiagnostics,
+            'test_two' => $this->visualTestTwo(),
+        ];
+    }
+
+    private function canUsePostureAi(): bool
+    {
+        return MedicalSessionResource::canEdit($this->getRecord()) && $this->canUseClinicalSessionAi();
+    }
+
+    private function canReviewPostureAi(): bool
+    {
+        return $this->canReviewClinicalSessionAi();
+    }
+
+    private function postureAiActionLabel(MedicalSessionAttachmentGallery $gallery): string
+    {
+        $run = $this->latestPostureAiRun($gallery);
+        if ($run instanceof AiRun && ! $run->status->isTerminal()) {
+            return __('Анализ выполняется');
+        }
+        if ($run instanceof AiRun) {
+            return __('Повторить анализ с ИИ');
+        }
+
+        return __('Анализировать с ИИ');
+    }
+
+    private function postureAiActionDisabled(MedicalSessionAttachmentGallery $gallery): bool
+    {
+        return ! $this->postureAiHasThreePhotos($gallery)
+            || ! app(PostureAnalysisAvailability::class)->isReady()
+            || (($run = $this->latestPostureAiRun($gallery)) instanceof AiRun && ! $run->status->isTerminal());
+    }
+
+    private function postureAiActionTooltip(MedicalSessionAttachmentGallery $gallery): ?string
+    {
+        if (! $this->postureAiHasThreePhotos($gallery)) {
+            return __('Нужны три фото этой фазы: спереди, сбоку и сзади.');
+        }
+
+        return app(PostureAnalysisAvailability::class)->message();
+    }
+
+    /** @return array<int, string> */
+    private function sessionPosturePhotoOptions(
+        MedicalSessionAttachmentGallery $gallery,
+        MedicalSessionAttachmentPlane $plane,
+    ): array {
+        return collect(app(ListSessionAttachments::class)->handle($this->actor(), $this->session(), $this->parentClient()))
+            ->filter(fn ($attachment): bool => $attachment->galleryKey === $gallery->value
+                && $attachment->plane === $plane->label())
+            ->mapWithKeys(fn ($attachment): array => [
+                $attachment->attachmentId => $attachment->filename.' · '.$attachment->uploadedAt,
+            ])
+            ->all();
+    }
+
+    private function postureAiHasThreePhotos(MedicalSessionAttachmentGallery $gallery): bool
+    {
+        return collect(MedicalSessionAttachmentPlane::cases())
+            ->every(fn (MedicalSessionAttachmentPlane $plane): bool => $this->sessionPosturePhotoOptions($gallery, $plane) !== []);
+    }
+
+    /** @return array<string, int> */
+    private function postureAiSelection(MedicalSessionAttachmentGallery $gallery): array
+    {
+        $run = $this->latestPostureAiRun($gallery);
+        if (! $run instanceof AiRun) {
+            return [];
+        }
+
+        $usedPhotos = collect((array) $run->input_references)
+            ->filter(static fn (mixed $reference): bool => is_array($reference) && ($reference['type'] ?? null) === 'medical_attachment')
+            ->mapWithKeys(static fn (array $reference): array => [(string) ($reference['role'] ?? '') => (int) ($reference['id'] ?? 0)])
+            ->filter(static fn (int $id): bool => $id > 0)
+            ->all();
+
+        /** @var array<string, int> $usedPhotos */
+        return $usedPhotos;
+    }
+
+    private function latestPostureAiRun(MedicalSessionAttachmentGallery $gallery): ?AiRun
+    {
+        return app(ListSessionPostureAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient())
+            ->first(fn (AiRun $run): bool => $this->runGallery($run) === $gallery->value);
+    }
+
+    private function reviewablePostureAiRun(MedicalSessionAttachmentGallery $gallery): ?AiRun
+    {
+        $run = $this->latestPostureAiRun($gallery);
+
+        return $run instanceof AiRun
+            && $run->status === AiRunStatus::Succeeded
+            && $run->human_review_status === HumanReviewStatus::PendingReview
+            ? $run
+            : null;
+    }
+
+    private function postureAiRunInProgress(): bool
+    {
+        if (! $this->canUseClinicalSessionAi()) {
+            return false;
+        }
+
+        return app(ListSessionPostureAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient())
+            ->contains(static fn (AiRun $run): bool => ! $run->status->isTerminal());
+    }
+
+    private function postureAiStatus(MedicalSessionAttachmentGallery $gallery, ?AiRun $run): string
+    {
+        if (! $this->postureAiHasThreePhotos($gallery)) {
+            return __('Нужны три фото этой фазы: спереди, сбоку и сзади.');
+        }
+        if ($run === null) {
+            if (! app(PostureAnalysisAvailability::class)->isReady()) {
+                return app(PostureAnalysisAvailability::class)->message()
+                    ?? __('Анализ осанки сейчас недоступен.');
+            }
+
+            return __('Черновик этой фазы ещё не подготовлен.');
+        }
+        if (! $run->status->isTerminal()) {
+            return __('AI анализирует выбранные фото.');
+        }
+        if ($run->status !== AiRunStatus::Succeeded) {
+            return __('Ошибка: :message. Можно повторить анализ.', ['message' => ClinicalAiPresentation::failure($run->error_category)]);
+        }
+
+        return match ($run->human_review_status) {
+            HumanReviewStatus::PendingReview => __('Черновик готов. Проверьте наблюдения, исправьте и примите или отклоните.'),
+            HumanReviewStatus::Accepted, HumanReviewStatus::EditedAndAccepted => __('Наблюдения приняты специалистом.'),
+            HumanReviewStatus::Rejected => __('Черновик отклонён специалистом. Можно подготовить новую версию.'),
+            default => __('Результат сохранён в истории.'),
+        };
+    }
+
+    private function runGallery(AiRun $run): ?string
+    {
+        $reference = collect((array) $run->input_references)->first(
+            static fn (mixed $item): bool => is_array($item) && ($item['type'] ?? null) === 'medical_session',
+        );
+
+        return is_array($reference) && is_string($reference['role'] ?? null) ? $reference['role'] : null;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function postureAiUsedPhotos(AiRun $run, MedicalSessionAttachmentGallery $gallery): array
+    {
+        $photos = collect(app(ListSessionAttachments::class)->handle($this->actor(), $this->session(), $this->parentClient()))
+            ->filter(fn ($attachment): bool => $attachment->galleryKey === $gallery->value)
+            ->keyBy('attachmentId');
+
+        $usedPhotos = collect((array) $run->input_references)
+            ->filter(static fn (mixed $reference): bool => is_array($reference) && ($reference['type'] ?? null) === 'medical_attachment')
+            ->map(function (array $reference) use ($photos): array {
+                $attachment = $photos->get((int) ($reference['id'] ?? 0));
+
+                return [
+                    'role' => (string) ($reference['role'] ?? ''),
+                    'filename' => $attachment === null ? (string) __('Фото из истории сеанса') : $attachment->filename,
+                    'preview_url' => $attachment?->previewUrl,
+                ];
+            })
+            ->values()
+            ->all();
+
+        /** @var list<array<string, mixed>> $usedPhotos */
+        return $usedPhotos;
+    }
+
+    private function postureAiSourcesForRun(AiRun $run): string
+    {
+        $gallery = MedicalSessionAttachmentGallery::tryFrom((string) $this->runGallery($run));
+        $photos = $gallery === null ? [] : $this->postureAiUsedPhotos($run, $gallery);
+        $photoLabels = collect($photos)
+            ->map(static fn (array $photo): string => implode(': ', array_filter([
+                match ($photo['role']) {
+                    'front' => __('Спереди'),
+                    'side' => __('Сбоку'),
+                    'back' => __('Сзади'),
+                    default => __('Фото'),
+                },
+                $photo['filename'] ?? null,
+            ])))
+            ->implode(', ');
+        $test = $this->visualTestTwo();
+
+        return implode("\n", array_filter([
+            __('Фаза сеанса: :phase.', ['phase' => $gallery?->label() ?? __('не определена')]),
+            __('Фото: :photos.', ['photos' => $photoLabels !== '' ? $photoLabels : __('не доступны')]),
+            $test === null
+                ? __('Визуальный тест №2: данных в этом сеансе нет.')
+                : __('Визуальный тест №2: до: :before; после: :after.', [
+                    'before' => $test['before'] ?? __('не заполнено'),
+                    'after' => $test['after'] ?? __('не заполнено'),
+                ]),
+        ]));
+    }
+
+    /** @return array<string, string|null> */
+    private function postureAiHistoryRow(AiRun $run): array
+    {
+        $review = $run->humanReviews()->orderByDesc('review_step')->first();
+
+        return [
+            'date' => $run->created_at?->format('d.m.Y H:i'),
+            'status' => ClinicalAiPresentation::status($run->status),
+            'review' => $run->status === AiRunStatus::Succeeded ? ClinicalAiPresentation::review($run->human_review_status) : null,
+            'author' => $review?->reviewer?->name,
+            'reviewed_at' => $review?->reviewed_at?->format('d.m.Y H:i'),
+            'ai_version' => ClinicalAiPresentation::aiVersion($run),
+            'specialist_version' => ClinicalAiPresentation::specialistVersion($run),
+        ];
+    }
+
+    /** @return array<string, string|null>|null */
+    private function visualTestTwo(): ?array
+    {
+        $definition = MedicalTestDefinition::query()
+            ->where('organization_id', $this->session()->organization_id)
+            ->where('sort_order', 2)
+            ->orderBy('id')
+            ->first();
+        if ($definition === null) {
+            return null;
+        }
+
+        $test = collect(app(MedicalSessionTestReader::class)->tests($this->session()))
+            ->first(fn ($candidate): bool => (int) $candidate->testId === (int) $definition->getKey());
+        if ($test === null) {
+            return null;
+        }
+
+        $before = $test->beforeLabel;
+        $after = $test->afterLabel;
+        $beforeIndex = $test->structuredPayload['general_index']['before'] ?? null;
+        $afterIndex = $test->structuredPayload['general_index']['after'] ?? null;
+
+        return [
+            'name' => $test->testName,
+            'before' => $before ?? ($beforeIndex === null ? null : (string) __('Индекс: :value', ['value' => $beforeIndex])),
+            'after' => $after ?? ($afterIndex === null ? null : (string) __('Индекс: :value', ['value' => $afterIndex])),
+        ];
+    }
+
+    public function refreshClinicalSessionAiPanel(): void {}
+
+    /** @return array<string, mixed> */
+    public function clinicalDocumentAiPanelData(): array
+    {
+        if (! $this->canUseClinicalSessionAi()) {
+            return [
+                'status' => null,
+                'document' => null,
+                'sources' => null,
+                'result' => null,
+                'specialist_result' => null,
+                'review' => null,
+                'history' => [],
+                'ai_version' => null,
+                'specialist_version' => null,
+            ];
+        }
+
+        $runs = app(ListClinicalSessionDocumentAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient());
+        $run = $runs->first();
+        $result = null;
+        if ($run instanceof AiRun && $run->status === AiRunStatus::Succeeded) {
+            $result = app(GetClinicalSessionDocumentAiResult::class)->handle(
+                $this->actor(),
+                $this->parentClient(),
+                $this->session(),
+                $run->getKey(),
+            );
+        }
+
+        $attachmentProvenance = $result === null ? [] : $result->attachmentProvenance;
+
+        return [
+            'status' => $this->clinicalDocumentAiStatus($run),
+            'document' => $run instanceof AiRun ? $this->clinicalDocumentLabelForRun($run) : null,
+            'sources' => $run instanceof AiRun
+                ? $this->clinicalDocumentAiSourcesForRun($run, $attachmentProvenance)
+                : null,
+            'result' => $result === null ? null : ClinicalAiPresentation::result(
+                $run->capability,
+                $result->outputPayload,
+                $result->outputText,
+                $run->workflow_key,
+            ),
+            'specialist_result' => $result?->humanEditedOutput,
+            'review' => $run?->status === AiRunStatus::Succeeded
+                ? ClinicalAiPresentation::review($run->human_review_status)
+                : null,
+            'history' => $runs
+                ->take(8)
+                ->map(fn (AiRun $candidate): array => $this->clinicalDocumentAiHistoryRow($candidate))
+                ->all(),
+            'ai_version' => $run instanceof AiRun ? ClinicalAiPresentation::aiVersion($run) : null,
+            'specialist_version' => $run instanceof AiRun ? ClinicalAiPresentation::specialistVersion($run) : null,
+        ];
+    }
+
+    private function canUseClinicalSessionAi(): bool
+    {
+        $actor = auth()->user();
+        if (! $actor instanceof User) {
+            return false;
+        }
+
+        $organization = app(OrganizationContext::class)->organization();
+        $authorizer = app(OrganizationAuthorizer::class);
+
+        return $authorizer->allows($actor, $organization, OrganizationPermission::ViewClients)
+            && $authorizer->allows($actor, $organization, OrganizationPermission::ViewAiRuns);
+    }
+
+    private function canReviewClinicalSessionAi(): bool
+    {
+        if (! $this->canUseClinicalSessionAi()) {
+            return false;
+        }
+
+        $actor = auth()->user();
+        if (! $actor instanceof User) {
+            return false;
+        }
+
+        return app(OrganizationAuthorizer::class)->allows(
+            $actor,
+            app(OrganizationContext::class)->organization(),
+            OrganizationPermission::ReviewAiProposals,
+        );
+    }
+
+    private function latestSessionAiRun(): ?AiRun
+    {
+        return app(ListClinicalSessionAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient())
+            ->first();
+    }
+
+    private function reviewableSessionAiRun(): ?AiRun
+    {
+        return app(ListClinicalSessionAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient())
+            ->first(static fn (AiRun $run): bool => $run->status === AiRunStatus::Succeeded
+                && $run->human_review_status === HumanReviewStatus::PendingReview);
+    }
+
+    private function sessionAiRunInProgress(): bool
+    {
+        $run = $this->latestSessionAiRun();
+
+        return $run instanceof AiRun && ! $run->status->isTerminal();
+    }
+
+    private function sessionAiPrepareLabel(): string
+    {
+        $run = $this->latestSessionAiRun();
+        if ($run === null) {
+            return __('Подготовить с ИИ');
+        }
+        if (! $run->status->isTerminal()) {
+            return __('Подготовка выполняется');
+        }
+        if ($run->status !== AiRunStatus::Succeeded) {
+            return __('Повторить подготовку');
+        }
+
+        return __('Подготовить новую версию');
+    }
+
+    private function sessionAiStatus(): string
+    {
+        $run = $this->latestSessionAiRun();
+        if ($run === null) {
+            return __('Черновики ещё не подготовлены.');
+        }
+        if (! $run->status->isTerminal()) {
+            return __('AI готовит фактический черновик. Можно продолжать заполнять сеанс.');
+        }
+        if ($run->status !== AiRunStatus::Succeeded) {
+            return __('Ошибка: :message', ['message' => ClinicalAiPresentation::failure($run->error_category)]);
+        }
+
+        return match ($run->human_review_status) {
+            HumanReviewStatus::PendingReview => __('Черновик готов. Проверьте его, исправьте и примите или отклоните.'),
+            HumanReviewStatus::Accepted, HumanReviewStatus::EditedAndAccepted => __('Последняя версия принята специалистом.'),
+            HumanReviewStatus::Rejected => __('Последняя версия отклонена специалистом. Можно подготовить новую.'),
+            default => __('Черновик сохранён в истории.'),
+        };
+    }
+
+    private function sessionAiVersions(): string
+    {
+        $run = $this->latestSessionAiRun();
+        if (! $run instanceof AiRun) {
+            return __('Версии появятся после подготовки черновика.');
+        }
+
+        return implode("\n", [
+            __('AI: :version', ['version' => ClinicalAiPresentation::aiVersion($run)]),
+            __('Специалист: :version', ['version' => ClinicalAiPresentation::specialistVersion($run)]),
+        ]);
+    }
+
+    private function sessionAiSources(): string
+    {
+        $run = $this->latestSessionAiRun();
+
+        return $run instanceof AiRun ? $this->sessionAiSourcesForRun($run) : __('Источники появятся после подготовки черновика.');
+    }
+
+    private function sessionAiSourcesForRun(AiRun $run): string
+    {
+        $references = collect((array) $run->input_references);
+        $sessionIds = $references
+            ->filter(static fn (mixed $reference): bool => is_array($reference) && ($reference['type'] ?? null) === 'medical_session')
+            ->map(static fn (array $reference): int => (int) ($reference['id'] ?? 0))
+            ->filter()
+            ->unique()
+            ->values();
+        $sessionDates = MedicalSession::query()
+            ->where('organization_id', $this->session()->organization_id)
+            ->where('client_id', $this->parentClient()->getKey())
+            ->whereIn('id', $sessionIds->all())
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->get(['id', 'occurred_at'])
+            ->map(fn (MedicalSession $session): string => (int) $session->getKey() === (int) $this->session()->getKey()
+                ? __('текущий сеанс #:id · :date', [
+                    'id' => $session->getKey(),
+                    'date' => $session->occurred_at->format('d.m.Y H:i'),
+                ])
+                : __('сеанс #:id · :date', [
+                    'id' => $session->getKey(),
+                    'date' => $session->occurred_at->format('d.m.Y H:i'),
+                ]))
+            ->all();
+        $surveyCount = $references->filter(static fn (mixed $reference): bool => is_array($reference) && ($reference['type'] ?? null) === 'survey_attempt')->count();
+        $upstreamRunIds = $references
+            ->filter(static fn (mixed $reference): bool => is_array($reference) && ($reference['type'] ?? null) === 'ai_run')
+            ->map(static fn (array $reference): int => (int) ($reference['id'] ?? 0))
+            ->filter()
+            ->unique()
+            ->values();
+        $upstreamRuns = AiRun::query()
+            ->where('organization_id', $this->session()->organization_id)
+            ->where('client_id', $this->parentClient()->getKey())
+            ->whereIn('id', $upstreamRunIds->all())
+            ->whereIn('capability', [
+                AiCapability::ClinicalDocumentExtraction,
+                AiCapability::PostureAnalysis,
+            ])
+            ->with(['promptVersion', 'modelRelease'])
+            ->get()
+            ->keyBy(fn (AiRun $candidate): int => (int) $candidate->getKey());
+        $sourceLines = $upstreamRunIds
+            ->map(function (int $sourceRunId) use ($upstreamRuns): ?string {
+                $sourceRun = $upstreamRuns->get($sourceRunId);
+                if (! $sourceRun instanceof AiRun) {
+                    return null;
+                }
+
+                if ($sourceRun->capability === AiCapability::ClinicalDocumentExtraction) {
+                    return __('Документ: :document · AiRun #:run · :version', [
+                        'document' => $this->clinicalDocumentLabelForRun($sourceRun),
+                        'run' => $sourceRun->getKey(),
+                        'version' => ClinicalAiPresentation::aiVersion($sourceRun),
+                    ]);
+                }
+
+                return __('Проверенный AI-источник: :source · AiRun #:run · :version', [
+                    'source' => ClinicalAiPresentation::capability($sourceRun->capability, $sourceRun->workflow_key),
+                    'run' => $sourceRun->getKey(),
+                    'version' => ClinicalAiPresentation::aiVersion($sourceRun),
+                ]);
+            })
+            ->filter()
+            ->values()
+            ->all();
+        $upstreamCount = $upstreamRunIds->count();
+
+        return implode("\n", [
+            __('Текущий сеанс: жалобы, результаты тестов и сохранённые записи включены.'),
+            __('Использованные сеансы: :sessions.', ['sessions' => $sessionDates === [] ? __('не доступны') : implode(', ', $sessionDates)]),
+            __('Медицинский профиль: :state.', ['state' => ($run->context_provenance['medical_summary_included'] ?? false) ? __('доступен') : __('не включён')]),
+            ...($sourceLines === [] ? [__('Фактические версии источников недоступны.')] : [__('Фактические проверенные источники:'), ...$sourceLines]),
+            __('Проверенные AI-источники: :count.', ['count' => $upstreamCount]),
+            __('Завершённые опросы: :count.', ['count' => $surveyCount]),
+        ]);
+    }
+
+    private function sessionAiTargetAvailability(): string
+    {
+        return implode("\n", [
+            __('Доступно после ручной правки: результат сеанса.'),
+            __('Выключено: гипотезы, протокол и рекомендации. Нужны утверждённые клинические правила.'),
+            __('Принятие не меняет подтверждённые тесты, причины или данные клиента автоматически.'),
+        ]);
+    }
+
+    private function sessionAiDisabledTargets(): string
+    {
+        return implode("\n", [
+            ClinicalSessionAiDraftTarget::RootCauseHypothesis->label().': '.ClinicalSessionAiDraftTarget::RootCauseHypothesis->unavailableReason(),
+            ClinicalSessionAiDraftTarget::ProtocolSteps->label().': '.ClinicalSessionAiDraftTarget::ProtocolSteps->unavailableReason(),
+            ClinicalSessionAiDraftTarget::RecommendationDraft->label().': '.ClinicalSessionAiDraftTarget::RecommendationDraft->unavailableReason(),
+        ]);
+    }
+
+    private function sessionAiHistory(): string
+    {
+        $runs = app(ListClinicalSessionAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient())
+            ->take(8);
+        if ($runs->isEmpty()) {
+            return __('История решений пока пуста.');
+        }
+
+        return $runs->map(function (AiRun $run): string {
+            $review = $run->humanReviews()->orderByDesc('review_step')->first();
+            $target = $review?->target_field === null
+                ? null
+                : ClinicalSessionAiDraftTarget::tryFrom((string) $review->target_field)?->label();
+
+            return implode(' · ', array_filter([
+                $run->created_at?->format('d.m.Y H:i'),
+                ClinicalAiPresentation::status($run->status),
+                $run->status === AiRunStatus::Succeeded ? ClinicalAiPresentation::review($run->human_review_status) : null,
+                $target === null ? null : (string) __('поле: :target', ['target' => $target]),
+                $review?->reviewer?->name,
+                $review?->reviewed_at?->format('d.m.Y H:i'),
+            ]));
+        })->implode("\n");
+    }
+
+    /** @return array<int|string, string> */
+    private function clinicalDocumentOptions(): array
+    {
+        return app(ListClientAttachments::class)
+            ->query($this->actor(), $this->parentClient())
+            ->where('attachment_type', AttachmentType::MedicalReport)
+            ->whereNull('evaluation_fixture_key')
+            ->whereIn('mime_type', [
+                'application/pdf',
+                'text/plain',
+                ...SupportedImageTypes::acceptedMimeTypes(),
+            ])
+            ->limit(50)
+            ->get()
+            ->mapWithKeys(fn (MedicalAttachment $attachment): array => [
+                (int) $attachment->getKey() => $this->clinicalDocumentLabel($attachment),
+            ])
+            ->all();
+    }
+
+    private function clinicalDocumentSelection(): ?int
+    {
+        $run = $this->latestClinicalDocumentAiRun();
+        if ($run instanceof AiRun) {
+            $attachmentId = collect((array) $run->input_references)
+                ->first(fn (mixed $reference): bool => is_array($reference) && ($reference['type'] ?? null) === 'medical_attachment');
+            if (is_array($attachmentId) && (int) ($attachmentId['id'] ?? 0) > 0) {
+                return (int) $attachmentId['id'];
+            }
+        }
+
+        $first = array_key_first($this->clinicalDocumentOptions());
+
+        return $first === null ? null : (int) $first;
+    }
+
+    private function clinicalDocumentLabel(MedicalAttachment $attachment): string
+    {
+        $format = match (strtolower((string) $attachment->mime_type)) {
+            'application/pdf' => 'PDF',
+            'text/plain' => __('Текст'),
+            'image/jpeg', 'image/png', 'image/webp' => __('Изображение'),
+            default => __('Файл'),
+        };
+
+        return implode(' · ', array_filter([
+            $attachment->presentationName,
+            $format,
+            $attachment->created_at->format('d.m.Y H:i'),
+        ]));
+    }
+
+    private function clinicalDocumentForAction(int $attachmentId): MedicalAttachment
+    {
+        $organization = app(OrganizationContext::class)->organization();
+        app(AttachmentAuthorization::class)->authorizeView($this->actor(), $this->parentClient());
+
+        $attachment = MedicalAttachment::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('client_id', $this->parentClient()->getKey())
+            ->whereKey($attachmentId)
+            ->where('attachment_type', AttachmentType::MedicalReport)
+            ->whereNull('evaluation_fixture_key')
+            ->first();
+
+        if (! $attachment instanceof MedicalAttachment) {
+            throw new InvalidArgumentException('Выбранный медицинский документ недоступен в текущем клиентском контексте.');
+        }
+
+        return $attachment;
+    }
+
+    private function latestClinicalDocumentAiRun(): ?AiRun
+    {
+        return app(ListClinicalSessionDocumentAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient())
+            ->first();
+    }
+
+    private function latestClinicalDocumentAiRunForAttachment(int $attachmentId): ?AiRun
+    {
+        return app(ListClinicalSessionDocumentAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient())
+            ->first(fn (AiRun $run): bool => collect((array) $run->input_references)->contains(
+                static fn (mixed $reference): bool => is_array($reference)
+                    && ($reference['type'] ?? null) === 'medical_attachment'
+                    && (int) ($reference['id'] ?? 0) === $attachmentId,
+            ));
+    }
+
+    private function reviewableClinicalDocumentAiRun(?int $runId = null): ?AiRun
+    {
+        $run = $this->latestClinicalDocumentAiRun();
+        if (! $run instanceof AiRun
+            || ($runId !== null && (int) $run->getKey() !== $runId)
+            || $run->status !== AiRunStatus::Succeeded
+            || $run->human_review_status !== HumanReviewStatus::PendingReview) {
+            return null;
+        }
+
+        return $run;
+    }
+
+    private function clinicalDocumentAiRunInProgress(): bool
+    {
+        if (! $this->canUseClinicalSessionAi()) {
+            return false;
+        }
+
+        return app(ListClinicalSessionDocumentAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient())
+            ->contains(static fn (AiRun $run): bool => ! $run->status->isTerminal());
+    }
+
+    private function clinicalDocumentAiActionDisabled(): bool
+    {
+        return $this->clinicalDocumentOptions() === [] || $this->clinicalDocumentAiRunInProgress();
+    }
+
+    private function clinicalDocumentAiActionLabel(): string
+    {
+        $run = $this->latestClinicalDocumentAiRun();
+        if ($run instanceof AiRun && ! $run->status->isTerminal()) {
+            return __('Разбор выполняется');
+        }
+        if ($run instanceof AiRun) {
+            return __('Повторить разбор с ИИ');
+        }
+
+        return __('Разобрать с ИИ');
+    }
+
+    private function clinicalDocumentAiStatus(?AiRun $run): string
+    {
+        if ($run === null) {
+            return $this->clinicalDocumentOptions() === []
+                ? __('У клиента нет доступных медицинских документов. Загрузите МРТ, УЗИ или выписку в карточке клиента.')
+                : __('Выберите медицинский документ и запустите разбор с ИИ.');
+        }
+        if (! $run->status->isTerminal()) {
+            return __('AI анализирует выбранный документ. Поля сеанса пока не изменяются.');
+        }
+        if ($run->status !== AiRunStatus::Succeeded) {
+            return __('Ошибка: :message. Можно повторить разбор.', [
+                'message' => ClinicalAiPresentation::failure($run->error_category),
+            ]);
+        }
+
+        return match ($run->human_review_status) {
+            HumanReviewStatus::PendingReview => __('Результат готов. Проверьте извлечённые сведения, исправьте при необходимости и явно примите или отклоните их.'),
+            HumanReviewStatus::Accepted, HumanReviewStatus::EditedAndAccepted => __('Результат принят специалистом и сохранён как проверенный источник.'),
+            HumanReviewStatus::Rejected => __('Результат отклонён специалистом и сохранён в истории. Можно подготовить новую версию.'),
+            default => __('Результат сохранён в истории.'),
+        };
+    }
+
+    private function clinicalDocumentLabelForRun(AiRun $run): string
+    {
+        $provenance = collect((array) ($run->context_provenance['attachments'] ?? []))
+            ->first(static fn (mixed $item): bool => is_array($item)
+                && ($item['reference_type'] ?? null) === 'medical_attachment'
+                && filled($item['original_filename'] ?? null));
+        if (is_array($provenance)) {
+            return implode(' · ', array_filter([
+                (string) $provenance['original_filename'],
+                $this->clinicalDocumentFormat($provenance['mime_type'] ?? null),
+            ]));
+        }
+
+        $attachmentId = collect((array) $run->input_references)
+            ->first(fn (mixed $reference): bool => is_array($reference) && ($reference['type'] ?? null) === 'medical_attachment');
+        if (! is_array($attachmentId) || (int) ($attachmentId['id'] ?? 0) < 1) {
+            return __('Медицинский документ из истории');
+        }
+
+        $attachment = app(ListClientAttachments::class)
+            ->query($this->actor(), $this->parentClient())
+            ->whereKey((int) $attachmentId['id'])
+            ->where('attachment_type', AttachmentType::MedicalReport)
+            ->whereNull('evaluation_fixture_key')
+            ->first();
+
+        return $attachment instanceof MedicalAttachment
+            ? $this->clinicalDocumentLabel($attachment)
+            : __('Медицинский документ из истории');
+    }
+
+    /** @param list<array<string, mixed>> $attachmentProvenance */
+    private function clinicalDocumentAiSourcesForRun(AiRun $run, array $attachmentProvenance = []): string
+    {
+        $provenanceLabels = collect($attachmentProvenance !== []
+            ? $attachmentProvenance
+            : (array) ($run->context_provenance['attachments'] ?? []))
+            ->filter(static fn (mixed $item): bool => is_array($item)
+                && ($item['reference_type'] ?? null) === 'medical_attachment')
+            ->map(function (array $item): ?string {
+                $filename = trim((string) ($item['original_filename'] ?? ''));
+                if ($filename === '') {
+                    return null;
+                }
+
+                return __('Документ: :name', ['name' => implode(' · ', array_filter([
+                    $filename,
+                    $this->clinicalDocumentFormat($item['mime_type'] ?? null),
+                ]))]);
+            })
+            ->filter()
+            ->values()
+            ->all();
+        if ($provenanceLabels !== []) {
+            return implode("\n", array_merge([
+                __('Сеанс: текущий медицинский сеанс.'),
+            ], $provenanceLabels));
+        }
+
+        $attachmentLabels = collect((array) $run->input_references)
+            ->filter(static fn (mixed $reference): bool => is_array($reference) && ($reference['type'] ?? null) === 'medical_attachment')
+            ->map(static fn (array $reference): int => (int) ($reference['id'] ?? 0))
+            ->filter()
+            ->unique()
+            ->map(function (int $attachmentId): ?string {
+                $attachment = app(ListClientAttachments::class)
+                    ->query($this->actor(), $this->parentClient())
+                    ->whereKey($attachmentId)
+                    ->where('attachment_type', AttachmentType::MedicalReport)
+                    ->whereNull('evaluation_fixture_key')
+                    ->first();
+
+                return $attachment instanceof MedicalAttachment
+                    ? (string) __('Документ: :name', ['name' => $this->clinicalDocumentLabel($attachment)])
+                    : null;
+            })
+            ->filter()
+            ->values()
+            ->all();
+
+        return implode("\n", array_merge([
+            __('Сеанс: текущий медицинский сеанс.'),
+        ], $attachmentLabels === [] ? [__('Документ: источник недоступен.')] : $attachmentLabels));
+    }
+
+    private function clinicalDocumentFormat(?string $mimeType): ?string
+    {
+        return match (strtolower((string) $mimeType)) {
+            'application/pdf' => 'PDF',
+            'text/plain' => (string) __('Текст'),
+            'image/jpeg', 'image/png', 'image/webp' => (string) __('Изображение'),
+            default => null,
+        };
+    }
+
+    /** @return array<string, string|null> */
+    private function clinicalDocumentAiHistoryRow(AiRun $run): array
+    {
+        $review = $run->humanReviews()->orderByDesc('review_step')->first();
+
+        return [
+            'date' => $run->created_at?->format('d.m.Y H:i'),
+            'document' => $this->clinicalDocumentLabelForRun($run),
+            'status' => ClinicalAiPresentation::status($run->status),
+            'review' => $run->status === AiRunStatus::Succeeded ? ClinicalAiPresentation::review($run->human_review_status) : null,
+            'author' => $review?->reviewer?->name,
+            'reviewed_at' => $review?->reviewed_at?->format('d.m.Y H:i'),
+            'ai_version' => ClinicalAiPresentation::aiVersion($run),
+            'specialist_version' => ClinicalAiPresentation::specialistVersion($run),
+        ];
+    }
+
+    private function refreshAfterClinicalDocumentAiAction(): void
+    {
+        $this->record = $this->session()->fresh();
+    }
+
+    private function refreshAfterClinicalSessionAiAction(): void
+    {
+        $this->record = $this->session()->fresh();
+        $this->form->model($this->record);
+        $this->fillForm();
+    }
+
+    private function collectResultAction(bool $inline = false): Action
+    {
+        return Action::make($inline ? 'collectResultInline' : 'collectResult')
+            ->label(__('Собрать результат'))
+            ->icon('heroicon-o-arrow-path')
+            ->color('primary')
+            ->requiresConfirmation()
+            ->modalHeading(__('Собрать результат из данных сеанса'))
+            ->modalDescription(__('Будет сохранён детерминированный текст из жалоб, ощущений, осанки и результатов тестов.'))
+            ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()))
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()))
+            ->action(function (Action $action): void {
+                try {
+                    $this->save(false, false);
+                    $result = app(GenerateSessionResult::class)->collect(
+                        $this->actor(),
+                        $this->session(),
+                        $this->parentClient(),
+                        confirmOverwrite: true,
+                    );
+                    $this->data['result'] = $result->summary;
+                    Notification::make()->success()->title(__('Результат собран'))->send();
+                } catch (ValidationException $exception) {
+                    $mapped = FormValidationFeedback::forAction($exception, $action);
+                    FormValidationFeedback::notifyValidation($mapped, __('Результат не собран.'));
+                    throw $mapped;
+                } catch (Throwable $exception) {
+                    $mapped = FormValidationFeedback::unexpectedForAction($exception, $action);
+                    FormValidationFeedback::notifyValidation($mapped);
+                    throw $mapped;
+                }
+            });
+    }
+
+    private function collectResultFormAction(): Action
+    {
+        return $this->collectResultAction(true);
+    }
+
+    private function editRecommendationAction(bool $inline = false): Action
+    {
+        return Action::make($inline ? 'editRecommendationInline' : 'editRecommendation')
+            ->label(__('Подготовить рекомендацию'))
+            ->icon('heroicon-o-pencil-square')
+            ->schema([
+                Textarea::make('draft')
+                    ->label(__('Текст для клиента'))
+                    ->rows(8)
+                    ->required()
+                    ->maxLength(MedicalSessionFieldLimits::MaxTextLength),
+            ])
+            ->fillForm(fn (): array => ['draft' => $this->currentRecommendationDraft()])
+            ->modalHeading(__('Рекомендация специалиста'))
+            ->modalSubmitActionLabel(__('Сохранить рекомендацию'))
+            ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()))
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()))
+            ->action(function (Action $action, array $data): void {
+                try {
+                    app(SaveSessionRecommendationDraft::class)->handle(
+                        $this->actor(),
+                        $this->session(),
+                        $this->parentClient(),
+                        (string) ($data['draft'] ?? ''),
+                    );
+                    Notification::make()->success()->title(__('Рекомендация сохранена'))->send();
+                } catch (ValidationException $exception) {
+                    $mapped = FormValidationFeedback::forAction($exception, $action);
+                    FormValidationFeedback::notifyValidation($mapped, __('Рекомендация не сохранена.'));
+                    throw $mapped;
+                } catch (Throwable $exception) {
+                    $mapped = FormValidationFeedback::unexpectedForAction($exception, $action);
+                    FormValidationFeedback::notifyValidation($mapped);
+                    throw $mapped;
+                }
+            });
+    }
+
+    private function sendRecommendationAction(bool $inline = false): Action
+    {
+        return Action::make($inline ? 'sendRecommendationInline' : 'sendRecommendation')
+            ->label(__('Одобрить и отправить'))
+            ->icon('heroicon-o-paper-airplane')
+            ->color('success')
+            ->requiresConfirmation()
+            ->modalHeading(__('Одобрить и отправить рекомендацию'))
+            ->modalDescription(__('Сообщение будет отправлено один раз для текущей версии текста.'))
+            ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()))
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->currentRecommendationDraft() !== null)
+            ->action(function (Action $action): void {
+                try {
+                    $delivery = app(SendSessionRecommendation::class)->handle(
+                        $this->actor(),
+                        $this->session(),
+                        $this->parentClient(),
+                    );
+                    if ($delivery->isDelivered()) {
+                        Notification::make()->success()->title(__('Рекомендация отправлена'))->send();
+                    } else {
+                        Notification::make()
+                            ->warning()
+                            ->title(__('Рекомендация не подтверждена как доставленная'))
+                            ->body($this->recommendationDeliveryLabel($delivery->status))
+                            ->send();
+                    }
+                } catch (ValidationException $exception) {
+                    $mapped = FormValidationFeedback::forAction($exception, $action);
+                    FormValidationFeedback::notifyValidation($mapped, __('Рекомендация не отправлена.'));
+                    throw $mapped;
+                } catch (Throwable $exception) {
+                    $mapped = FormValidationFeedback::unexpectedForAction($exception, $action);
+                    FormValidationFeedback::notifyValidation($mapped);
+                    throw $mapped;
+                }
+            });
+    }
+
+    private function currentRecommendationDraft(): ?string
+    {
+        foreach (app(ListClientSessionRecommendations::class)->handle($this->actor(), $this->parentClient()) as $recommendation) {
+            if ($recommendation->sessionId === (int) $this->session()->getKey()) {
+                return $recommendation->draft;
+            }
+        }
+
+        return null;
+    }
+
+    private function recommendationStatus(): string
+    {
+        $current = collect(app(ListClientSessionRecommendations::class)->handle($this->actor(), $this->parentClient()))
+            ->first(fn ($recommendation): bool => $recommendation->sessionId === (int) $this->session()->getKey());
+        if ($current === null) {
+            return __('Текст рекомендации ещё не сохранён.');
+        }
+        $delivery = collect($current->deliveries)->last();
+        if ($delivery === null) {
+            return __('Текст сохранён, но ещё не одобрен и не отправлен.');
+        }
+
+        $date = $delivery->deliveredAt ?? $delivery->failedAt ?? $delivery->claimedAt;
+
+        $formattedDate = $date === null
+            ? null
+            : CarbonImmutable::instance($date)->setTimezone(app(OrganizationContext::class)->defaultTimezone())->format('d.m.Y H:i');
+
+        return $this->recommendationDeliveryLabel($delivery->status, $formattedDate);
+    }
+
+    private function recommendationDeliveryLabel(string $status, ?string $date = null): string
+    {
+        $label = match ($status) {
+            'delivered' => __('Доставлено'),
+            'unknown' => __('Исход доставки неизвестен'),
+            'unavailable' => __('Канал доставки недоступен'),
+            'suppressed' => __('Отправка подавлена'),
+            'failed' => __('Ошибка доставки'),
+            'claimed' => __('Отправка выполняется'),
+            default => __('Отправка не подтверждена'),
+        };
+
+        return $date === null ? $label : $label.' · '.__('дата: :date', ['date' => $date]);
+    }
+
+    private function effectivenessSummary(): string
+    {
+        $data = app(GetSession::class)->handle($this->actor(), $this->session(), $this->parentClient());
+        if ($data === null) {
+            return __('Данные эффективности недоступны.');
+        }
+        $effectiveness = app(CalculateSessionEffectiveness::class)->handle($data);
+        $pain = $effectiveness->averagePainReductionPercentage === null
+            ? __('нет данных')
+            : number_format($effectiveness->averagePainReductionPercentage, 2, ',', ' ').'%';
+
+        return implode(' · ', [
+            __('Изменение боли: :value', ['value' => $pain]),
+            __('Полностью снятых жалоб: :count', ['count' => $effectiveness->fullyResolvedComplaints]),
+            __('До: :count', ['count' => $effectiveness->violationsBefore]),
+            __('После: :count', ['count' => $effectiveness->violationsAfter]),
+            __('Устранено: :count', ['count' => $effectiveness->resolvedTests]),
+            __('Новых: :count', ['count' => $effectiveness->newViolations]),
+            __('Уникальных причин: :count', ['count' => $effectiveness->uniqueCauseCount]),
+        ]);
+    }
+
+    private function sessionSafetyMarkerText(): ?string
+    {
+        $marker = app(MedicalSafetyMarkerReader::class)
+            ->forSession($this->actor(), $this->session(), $this->parentClient())[0] ?? null;
+
+        return is_array($marker) && is_string($marker['marker_text'] ?? null)
+            ? $marker['marker_text']
+            : null;
+    }
+
     public function form(Schema $schema): Schema
     {
         return $schema
@@ -183,29 +1924,155 @@ class EditMedicalSession extends LocalizedEditRecord
             ->operation('edit')
             ->components([
                 Hidden::make('expected_snapshot')->dehydrated()->nullable()->string(),
-                Section::make(__('Клинические заметки'))
+                Placeholder::make('autosave_saving')
+                    ->hiddenLabel()
+                    ->content(__('Сохраняем изменения…'))
+                    ->extraAttributes(['wire:loading' => ''])
+                    ->columnSpanFull(),
+                MedicalMeasurementForm::section(),
+                Placeholder::make('session_lifecycle')
+                    ->hiddenLabel()
+                    ->content(fn (): string => $this->lifecycleSummary())
+                    ->columnSpanFull(),
+                Section::make(__('ИИ-помощник сеанса'))
+                    ->description(__('Подготовьте фактический черновик из данных текущего сеанса и доступной истории. AI не меняет подтверждённые данные и ничего не отправляет клиенту.'))
+                    ->visible(fn (): bool => $this->canUseClinicalSessionAi())
+                    ->schema([
+                        Placeholder::make('session_ai_status')
+                            ->label(__('Состояние'))
+                            ->content(fn (): string => $this->sessionAiStatus())
+                            ->columnSpanFull(),
+                        Placeholder::make('session_ai_versions')
+                            ->label(__('Версии'))
+                            ->content(fn (): string => $this->sessionAiVersions())
+                            ->columnSpanFull(),
+                        Placeholder::make('session_ai_sources')
+                            ->label(__('Использованные источники'))
+                            ->content(fn (): string => $this->sessionAiSources())
+                            ->columnSpanFull(),
+                        Placeholder::make('session_ai_target_availability')
+                            ->label(__('Что можно перенести'))
+                            ->content(fn (): string => $this->sessionAiTargetAvailability())
+                            ->columnSpanFull(),
+                        Actions::make([
+                            $this->prepareClinicalSessionAiAction(),
+                            $this->openClinicalSessionAiDraftAction(),
+                            $this->rejectClinicalSessionAiDraftAction(),
+                        ])->columnSpanFull(),
+                        Placeholder::make('session_ai_history')
+                            ->label(__('История решений'))
+                            ->content(fn (): string => $this->sessionAiHistory())
+                            ->columnSpanFull(),
+                    ])
+                    ->extraAttributes(fn (): array => ($this->sessionAiRunInProgress() || $this->postureAiRunInProgress())
+                        ? ['wire:poll.5s' => 'refreshClinicalSessionAiPanel']
+                        : [])
+                    ->columnSpanFull(),
+                Section::make(__('ИИ-разбор медицинского документа'))
+                    ->description(__('Выберите уже загруженное МРТ, УЗИ, выписку или другой поддерживаемый медицинский файл. AI извлекает сведения с указанием источника; диагнозы и поля сеанса автоматически не меняются.'))
+                    ->visible(fn (): bool => $this->canUseClinicalSessionAi())
+                    ->schema([
+                        Placeholder::make('clinical_document_ai_status')
+                            ->label(__('Состояние'))
+                            ->content(fn (): string => $this->clinicalDocumentAiPanelData()['status'] ?? __('Разбор документа недоступен.'))
+                            ->columnSpanFull(),
+                        Placeholder::make('clinical_document_ai_document')
+                            ->label(__('Выбранный документ'))
+                            ->content(fn (): string => (string) ($this->clinicalDocumentAiPanelData()['document'] ?? __('Документ ещё не выбран.')))
+                            ->columnSpanFull(),
+                        Actions::make([
+                            $this->analyzeClinicalDocumentAction(),
+                            $this->openClinicalDocumentAiDraftAction(),
+                            $this->rejectClinicalDocumentAiDraftAction(),
+                        ])->columnSpanFull(),
+                        View::make('filament.resources.clients.session-document-ai-panel')
+                            ->columnSpanFull(),
+                    ])
+                    ->extraAttributes(fn (): array => ($this->sessionAiRunInProgress()
+                        || $this->clinicalDocumentAiRunInProgress()
+                        || $this->postureAiRunInProgress())
+                        ? ['wire:poll.5s' => 'refreshClinicalSessionAiPanel']
+                        : [])
+                    ->columnSpanFull(),
+                Section::make(__('ИИ-анализ осанки'))
+                    ->description(__('Выберите отдельные три фото для «До» или «После». AI показывает только наблюдения по изображениям; тест №2 и подтверждённые поля сеанса остаются отдельными.'))
+                    ->visible(fn (): bool => $this->canUsePostureAi())
+                    ->schema([
+                        Placeholder::make('posture_ai_before_status')
+                            ->label(__('До сеанса'))
+                            ->content(fn (): string => $this->postureAiStatus(MedicalSessionAttachmentGallery::Before, $this->latestPostureAiRun(MedicalSessionAttachmentGallery::Before)))
+                            ->columnSpanFull(),
+                        Actions::make([
+                            $this->analyzePostureAction(MedicalSessionAttachmentGallery::Before),
+                            $this->openPostureAiDraftAction(MedicalSessionAttachmentGallery::Before),
+                            $this->rejectPostureAiDraftAction(MedicalSessionAttachmentGallery::Before),
+                        ])->columnSpanFull(),
+                        Placeholder::make('posture_ai_after_status')
+                            ->label(__('После сеанса'))
+                            ->content(fn (): string => $this->postureAiStatus(MedicalSessionAttachmentGallery::After, $this->latestPostureAiRun(MedicalSessionAttachmentGallery::After)))
+                            ->columnSpanFull(),
+                        Actions::make([
+                            $this->analyzePostureAction(MedicalSessionAttachmentGallery::After),
+                            $this->openPostureAiDraftAction(MedicalSessionAttachmentGallery::After),
+                            $this->rejectPostureAiDraftAction(MedicalSessionAttachmentGallery::After),
+                        ])->columnSpanFull(),
+                        View::make('filament.resources.clients.session-posture-ai-panel')
+                            ->columnSpanFull(),
+                    ])
+                    ->columnSpanFull(),
+                Section::make(__('Маркер безопасности'))
+                    ->schema([
+                        Placeholder::make('medical_safety_marker')
+                            ->hiddenLabel()
+                            ->content(fn (): string => (string) ($this->sessionSafetyMarkerText() ?? ''))
+                            ->extraAttributes(['class' => 'rounded-lg border border-danger-300 bg-danger-50 p-4 font-semibold text-danger-700'])
+                            ->columnSpanFull(),
+                    ])
+                    ->visible(fn (): bool => $this->sessionSafetyMarkerText() !== null)
+                    ->columnSpanFull(),
+                Section::make(__('1. Жалобы (боли)'))
                     ->schema([
                         Repeater::make('pains')
                             ->label(__('Боли'))
                             ->schema([
                                 Hidden::make('lineage_key')->dehydrated()->nullable(),
-                                Textarea::make('name')->label(__('Название или описание боли'))->rows(2)->maxLength(1000),
+                                MedicalComplaintSelect::make(),
+                                Textarea::make('name')->label(__('Название или описание боли'))->rows(2)->maxLength(1000)->live(onBlur: true),
                                 Select::make('frequency_mode')->label(__('Частота'))->options([
                                     'unspecified' => __('Не указана'),
                                     'permanent' => __('Постоянно'),
                                     'count' => __('Количество раз за период'),
                                 ])->default('unspecified')->live(),
-                                TextInput::make('frequency_count')->label(__('Количество'))->integer()->minValue(1)->visible(fn (Get $get): bool => $get('frequency_mode') === 'count')->required(fn (Get $get): bool => $get('frequency_mode') === 'count'),
-                                Select::make('frequency_period_unit')->label(__('Период'))->options(fn (Get $get): array => app(MedicalFrequencyPeriodCatalog::class)->optionsForSelection(app(OrganizationContext::class)->id(), $get('frequency_period_unit')))->visible(fn (Get $get): bool => $get('frequency_mode') === 'count')->required(fn (Get $get): bool => $get('frequency_mode') === 'count')->searchable(),
+                                TextInput::make('frequency_count')->label(__('Количество'))->integer()->minValue(1)->live(onBlur: true)->visible(fn (Get $get): bool => $get('frequency_mode') === 'count')->required(fn (Get $get): bool => $get('frequency_mode') === 'count'),
+                                Select::make('frequency_period_unit')->label(__('Период'))->options(fn (Get $get): array => app(MedicalFrequencyPeriodCatalog::class)->optionsForSelection(app(OrganizationContext::class)->id(), $get('frequency_period_unit')))->visible(fn (Get $get): bool => $get('frequency_mode') === 'count')->required(fn (Get $get): bool => $get('frequency_mode') === 'count')->searchable()->live(),
                                 CheckboxList::make('time_of_day')->label(__('Время суток'))->options([
                                     'all' => __('Весь день'),
                                     'morning' => __('Утро'),
                                     'day' => __('День'),
                                     'evening' => __('Вечер'),
                                     'night' => __('Ночь'),
-                                ])->columns(2)->default(['all']),
+                                ])->columns(2)->default(['all'])->live(),
                                 Hidden::make('before_score')->dehydrated()->nullable(),
                                 Hidden::make('after_score')->dehydrated()->nullable(),
+                                Hidden::make('state')->dehydrated()->default('active'),
+                                Placeholder::make('complaint_state')
+                                    ->hiddenLabel()
+                                    ->content(fn (Get $get): string => match ((string) $get('state')) {
+                                        'resolved' => __('Жалоба снята. При необходимости нажмите «Вернулась».', []),
+                                        'returned' => __('Жалоба вернулась.', []),
+                                        default => $get('needs_confirmation') ? __('Из анкеты, уточнить.', []) : '',
+                                    })
+                                    ->extraAttributes(fn (Get $get): array => [
+                                        'class' => in_array($get('state'), ['resolved', 'returned'], true)
+                                            ? 'text-gray-500 opacity-70'
+                                            : 'text-amber-700',
+                                    ])
+                                    ->visible(fn (Get $get): bool => $get('state') === 'resolved' || $get('state') === 'returned' || (bool) $get('needs_confirmation')),
+                                Toggle::make('needs_confirmation')
+                                    ->label(__('Из анкеты, уточнить'))
+                                    ->helperText(__('Снимите отметку после подтверждения или исправления жалобы.'))
+                                    ->default(false)
+                                    ->live(),
                                 Slider::make('before_score_ui')
                                     ->label(__('До сеанса'))
                                     ->range(minValue: 0, maxValue: 10)
@@ -278,13 +2145,25 @@ class EditMedicalSession extends LocalizedEditRecord
                                 ])->columnSpanFull(),
                                 Placeholder::make('previous_after_score')
                                     ->label(__('После предыдущего сеанса'))
-                                    ->content(fn (Get $get): string => self::scoreDisplay(self::previousAfterScore($get))),
+                                    ->content(fn (Get $get): string => self::scoreDisplay(self::previousAfterScore($get)))
+                                    ->extraAttributes(['class' => 'text-gray-500']),
+                                Actions::make([
+                                    Action::make('returnComplaint')
+                                        ->label(__('Вернулась'))
+                                        ->icon('heroicon-o-arrow-path')
+                                        ->color('warning')
+                                        ->action(static function (Set $set): void {
+                                            $set('state', 'returned');
+                                        })
+                                        ->visible(fn (Get $get): bool => $get('state') === 'resolved'),
+                                ])->columnSpanFull(),
                                 Select::make('tag_ids')
                                     ->label(__('Категория проблемы'))
                                     ->options(fn (Get $get): array => app(MedicalProblemTagCatalog::class)->optionsForSelection(app(OrganizationContext::class)->id(), (array) $get('tag_ids')))
                                     ->multiple()
                                     ->searchable()
                                     ->preload()
+                                    ->live()
                                     ->helperText(fn (Get $get): string => self::problemTagHelperText($get('tag_ids')))
                                     ->hintAction(self::problemTagConfigurationAction()),
                             ])
@@ -293,9 +2172,13 @@ class EditMedicalSession extends LocalizedEditRecord
                             ->reorderable()
                             ->collapsible()
                             ->itemLabel(fn (array $state): string => (string) ($state['name'] ?? __('Новая боль')))
-                            ->addActionLabel(__('Добавить боль'))
+                            ->addActionLabel(__('+ Жалоба'))
+                            ->extraItemActions([SessionForm::addTimeOfDayAction()])
                             ->columnSpanFull(),
-                        Textarea::make('pain')->label(__('Особые жалобы'))->rows(3)->placeholder(__('Что ещё важно учесть специалисту')),
+                        Textarea::make('pain')->label(__('Особые жалобы'))->rows(3)->placeholder(__('Что ещё важно учесть специалисту'))->live(onBlur: true),
+                    ])->columnSpanFull(),
+                Section::make(__('2. Кинезиологические и мануальные тесты'))
+                    ->schema([
                         Placeholder::make('test_catalog_empty')
                             ->content(__('Каталог клинических тестов пока пуст. Настройте его перед заполнением протокола.'))
                             ->visible(fn (): bool => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()) === [] && $this->session()->testResults()->doesntExist())
@@ -307,6 +2190,7 @@ class EditMedicalSession extends LocalizedEditRecord
                                 ->visible(fn (): bool => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()) === [] && MedicalClinicalCatalogConfiguration::canAccess()),
                         ])->columnSpanFull(),
                         ClinicalTestProtocol::counters(),
+                        ClinicalTestProtocol::addTest(),
                         ClinicalTestProtocol::field(),
                         Hidden::make('causes_manual_override')->default(false)->dehydrated(),
                         Placeholder::make('derived_causes')
@@ -344,15 +2228,32 @@ class EditMedicalSession extends LocalizedEditRecord
                             ->columnSpanFull(),
                         Hidden::make('tests')->dehydrated()->nullable(),
                         Hidden::make('observations')->dehydrated()->nullable(),
+                    ])->columnSpanFull(),
+                Section::make(__('3. Первопричина нарушений и причины нарушений'))
+                    ->schema([
                         Repeater::make('root_causes')
                             ->label(__('Первопричина нарушений'))
                             ->schema([
-                                Select::make('cause_id')->label(__('Причина из сеанса'))->options(fn (Get $get): array => $this->rootCauseOptions($get))->searchable()->nullable(),
-                                Textarea::make('free_text')->label(__('Дополнительное описание'))->rows(2)->maxLength(10000),
+                                Select::make('cause_id')->label(__('Причина из сеанса'))->options(fn (Get $get): array => $this->rootCauseOptions($get))->searchable()->nullable()->live(),
+                                Toggle::make('is_primary')->label(__('Главная причина'))->default(false)->live(),
+                                Select::make('status')
+                                    ->label(__('Статус по клиенту'))
+                                    ->options(['новая' => __('Новая'), 'в работе' => __('В работе'), 'устранена' => __('Устранена')])
+                                    ->default('новая')
+                                    ->required(),
+                                TextInput::make('region')->label(__('Регион'))->maxLength(255),
+                                Select::make('influences')
+                                    ->label(__('На это влияет'))
+                                    ->options(fn (Get $get): array => $this->rootCauseOptions($get))
+                                    ->multiple()
+                                    ->searchable()
+                                    ->nullable()
+                                    ->live(),
+                                Textarea::make('free_text')->label(__('Дополнительное описание'))->rows(2)->maxLength(MedicalSessionFieldLimits::MaxTextLength)->live(onBlur: true),
                             ])
                             ->columns(2)
                             ->defaultItems(0)
-                            ->maxItems(2)
+                            ->maxItems(20)
                             ->reorderable()
                             ->addActionLabel(__('Добавить первопричину'))
                             ->columnSpanFull(),
@@ -363,62 +2264,98 @@ class EditMedicalSession extends LocalizedEditRecord
                                 ? (string) $get('root_cause_hypothesis')
                                 : __('Нет сохранённого значения'))
                             ->columnSpanFull(),
-                        Textarea::make('protocol')
-                            ->label(__('Алгоритм сеанса (пошаговый протокол сеанса)'))
-                            ->rows(3)
-                            ->placeholder(__('Пошаговый план сеанса'))
-                            ->hintAction(Action::make('fillProtocol')
-                                ->label(__('Заполнить'))
+                        Placeholder::make('root_cause_ai_version')
+                            ->label(__('Версия ИИ'))
+                            ->content(__('Автоматический перенос выключен. Безопасный фактический черновик доступен в блоке «ИИ-помощник сеанса».'))
+                            ->columnSpanFull(),
+                        Actions::make([
+                            Action::make('fillRootCauseStage2')
+                                ->label(__('Заполнить с ИИ'))
                                 ->icon('heroicon-o-sparkles')
-                                ->action(static function (): void {
-                                    Notification::make()
-                                        ->title(__('Автозаполнение алгоритма пока не подключено.'))
-                                        ->info()
-                                        ->send();
-                                })),
-                        Textarea::make('subjective_feelings')->label(__('Субъективные ощущения клиента после сеанса'))->rows(3)->placeholder(__('Что клиент почувствовал после сеанса')),
-                        Textarea::make('visual_posture_diagnostics')->label(__('Визуальная диагностика осанки'))->rows(3)->placeholder(__('Изменения линии плеч, таза и позвоночника')),
+                                ->disabled()
+                                ->tooltip(__('Подготовьте фактический черновик в блоке «ИИ-помощник сеанса».')),
+                        ])->columnSpanFull(),
+                    ])->columnSpanFull(),
+                Section::make(__('4. Пошаговый протокол сеанса'))
+                    ->schema([
+                        Repeater::make('protocol_steps')
+                            ->label(__('Шаги протокола'))
+                            ->schema([
+                                Hidden::make('lineage_key')->dehydrated()->nullable(),
+                                Textarea::make('text')->label(__('Текст шага'))->rows(2)->required()->maxLength(10000)->live(onBlur: true),
+                            ])
+                            ->defaultItems(0)
+                            ->reorderable()
+                            ->collapsible()
+                            ->addActionLabel(__('Добавить шаг'))
+                            ->itemLabel(fn (array $state, ?int $index): string => 'Шаг '.((int) ($index ?? 0) + 1).(filled($state['text'] ?? null) ? ': '.(string) $state['text'] : ''))
+                            ->columnSpanFull(),
+                        Hidden::make('protocol')
+                            ->dehydrated()
+                            ->nullable()
+                            ->hintAction(Action::make('fillProtocol')
+                                ->label(__('Заполнить с ИИ'))
+                                ->icon('heroicon-o-sparkles')
+                                ->disabled()
+                                ->tooltip(__('Протокол останется выключен до утверждения клинического алгоритма.'))),
+                        Placeholder::make('protocol_legacy_hint')->label(__('Историческое поле протокола'))->content(__('Старый монолитный текст сохранён для истории. Новые шаги сохраняются отдельно.'))->columnSpanFull(),
+                        Placeholder::make('protocol_ai_hint')->label(__('Версия ИИ'))->content(__('Автоматическое заполнение протокола выключено до утверждения клинического алгоритма.'))->columnSpanFull(),
+                        Actions::make([
+                            Action::make('fillProtocolStage2')
+                                ->label(__('Заполнить с ИИ'))
+                                ->icon('heroicon-o-sparkles')
+                                ->disabled()
+                                ->tooltip(__('Протокол останется выключен до утверждения клинического алгоритма.')),
+                        ])->columnSpanFull(),
+                    ])->collapsible()->columnSpanFull(),
+                Section::make(__('5. Субъективные ощущения клиента после сеанса'))
+                    ->schema([
+                        Textarea::make('subjective_feelings')->label(__('Субъективные ощущения клиента после сеанса'))->hiddenLabel()->rows(4)->placeholder(__('Что клиент почувствовал после сеанса'))->live(onBlur: true),
+                    ])->collapsible()->columnSpanFull(),
+                Section::make(__('6. Визуальные изменения в осанке после сеанса'))
+                    ->schema([
+                        Textarea::make('visual_posture_diagnostics')->label(__('Визуальные изменения в осанке после сеанса'))->hiddenLabel()->rows(4)->placeholder(__('Изменения линии плеч, таза и позвоночника'))->live(onBlur: true),
+                    ])->collapsible()->columnSpanFull(),
+                Section::make(__('7. Результат после сеанса'))
+                    ->schema([
                         Textarea::make('result')
                             ->label(__('Результат после сеанса'))
-                            ->rows(3)
+                            ->hiddenLabel()
+                            ->rows(4)
+                            ->placeholder(__('Итог, который специалист вводит вручную'))
                             ->live(onBlur: true)
-                            ->placeholder(__('Эффект после процедур/до следующего сеанса'))
-                            ->hintAction(Action::make('fillResultField')
-                                ->label(__('Заполнить'))
-                                ->icon('heroicon-o-sparkles')
-                                ->requiresConfirmation(fn (Get $get): bool => filled($get('result')))
-                                ->modalHeading(fn (Get $get): ?string => filled($get('result')) ? (string) __('Заменить текст результата?') : null)
-                                ->modalDescription(fn (Get $get): ?string => filled($get('result')) ? (string) __('Текущий текст будет заменён сводкой по данным сеанса.') : null)
-                                ->action(function (Action $action, Set $set): void {
-                                    try {
-                                        $actor = $this->actor();
-                                        $record = $this->getRecord();
-                                        abort_unless($record instanceof MedicalSession, 404);
-                                        $result = app(GenerateSessionResult::class)->handleDraft(
-                                            $actor,
-                                            $record,
-                                            $this->parentClient(),
-                                            $this->draftForResult(),
-                                        );
-                                        $set('result', $result);
-                                        $this->resultFormVersion++;
-                                        Notification::make()->title(__('Результат заполнен'))->success()->send();
-                                    } catch (ValidationException $exception) {
-                                        $mapped = FormValidationFeedback::forAction($exception, $action);
-                                        FormValidationFeedback::notifyValidation($mapped, __('Не удалось выполнить действие. Попробуйте ещё раз.'));
-                                        throw $mapped;
-                                    } catch (Throwable $exception) {
-                                        $mapped = FormValidationFeedback::unexpectedForAction($exception, $action);
-                                        FormValidationFeedback::notifyValidation($mapped);
-                                        throw $mapped;
-                                    }
-                                }))
-                            ->key(fn (): string => 'session-result-'.$this->resultFormVersion),
-                    ])
-                    ->columnSpanFull(),
+                            ->hintAction($this->collectResultFormAction()),
+                        Placeholder::make('result_ai_version')
+                            ->label(__('Сбор результата'))
+                            ->content(__('Собирается только из сохранённых данных сеанса, без ИИ. Ручной текст заменяется только после явного подтверждения.'))
+                            ->columnSpanFull(),
+                    ])->collapsible()->columnSpanFull(),
+                Section::make(__('8. Заметки терапевта'))
+                    ->schema([
+                        Textarea::make('therapist_notes')->label(__('Заметки терапевта'))->hiddenLabel()->rows(4)->placeholder(__('Внутренние заметки специалиста. Клиент их не увидит.'))->live(onBlur: true),
+                    ])->collapsible()->columnSpanFull(),
+                Section::make(__('9. Эффективность проведённого сеанса'))
+                    ->schema([
+                        Placeholder::make('effectiveness_stage1b')
+                            ->label(__('Показатели эффективности'))
+                            ->hiddenLabel()
+                            ->content(fn (): string => $this->effectivenessSummary())
+                            ->columnSpanFull(),
+                    ])->collapsible()->columnSpanFull(),
+                Section::make(__('10. Рекомендации эксперта'))
+                    ->schema([
+                        Placeholder::make('recommendations_stage1b')
+                            ->label(__('Состояние отправки'))
+                            ->content(fn (): string => $this->recommendationStatus()),
+                        Actions::make([
+                            $this->editRecommendationAction(true),
+                            $this->sendRecommendationAction(true),
+                        ]),
+                    ])->collapsible()->columnSpanFull(),
                 Section::make(__('Фото до / после'))
                     ->schema([
                         Placeholder::make('session_photos_hint')
+                            ->label(__('Подсказка по фотографиям'))
                             ->hiddenLabel()
                             ->content(__('Добавьте фотографии в нужную галерею. Файлы сохраняются в приватном хранилище.'))
                             ->columnSpanFull(),
@@ -428,7 +2365,115 @@ class EditMedicalSession extends LocalizedEditRecord
                         ])->columnSpanFull(),
                     ])
                     ->columnSpanFull(),
+                Section::make(__('Исторические значения'))
+                    ->schema([
+                        Placeholder::make('session_history_fields')
+                            ->label(__('История полей'))
+                            ->hiddenLabel()
+                            ->content(__('Старые поля остаются доступными в истории и не показываются как активные поля новой формы.')),
+                    ])->columnSpanFull(),
             ]);
+    }
+
+    protected function afterFill(): void
+    {
+        $this->autosaveReady = true;
+    }
+
+    public function updatedData(mixed $value, string $key): void
+    {
+        if (! $this->autosaveReady || $this->autosaveInProgress || $key === 'expected_snapshot' || str_starts_with($key, 'test_results')) {
+            return;
+        }
+
+        $this->persistClinicalTestResults($key, $value);
+    }
+
+    /** @param array<string, mixed>|null $formData */
+    public function persistClinicalTestResults(?string $changedKey = null, mixed $changedValue = null, ?array $formData = null): void
+    {
+        if (! $this->autosaveReady || $this->autosaveInProgress) {
+            return;
+        }
+
+        $state = $formData ?? $this->data;
+        $this->data = SessionForm::withStableLineageKeys(is_array($state) ? $state : []);
+        $this->autosaveInProgress = true;
+        try {
+            if ($formData === null) {
+                $this->save(false, false);
+            } else {
+                $this->handleRecordUpdate($this->getRecord(), $this->data);
+            }
+            Notification::make()->success()->title(__('Изменения сохранены'))->send();
+        } catch (ValidationException $exception) {
+            if ($this->retryAutosaveAfterSnapshotConflict($exception, $changedKey, $changedValue)) {
+                return;
+            }
+
+            Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($exception->errors())->flatten()->first())->send();
+        } catch (Throwable $exception) {
+            $mapped = $this->unexpectedAutosaveFailure($exception, $this->data, [
+                'organization_id' => app(OrganizationContext::class)->id(),
+                'actor_user_id' => $this->actor()->getKey(),
+                'entity_id' => (int) $this->session()->getKey(),
+            ]);
+            Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($mapped->errors())->flatten()->first())->send();
+        } finally {
+            $this->autosaveInProgress = false;
+        }
+    }
+
+    private function retryAutosaveAfterSnapshotConflict(
+        ValidationException $exception,
+        ?string $changedKey,
+        mixed $changedValue,
+    ): bool {
+        if (! $this->isSnapshotConflict($exception)) {
+            return false;
+        }
+
+        $fresh = MedicalSession::query()
+            ->where('organization_id', $this->session()->organization_id)
+            ->whereKey($this->session()->getKey())
+            ->first();
+        if ($fresh === null) {
+            return false;
+        }
+
+        $this->record = $fresh;
+        $this->form->model($fresh);
+        $freshData = SessionForm::withStableLineageKeys($this->mutateFormDataBeforeFill([]));
+        if ($changedKey !== null) {
+            data_set($freshData, $changedKey, $changedValue);
+        }
+        $this->data = $freshData;
+        $this->form->fill($freshData);
+        $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
+
+        try {
+            $this->save(false, false);
+            Notification::make()->success()->title(__('Изменения сохранены'))->send();
+        } catch (ValidationException $retryException) {
+            Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($retryException->errors())->flatten()->first())->send();
+        } catch (Throwable $retryException) {
+            $mapped = $this->unexpectedAutosaveFailure($retryException, $this->data, [
+                'organization_id' => app(OrganizationContext::class)->id(),
+                'actor_user_id' => $this->actor()->getKey(),
+                'entity_id' => (int) $this->session()->getKey(),
+            ]);
+            Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($mapped->errors())->flatten()->first())->send();
+        }
+
+        return true;
+    }
+
+    private function isSnapshotConflict(ValidationException $exception): bool
+    {
+        return collect($exception->errors())
+            ->flatten()
+            ->contains(static fn (mixed $message): bool => is_string($message)
+                && str_contains($message, 'Медицинский сеанс изменился в другой вкладке.'));
     }
 
     private function uploadPhotoFormAction(MedicalSessionAttachmentGallery $gallery): Action
@@ -450,6 +2495,12 @@ class EditMedicalSession extends LocalizedEditRecord
                     ->maxSize((int) ceil((int) config('medical.attachment_max_bytes', 20_971_520) / 1024))
                     ->storeFiles(false)
                     ->required(),
+                Select::make('plane')
+                    ->label(__('Направление'))
+                    ->options(collect(MedicalSessionAttachmentPlane::cases())->mapWithKeys(
+                        static fn (MedicalSessionAttachmentPlane $plane): array => [$plane->value => $plane->label()],
+                    )->all())
+                    ->required(),
             ])
             ->modalSubmitActionLabel(__('Загрузить'))
             ->action(function (Action $action, array $data) use ($gallery): void {
@@ -462,6 +2513,7 @@ class EditMedicalSession extends LocalizedEditRecord
                         $this->parentClient(),
                         $file,
                         $gallery,
+                        MedicalSessionAttachmentPlane::from((string) $data['plane']),
                     );
                     Notification::make()->success()->title(__('Фото загружено в галерею'))->send();
                 } catch (ValidationException $exception) {
@@ -487,7 +2539,6 @@ class EditMedicalSession extends LocalizedEditRecord
         $record = $this->getRecord();
         $actor = $this->actor();
         $parent = $this->parentClient();
-        $formState = $data;
 
         if (! $record instanceof MedicalSession) {
             return parent::mutateFormDataBeforeFill($data);
@@ -505,9 +2556,13 @@ class EditMedicalSession extends LocalizedEditRecord
             'observations' => $decrypted->observations,
             'subjective_feelings' => $decrypted->subjectiveFeelings,
             'visual_posture_diagnostics' => $decrypted->visualPostureDiagnostics,
+            'measurements' => $decrypted->measurements,
             'root_cause_hypothesis' => $decrypted->rootCauseHypothesis,
             'protocol' => $decrypted->protocol,
             'result' => $decrypted->result,
+            'therapist_notes' => $decrypted->therapistNotes,
+            'protocol_steps' => $decrypted->protocolSteps,
+            'status' => $decrypted->status,
             'pains' => array_map(static function ($pain): array {
                 $data = $pain->toArray();
                 $data['before_score_ui'] = self::scoreUiValue($data['before_score'] ?? null);
@@ -520,10 +2575,18 @@ class EditMedicalSession extends LocalizedEditRecord
                 'before_value_id' => $test->beforeValueId,
                 'after_value_id' => $test->afterValueId,
                 'cause_ids' => array_map(static fn (array $cause): int => $cause['id'], $test->causes),
-            ], $decrypted->testResults)),
+                'structured' => $test->structuredPayload,
+                'review_again' => $test->reviewAgain,
+                'priority' => $test->priority,
+                'priority_regions' => $test->priorityRegions,
+            ], $decrypted->testResults), app(MedicalSessionTestHistoryReader::class)->previousForClient($parent, $record->occurred_at, (int) $record->getKey())),
             'root_causes' => array_map(static fn ($cause): array => [
                 'cause_id' => $cause->causeId,
                 'free_text' => $cause->freeText,
+                'is_primary' => $cause->isPrimary,
+                'influences' => $cause->influences,
+                'status' => $cause->status,
+                'region' => $cause->region,
             ], $decrypted->rootCauses),
             'cause_ids' => array_map(static fn (array $cause): int => $cause['id'], $decrypted->causes),
             'causes_manual_override' => $decrypted->causesManualOverride,
@@ -541,6 +2604,9 @@ class EditMedicalSession extends LocalizedEditRecord
             return parent::handleRecordUpdate($record, $data);
         }
 
+        $data = SessionForm::withStableLineageKeys($data);
+        $this->data = $data;
+
         try {
             $command = UpdateSessionCommand::fromArray(self::normalizeClinical($data));
         } catch (ValidationException $exception) {
@@ -549,14 +2615,29 @@ class EditMedicalSession extends LocalizedEditRecord
 
         try {
             $updated = app(UpdateSession::class)->handle($actor, $record, $command, $parent);
-
-            return MedicalSession::query()
+            $fresh = MedicalSession::query()
                 ->where('organization_id', $updated->organizationId)
                 ->where('id', $updated->id)
                 ->firstOrFail();
+            $this->record = $fresh;
+            $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
+
+            return $fresh;
         } catch (ValidationException $exception) {
+            if ($this->autosaveInProgress && $this->isSnapshotConflict($exception)) {
+                throw $exception;
+            }
+
             throw $this->formValidationFailure($exception, $formState);
         } catch (Throwable $exception) {
+            if ($this->autosaveInProgress) {
+                throw $this->unexpectedAutosaveFailure($exception, $formState, [
+                    'organization_id' => app(OrganizationContext::class)->id(),
+                    'actor_user_id' => $actor->getKey(),
+                    'entity_id' => (int) $record->getKey(),
+                ]);
+            }
+
             throw $this->unexpectedFormFailure($exception, $formState);
         }
     }
@@ -588,13 +2669,9 @@ class EditMedicalSession extends LocalizedEditRecord
     private function rootCauseOptions(Get $get): array
     {
         $testResults = $get('../../test_results');
-        $causeIds = collect(is_array($testResults) ? $testResults : [])
-            ->flatMap(static fn (mixed $test): array => is_array($test) && is_array($test['cause_ids'] ?? null)
-                ? array_map(static fn (mixed $id): int => (int) $id, $test['cause_ids'])
-                : [])
-            ->filter(static fn (int $id): bool => $id > 0)
-            ->unique()
-            ->all();
+        $summary = app(AggregateMedicalSessionCauses::class)->handle(is_array($testResults) ? $testResults : []);
+        $causeIds = array_column($summary, 'cause_id');
+        $summaryByCause = collect($summary)->keyBy('cause_id');
         $selectedCauseIds = $get('../../cause_ids');
         if (is_array($selectedCauseIds)) {
             $causeIds = array_values(array_unique([...$causeIds, ...array_map(static fn (mixed $id): int => (int) $id, $selectedCauseIds)]));
@@ -604,9 +2681,24 @@ class EditMedicalSession extends LocalizedEditRecord
             $causeIds[] = $currentCauseId;
         }
 
-        $causeOptions = app(MedicalClinicalCatalog::class)->causeOptionsForSelection(app(OrganizationContext::class)->id(), $causeIds);
+        $catalog = app(MedicalClinicalCatalog::class);
+        $organizationId = app(OrganizationContext::class)->id();
+        $selectedIds = array_values(array_unique($causeIds));
+        $options = $catalog->causeOptions($organizationId);
+        $selectedOptions = $catalog->causeOptionsForSelection($organizationId, $selectedIds);
+        $options = array_replace($options, array_intersect_key($selectedOptions, array_flip($selectedIds)));
+        foreach ($options as $causeId => $label) {
+            $summaryItem = $summaryByCause->get((int) $causeId);
+            if (is_array($summaryItem)) {
+                $label .= __(' · в тестах: :count', ['count' => $summaryItem['test_count']]);
+                if ($summaryItem['is_primary'] === true) {
+                    $label .= __(' · главная в тесте');
+                }
+                $options[$causeId] = $label;
+            }
+        }
 
-        return array_intersect_key($causeOptions, array_flip($causeIds));
+        return $options;
     }
 
     private function parentClient(): Client
@@ -618,6 +2710,20 @@ class EditMedicalSession extends LocalizedEditRecord
         }
 
         return $parent;
+    }
+
+    private function lifecycleSummary(): string
+    {
+        $session = $this->session();
+        $status = $session->status->value === 'completed' ? __('Завершён') : __('Черновик');
+        if ($session->edited_at === null) {
+            return __('Статус: :status', ['status' => $status]);
+        }
+
+        return __('Статус: :status · изменено :date', [
+            'status' => $status,
+            'date' => $session->edited_at->copy()->setTimezone(app(OrganizationContext::class)->defaultTimezone())->format('d.m.Y H:i'),
+        ]);
     }
 
     /** @return array<int, string> */
@@ -881,14 +2987,6 @@ class EditMedicalSession extends LocalizedEditRecord
         return $session;
     }
 
-    /** @return array<string, mixed> */
-    private function draftForResult(): array
-    {
-        $state = $this->form->getState();
-
-        return $state;
-    }
-
     private static function scoreDisplay(mixed $value): string
     {
         return is_numeric($value) && (int) $value >= 0 && (int) $value <= 10
@@ -907,20 +3005,11 @@ class EditMedicalSession extends LocalizedEditRecord
     private static function derivedCauseIds(Get $get): array
     {
         $testResults = $get('test_results');
-        $ids = [];
-        foreach (is_array($testResults) ? $testResults : [] as $test) {
-            if (! is_array($test) || ! is_array($test['cause_ids'] ?? null)) {
-                continue;
-            }
-            foreach ($test['cause_ids'] as $id) {
-                $id = (int) $id;
-                if ($id > 0 && ! in_array($id, $ids, true)) {
-                    $ids[] = $id;
-                }
-            }
-        }
 
-        return $ids;
+        return array_column(
+            app(AggregateMedicalSessionCauses::class)->handle(is_array($testResults) ? $testResults : []),
+            'cause_id',
+        );
     }
 
     /** @param list<int> $causeIds */
@@ -980,6 +3069,7 @@ class EditMedicalSession extends LocalizedEditRecord
             'observations',
             'subjective_feelings',
             'visual_posture_diagnostics',
+            'measurements',
             'root_cause_hypothesis',
             'protocol',
             'result',
@@ -988,6 +3078,8 @@ class EditMedicalSession extends LocalizedEditRecord
             'root_causes',
             'cause_ids',
             'causes_manual_override',
+            'therapist_notes',
+            'protocol_steps',
         ];
 
         $normalized = [];

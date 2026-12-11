@@ -18,7 +18,7 @@ class StagingDeploymentScriptTest extends TestCase
 
         self::assertIsString($script);
         self::assertIsString($normalizer);
-        self::assertStringContainsString('deployment_ref="${STAGING_DEPLOY_REF:-origin/main}"', $script);
+        self::assertStringContainsString('deployment_ref="${STAGING_DEPLOY_REF_OVERRIDE:-${STAGING_DEPLOY_REF:-origin/main}}"', $script);
         self::assertStringContainsString('git merge-base --is-ancestor "$revision" "$deployment_ref"', $script);
         self::assertStringContainsString('--project-name "$project"', $script);
         self::assertStringContainsString('pg_dump', $script);

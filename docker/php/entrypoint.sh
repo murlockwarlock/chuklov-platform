@@ -1,11 +1,6 @@
 #!/bin/bash
 set -e
 
-if [ "$#" -gt 0 ] && [ "$1" != "app-server" ]; then
-    exec "$@"
-fi
-
-mkdir -p /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp
 ensure_runtime_ownership() {
     runtime_path="$1"
 
@@ -19,6 +14,12 @@ runtime_paths="/app/storage/app/private
 /app/storage/framework/cache/data
 /app/storage/framework/sessions
 /app/storage/framework/views
+/app/storage/framework/tmp
+/app/storage/framework/nginx/client
+/app/storage/framework/nginx/proxy
+/app/storage/framework/nginx/fastcgi
+/app/storage/framework/nginx/uwsgi
+/app/storage/framework/nginx/scgi
 /app/storage/inertia-devtools
 /app/storage/logs
 /app/bootstrap/cache"
@@ -36,6 +37,13 @@ else
             exit 1
         fi
     done
+fi
+
+export MAGICK_TEMPORARY_PATH=/app/storage/framework/tmp
+export TMPDIR=/app/storage/framework/tmp
+
+if [ "$#" -gt 0 ] && [ "$1" != "app-server" ]; then
+    exec "$@"
 fi
 
 # Start PHP-FPM in foreground mode as background job with PID tracking

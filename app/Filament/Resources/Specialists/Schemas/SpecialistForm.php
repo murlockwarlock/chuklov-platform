@@ -41,7 +41,7 @@ class SpecialistForm
                                 'mimetypes' => __('Не удалось прочитать фотографию. Попробуйте другой файл.'),
                                 'max' => __('Фотография должна быть размером до 15 МБ.'),
                             ])
-                            ->helperText(__('Загрузите фотографию до 15 МБ. Поддерживаются JPEG, PNG, WebP, HEIC и HEIF.'))
+                            ->helperText(__('Загрузите фотографию до 15 МБ. Поддерживаются JPEG, PNG, WebP, HEIC и HEIF. После выбора дождитесь статуса «Загрузка завершена». Если появится ошибка, удалите файл и выберите другой.'))
                             ->columnSpanFull(),
                         SchemaImage::make(
                             fn (?Specialist $record): string => self::imagePreviewUrl($record) ?? '',
@@ -114,28 +114,32 @@ class SpecialistForm
                     ->schema([
                         Textarea::make('qualification')
                             ->label(__('Квалификация и регалии'))
-                            ->maxLength(2000)
+                            ->rules(['nullable', 'string', 'max:2000'])
+                            ->live(debounce: 500)
+                            ->hint(fn (Get $get): string => self::textLengthHint($get('qualification'), 2000))
                             ->rows(4)
                             ->validationMessages([
                                 'max' => __('Квалификация и регалии должны быть не длиннее 2000 символов.'),
                             ])
-                            ->helperText(__('Коротко укажите образование, квалификацию, сертификаты или профессиональные достижения, которые важно показать клиенту.'))
+                            ->helperText(__('Не более 2000 символов. Коротко укажите образование, квалификацию, сертификаты или профессиональные достижения, которые важно показать клиенту.'))
                             ->columnSpanFull(),
                         Textarea::make('bio')
                             ->label(__('О специалисте'))
-                            ->maxLength(10000)
+                            ->rules(['nullable', 'string', 'max:10000'])
+                            ->live(debounce: 500)
+                            ->hint(fn (Get $get): string => self::textLengthHint($get('bio'), 10000))
                             ->rows(8)
                             ->validationMessages([
                                 'max' => __('Описание должно быть не длиннее 10000 символов.'),
                             ])
-                            ->helperText(__('Описание опыта, подхода и работы специалиста для клиентов.'))
+                            ->helperText(__('Не более 10000 символов. Описание опыта, подхода и работы специалиста для клиентов.'))
                             ->columnSpanFull(),
                     ])
                     ->columns(2)
                     ->columnSpanFull(),
 
                 Section::make(__('Контакты'))
-                    ->description(__('Рабочие контакты специалиста. Они не публикуются клиентам автоматически.'))
+                    ->description(__('Рабочие контакты специалиста. Отдельно выберите, какие из них можно показать клиентам.'))
                     ->schema([
                         TextInput::make('phone')
                             ->label(__('Телефон'))
@@ -147,7 +151,7 @@ class SpecialistForm
                             ])
                             ->placeholder(__('С кодом страны')),
                         Toggle::make('phone_visible')
-                            ->label(__('Показывать клиентам'))
+                            ->label(__('Показывать телефон клиентам'))
                             ->default(false),
                         TextInput::make('email')
                             ->label(__('Email'))
@@ -157,9 +161,6 @@ class SpecialistForm
                                 'email' => __('Введите корректный email.'),
                                 'max' => __('Email должен быть не длиннее 320 символов.'),
                             ]),
-                        Toggle::make('email_visible')
-                            ->label(__('Показывать клиентам'))
-                            ->default(false),
                         TextInput::make('telegram')
                             ->label(__('Telegram'))
                             ->maxLength(255)
@@ -168,8 +169,15 @@ class SpecialistForm
                             ])
                             ->placeholder(__('@username или https://t.me/username'))
                             ->helperText(__('Укажите username или ссылку на профиль, а не служебный Telegram ID.')),
+                        Toggle::make('email_visible')
+                            ->label(__('Показывать email клиентам'))
+                            ->default(false),
+                        TextInput::make('instagram')
+                            ->label(__('Instagram'))
+                            ->maxLength(255)
+                            ->placeholder(__('@username или https://instagram.com/username')),
                         Toggle::make('telegram_visible')
-                            ->label(__('Показывать клиентам'))
+                            ->label(__('Показывать Telegram клиентам'))
                             ->default(false),
                     ])
                     ->columns(2)
@@ -242,6 +250,11 @@ class SpecialistForm
         $bytes = max(1, (int) config('specialist_media.max_bytes', 15_728_640));
 
         return intdiv($bytes + 1023, 1024);
+    }
+
+    private static function textLengthHint(mixed $value, int $limit): string
+    {
+        return mb_strlen(is_string($value) ? $value : '').' / '.$limit;
     }
 
     private static function hasImage(?Specialist $record): bool

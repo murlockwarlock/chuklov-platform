@@ -54,7 +54,7 @@ final class ProjectPortalSpecialist
             'bio' => $this->stringValue($specialist->bio),
             'country' => $this->country($specialist, $locale),
             'city' => $this->stringValue($specialist->city),
-            'contacts' => $this->publicContacts($specialist, $locale),
+            'contacts' => $this->contacts($specialist, $locale),
             'services' => $services,
             'bookingUrl' => route('portal.bookings.create', $contextService === null
                 ? []
@@ -98,24 +98,23 @@ final class ProjectPortalSpecialist
         return array_values($services);
     }
 
-    /** @return list<array{type: string, label: string, value: string, url: string}> */
-    private function publicContacts(Specialist $specialist, string $locale): array
+    /** @return list<array{type: string, label: string, value: string}> */
+    private function contacts(Specialist $specialist, string $locale): array
     {
-        $contacts = [];
-        if ($specialist->phone_visible && $this->stringValue($specialist->phone) !== null) {
-            $phone = (string) $specialist->phone;
-            $contacts[] = ['type' => 'phone', 'label' => $locale === 'ru' ? 'Телефон' : 'Phone', 'value' => $phone, 'url' => 'tel:'.(preg_replace('/[^+\d]/', '', $phone) ?? '')];
-        }
-        if ($specialist->email_visible && $this->stringValue($specialist->email) !== null) {
-            $email = (string) $specialist->email;
-            $contacts[] = ['type' => 'email', 'label' => 'Email', 'value' => $email, 'url' => 'mailto:'.$email];
-        }
-        if ($specialist->telegram_visible && $this->stringValue($specialist->telegram) !== null) {
-            $telegram = ltrim((string) $specialist->telegram, '@');
-            $contacts[] = ['type' => 'telegram', 'label' => 'Telegram', 'value' => '@'.$telegram, 'url' => 'https://t.me/'.$telegram];
-        }
+        $contacts = [
+            ['type' => 'phone', 'label' => $locale === 'en' ? 'Phone' : 'Телефон', 'value' => $this->stringValue($specialist->phone), 'visible' => (bool) $specialist->phone_visible],
+            ['type' => 'email', 'label' => 'Email', 'value' => $this->stringValue($specialist->email), 'visible' => (bool) $specialist->email_visible],
+            ['type' => 'telegram', 'label' => 'Telegram', 'value' => $this->stringValue($specialist->telegram), 'visible' => (bool) $specialist->telegram_visible],
+        ];
 
-        return $contacts;
+        return array_values(array_map(
+            static fn (array $contact): array => [
+                'type' => $contact['type'],
+                'label' => $contact['label'],
+                'value' => $contact['value'],
+            ],
+            array_filter($contacts, static fn (array $contact): bool => $contact['visible'] && $contact['value'] !== null),
+        ));
     }
 
     private function location(Specialist $specialist, string $locale): ?string

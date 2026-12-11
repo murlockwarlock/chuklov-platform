@@ -86,8 +86,8 @@ class ScheduleExceptionsTable
                             return ScheduleImpactPreview::stateFromImpact(
                                 app(ScheduleMutationImpactCalculator::class)->forUnavailablePeriod(
                                     specialist: $period->specialist,
-                                    startsAt: $period->starts_at,
-                                    endsAt: $period->ends_at,
+                                    startsAt: CarbonImmutable::parse((string) $period->getAttribute('starts_at')),
+                                    endsAt: CarbonImmutable::parse((string) $period->getAttribute('ends_at')),
                                 ),
                             );
                         }

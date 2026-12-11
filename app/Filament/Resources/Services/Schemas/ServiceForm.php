@@ -8,6 +8,7 @@ use App\Modules\Finance\Application\CurrencyConfigurationService;
 use App\Modules\Finance\Application\FinanceAuthorization;
 use App\Modules\Finance\Domain\Services\CurrencyCatalog;
 use App\Modules\Organizations\Application\OrganizationContext;
+use App\Modules\Services\Application\ServiceCategoryCatalog;
 use App\Modules\Services\Application\ServiceImageUrlResolver;
 use App\Modules\Services\Domain\Enums\CatalogItemType;
 use App\Modules\Services\Domain\Enums\ServicePaymentRequirement;
@@ -50,9 +51,20 @@ class ServiceForm
                             ->required()
                             ->default(CatalogItemType::Service->value)
                             ->live(),
-                        TextInput::make('category')
+                        Select::make('category')
                             ->label(__('Категория'))
-                            ->maxLength(120),
+                            ->options(function (?Service $record): array {
+                                $options = app(ServiceCategoryCatalog::class)->options(app(OrganizationContext::class)->organization());
+                                $current = is_string($record?->category) ? trim($record->category) : '';
+                                if ($current !== '' && ! isset($options[$current])) {
+                                    $options[$current] = $current;
+                                }
+
+                                return $options;
+                            })
+                            ->searchable()
+                            ->nullable()
+                            ->helperText(__('Список категорий ведётся администратором в «Категории услуг».')),
                         Toggle::make('is_active')
                             ->label(fn (Get $get): string => self::activeLabel($get('catalog_type')))
                             ->required()
@@ -63,13 +75,13 @@ class ServiceForm
                             ->required()
                             ->maxLength(500)
                             ->rows(3)
-                            ->helperText(__('Короткий текст для карточки услуги — обычно 1–3 предложения.'))
+                            ->helperText(__('Короткий текст для карточки услуги, обычно 1–3 предложения. Для нового абзаца или пункта списка нажмите Enter.'))
                             ->columnSpanFull(),
                         Textarea::make('description_ru')
                             ->label(__('Полное описание'))
                             ->maxLength(10000)
                             ->rows(8)
-                            ->helperText(__('Подробное описание услуги для клиента. Здесь можно указать показания, формат консультации, что входит в услугу и другую полезную информацию.'))
+                            ->helperText(__('Подробное описание услуги для клиента. Нажмите Enter между абзацами и пунктами списка. Здесь можно указать показания, формат консультации, что входит в услугу и другую полезную информацию.'))
                             ->columnSpanFull(),
                     ])
                     ->columns(2)
@@ -250,7 +262,8 @@ class ServiceForm
                         Textarea::make('description_en')
                             ->label(__('Полное описание на английском'))
                             ->maxLength(10000)
-                            ->rows(3),
+                            ->rows(3)
+                            ->helperText(__('Нажмите Enter между абзацами и пунктами списка.')),
                     ])
                     ->columns(2)
                     ->columnSpanFull()

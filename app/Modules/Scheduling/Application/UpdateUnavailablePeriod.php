@@ -117,10 +117,11 @@ final class UpdateUnavailablePeriod
                 ]);
             }
 
+            $currentInterval = $locked->instantInterval();
             $impact = $this->impactCalculator->forUnavailablePeriodUpdate(
                 currentSpecialist: $currentSpecialist,
-                currentStartsAt: $locked->starts_at,
-                currentEndsAt: $locked->ends_at,
+                currentStartsAt: $currentInterval->start,
+                currentEndsAt: $currentInterval->end,
                 targetSpecialist: $targetSpecialist,
                 targetStartsAt: $interval->start,
                 targetEndsAt: $interval->end,

@@ -51,6 +51,20 @@ const emailError = ref<string | null>(null);
 const telegramMiniAppAuthAttempted = ref(props.auth.telegramAuthError !== null);
 const telegramMiniAppAuthFailed = ref(props.auth.telegramAuthError !== null);
 let telegramStatusTimer: ReturnType<typeof setInterval> | null = null;
+let telegramMiniAppAuthTimer: number | null = null;
+
+function stopTelegramMiniAppAuthTimer(): void {
+    if (telegramMiniAppAuthTimer !== null) {
+        window.clearTimeout(telegramMiniAppAuthTimer);
+        telegramMiniAppAuthTimer = null;
+    }
+}
+
+function failTelegramMiniAppAuthentication(): void {
+    stopTelegramMiniAppAuthTimer();
+    authError.value = t('entry.telegramAuthError');
+    telegramMiniAppAuthFailed.value = true;
+}
 
 function stopTelegramStatusPolling(): void {
     if (telegramStatusTimer !== null) {
@@ -135,11 +149,43 @@ function authenticateWithTelegram(automatic = false): void {
 
     authForm.post(props.auth.telegramAuthUrl, {
         preserveScroll: true,
+        onSuccess: (page) => {
+            const nextAuth = page.props.auth as { telegramAuthError?: string | null } | undefined;
+
+            if (nextAuth?.telegramAuthError) {
+                failTelegramMiniAppAuthentication();
+            }
+        },
         onError: () => {
-            authError.value = t('entry.telegramAuthError');
-            telegramMiniAppAuthFailed.value = true;
+            failTelegramMiniAppAuthentication();
+        },
+        onHttpException: () => {
+            failTelegramMiniAppAuthentication();
+
+            return false;
+        },
+        onNetworkError: () => {
+            failTelegramMiniAppAuthentication();
+
+            return false;
+        },
+        onCancel: () => {
+            if (!telegramMiniAppAuthFailed.value) {
+                failTelegramMiniAppAuthentication();
+            }
+        },
+        onFinish: () => {
+            stopTelegramMiniAppAuthTimer();
         },
     });
+
+    stopTelegramMiniAppAuthTimer();
+    telegramMiniAppAuthTimer = window.setTimeout(() => {
+        if (authForm.processing) {
+            failTelegramMiniAppAuthentication();
+            authForm.cancel();
+        }
+    }, 15000);
 }
 
 function retryTelegramMiniAppAuthentication(): void {
@@ -180,7 +226,10 @@ onMounted(() => {
     }
 });
 
-onUnmounted(stopTelegramStatusPolling);
+onUnmounted(() => {
+    stopTelegramStatusPolling();
+    stopTelegramMiniAppAuthTimer();
+});
 </script>
 
 <template>
@@ -221,7 +270,10 @@ onUnmounted(stopTelegramStatusPolling);
           {{ t('entry.telegramMiniApp') }}
         </p>
         <template v-else>
-          <p class="portal-notice portal-notice--error">
+          <p
+            class="portal-notice portal-notice--error"
+            role="alert"
+          >
             {{ authError }}
           </p>
           <button

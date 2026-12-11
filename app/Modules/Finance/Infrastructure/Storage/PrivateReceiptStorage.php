@@ -16,14 +16,6 @@ final class PrivateReceiptStorage implements ReceiptStorage
 {
     private const MAX_BYTES = 10_485_760;
 
-    /** @var array<string, string> */
-    private const MIME_EXTENSIONS = [
-        'application/pdf' => 'pdf',
-        'image/jpeg' => 'jpg',
-        'image/png' => 'png',
-        'image/webp' => 'webp',
-    ];
-
     public function __construct(private readonly NormalizeUploadedImage $images) {}
 
     public function store(int $organizationId, UploadedFile $file): StoredReceipt
@@ -55,7 +47,7 @@ final class PrivateReceiptStorage implements ReceiptStorage
             throw ValidationException::withMessages(['receipt' => 'Квитанция должна быть PDF или изображением размером до 10 МБ.']);
         }
 
-        $extension = $normalized?->extension ?? 'pdf';
+        $extension = $normalized->extension ?? 'pdf';
         $path = 'finance/receipts/'.$organizationId.'/'.Str::uuid()->toString().'.'.$extension;
         $stored = $normalized instanceof NormalizedUploadedImage
             ? (Storage::disk('private')->put($path, $normalized->contents) ? $path : false)
@@ -69,8 +61,8 @@ final class PrivateReceiptStorage implements ReceiptStorage
             disk: 'private',
             path: $stored,
             originalName: Str::limit(basename($file->getClientOriginalName()), 255, ''),
-            mimeType: $normalized?->mimeType ?? $mimeType,
-            sizeBytes: $normalized?->sizeBytes ?? $size,
+            mimeType: $normalized->mimeType ?? $mimeType,
+            sizeBytes: $normalized->sizeBytes ?? $size,
         );
     }
 

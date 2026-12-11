@@ -23,6 +23,9 @@ final readonly class UpdateSessionCommand
         public ?string $visualPostureDiagnostics = null,
         public ?bool $subjectiveFeelingsProvided = null,
         public ?bool $visualPostureDiagnosticsProvided = null,
+        /** @var array<string, mixed>|null */
+        public ?array $measurements = null,
+        public bool $measurementsProvided = false,
         /** @var array<int, mixed>|null */
         public ?array $testResults = null,
         public bool $testResultsProvided = false,
@@ -34,6 +37,11 @@ final readonly class UpdateSessionCommand
         public bool $causesProvided = false,
         public bool $causesManualOverride = false,
         public bool $causesManualOverrideProvided = false,
+        public ?string $therapistNotes = null,
+        public bool $therapistNotesProvided = false,
+        /** @var array<int, mixed>|null */
+        public ?array $protocolSteps = null,
+        public bool $protocolStepsProvided = false,
     ) {}
 
     /**
@@ -79,6 +87,8 @@ final readonly class UpdateSessionCommand
             visualPostureDiagnostics: self::normalizeOptionalValue($data['visual_posture_diagnostics'] ?? null, 'visual_posture_diagnostics'),
             subjectiveFeelingsProvided: array_key_exists('subjective_feelings', $data),
             visualPostureDiagnosticsProvided: array_key_exists('visual_posture_diagnostics', $data),
+            measurements: array_key_exists('measurements', $data) && is_array($data['measurements']) ? $data['measurements'] : null,
+            measurementsProvided: array_key_exists('measurements', $data),
             testResults: array_key_exists('test_results', $data) && is_array($data['test_results']) ? array_values($data['test_results']) : null,
             testResultsProvided: array_key_exists('test_results', $data),
             rootCauses: array_key_exists('root_causes', $data) && is_array($data['root_causes']) ? array_values($data['root_causes']) : null,
@@ -87,6 +97,10 @@ final readonly class UpdateSessionCommand
             causesProvided: array_key_exists('cause_ids', $data),
             causesManualOverride: filter_var($data['causes_manual_override'] ?? false, FILTER_VALIDATE_BOOLEAN),
             causesManualOverrideProvided: array_key_exists('causes_manual_override', $data),
+            therapistNotes: self::normalizeOptionalValue($data['therapist_notes'] ?? null, 'therapist_notes'),
+            therapistNotesProvided: array_key_exists('therapist_notes', $data),
+            protocolSteps: array_key_exists('protocol_steps', $data) && is_array($data['protocol_steps']) ? array_values($data['protocol_steps']) : null,
+            protocolStepsProvided: array_key_exists('protocol_steps', $data),
         );
     }
 

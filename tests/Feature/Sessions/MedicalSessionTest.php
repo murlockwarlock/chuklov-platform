@@ -15,6 +15,8 @@ use App\Modules\Services\Domain\Models\Service;
 use App\Modules\Sessions\Application\CreateSession;
 use App\Modules\Sessions\Application\DTOs\CreateSessionCommand;
 use App\Modules\Sessions\Application\DTOs\MedicalSessionData;
+use App\Modules\Sessions\Application\DTOs\MedicalSessionTestData;
+use App\Modules\Sessions\Application\DTOs\SessionDynamicsData;
 use App\Modules\Sessions\Application\DTOs\UpdateSessionCommand;
 use App\Modules\Sessions\Application\GetSession;
 use App\Modules\Sessions\Application\GetSessionDynamics;
@@ -27,6 +29,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Monolog\Level;
 use Monolog\LogRecord;
@@ -95,6 +98,31 @@ final class MedicalSessionTest extends TestCase
         self::assertSame('Острая боль в пояснице, иррадиирующая в левую ногу.', $retrieved->pain);
         self::assertSame('МРТ пояснично-крестцового отдела, тест на прямую ногу.', $retrieved->tests);
         self::assertSame('Дисфункция крестцово-подвздошного сочленения.', $retrieved->rootCauseHypothesis);
+    }
+
+    public function test_replayed_session_creation_token_updates_one_draft_instead_of_creating_a_duplicate(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->setupOrganizationWithClientAndSpecialist();
+        $creationToken = (string) Str::uuid();
+
+        $first = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: Carbon::parse('2026-01-15 10:30:00', 'Europe/Moscow'),
+            result: 'Первый черновик.',
+            creationToken: $creationToken,
+        ));
+
+        $replayed = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: Carbon::parse('2026-01-15 10:30:00', 'Europe/Moscow'),
+            result: 'Обновлённый черновик.',
+            creationToken: $creationToken,
+        ));
+
+        self::assertSame($first->id, $replayed->id);
+        self::assertSame(1, MedicalSession::query()->where('client_id', $client->getKey())->count());
+        self::assertSame('Обновлённый черновик.', app(GetSession::class)->handle($admin, MedicalSession::findOrFail($first->id), $client)?->result);
+        self::assertSame(1, DB::table('audit_events')->where('organization_id', $organization->getKey())->where('action', 'medical.session.created')->where('target_id', (string) $first->id)->count());
     }
 
     public function test_pain_vas_is_saved_as_a_protected_numeric_value_and_can_be_updated(): void
@@ -178,6 +206,162 @@ final class MedicalSessionTest extends TestCase
         self::assertNull(app(GetSession::class)->handle($admin, MedicalSession::findOrFail($nullSession->id), $client)?->painVas);
         self::assertSame(0, app(GetSession::class)->handle($admin, MedicalSession::findOrFail($zeroSession->id), $client)?->painVas);
         self::assertSame($organization->getKey(), $client->organization_id);
+    }
+
+    public function test_session_dynamics_prepares_bounded_facts_only_payload_with_before_and_after_values(): void
+    {
+        [, $admin, $client, $specialist] = $this->setupOrganizationWithClientAndSpecialist();
+
+        $previous = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: Carbon::parse('2026-01-11 09:00:00', 'UTC'),
+            pain: 'Предыдущая запись',
+            result: 'Предыдущий сохранённый результат',
+        ));
+        $current = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: Carbon::parse('2026-01-12 09:00:00', 'UTC'),
+            pain: 'Текущая запись',
+            tests: 'Сохранённое описание тестов',
+            observations: 'Сохранённое наблюдение',
+            protocol: 'Сохранённый протокол',
+            result: 'Текущий сохранённый результат',
+            measurements: [
+                'after_enabled' => true,
+                'before' => ['vitals' => ['sys' => 120, 'dia' => 80, 'pulse' => 70, 'spo2' => 98]],
+                'after' => ['vitals' => ['sys' => 118, 'dia' => 78, 'pulse' => 68, 'spo2' => 99]],
+            ],
+        ));
+
+        $dynamics = app(GetSessionDynamics::class)->handle(
+            $admin,
+            MedicalSession::findOrFail($current->id),
+            $client,
+            historyLimit: 2,
+        );
+        $payload = $dynamics->analysisPayload();
+        $comparison = $dynamics->comparison();
+
+        self::assertSame('confirmed_session_facts', $payload['scope']);
+        self::assertFalse($payload['interpretation_allowed']);
+        self::assertCount(2, $payload['sessions']);
+        self::assertSame($current->id, $payload['sessions'][0]['session_id']);
+        self::assertSame(120, $payload['sessions'][0]['measurements']['before']['vitals']['sys']);
+        self::assertSame(99, $payload['sessions'][0]['measurements']['after']['vitals']['spo2']);
+        self::assertSame($previous->id, $payload['sessions'][1]['session_id']);
+        self::assertContains('SYS: 120', $comparison[0]['measurements_before']);
+        self::assertContains('SYS: 118', $comparison[0]['measurements_after']);
+        self::assertSame([], $comparison[1]['measurements_before']);
+        self::assertArrayNotHasKey('delta', $payload['sessions'][0]);
+        self::assertArrayNotHasKey('trend', $payload['sessions'][0]);
+    }
+
+    public function test_session_dynamics_chart_data_is_chronological_bounded_and_preserves_gaps_and_zero(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->setupOrganizationWithClientAndSpecialist();
+        $organization->update(['timezone' => 'UTC']);
+        app(OrganizationContext::class)->set($organization->fresh());
+        $sessions = [];
+
+        foreach (range(1, 10) as $day) {
+            $measurements = match ($day) {
+                2 => [
+                    'before' => ['vitals' => ['sys' => 0]],
+                ],
+                3 => null,
+                default => ['before' => ['vitals' => ['sys' => 100 + $day]]],
+            };
+
+            $sessions[$day] = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+                specialistId: (int) $specialist->getKey(),
+                occurredAt: Carbon::parse('2026-01-'.str_pad((string) $day, 2, '0', STR_PAD_LEFT).' 09:00:00', 'UTC'),
+                measurements: $measurements,
+            ));
+        }
+
+        $current = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: Carbon::parse('2026-01-11 09:00:00', 'UTC'),
+            measurements: [
+                'after_enabled' => true,
+                'before' => ['vitals' => ['sys' => 120]],
+                'after' => ['vitals' => ['sys' => 118]],
+            ],
+        ));
+
+        $chart = app(GetSessionDynamics::class)
+            ->handle($admin, MedicalSession::findOrFail($current->id), $client)
+            ->chartData();
+
+        self::assertCount(10, $chart['sessions']);
+        self::assertSame('02.01.2026 09:00', $chart['sessions'][0]['full_date']);
+        self::assertSame('11.01.2026 09:00', $chart['sessions'][9]['full_date']);
+
+        $sys = collect($chart['metrics'])->firstWhere('key', 'sys');
+        self::assertIsArray($sys);
+
+        $before = collect($sys['points']['before'])->keyBy('session_id');
+        $after = collect($sys['points']['after'])->keyBy('session_id');
+        self::assertSame(0, $before[$sessions[2]->id]['value']);
+        self::assertNull($before[$sessions[3]->id]['value']);
+        self::assertSame(120, $before[$current->id]['value']);
+        self::assertSame(118, $after[$current->id]['value']);
+        self::assertGreaterThanOrEqual(2, count($sys['segments']['before']));
+    }
+
+    public function test_session_dynamics_chart_data_does_not_merge_unproven_test_versions_or_identities(): void
+    {
+        $test = static fn (int $testId, int $version): MedicalSessionTestData => new MedicalSessionTestData(
+            testId: $testId,
+            testName: 'Одинаковое название',
+            beforeValueId: null,
+            beforeLabel: 'До',
+            beforeAbnormal: false,
+            afterValueId: null,
+            afterLabel: 'После',
+            afterAbnormal: false,
+            structuredPayload: ['type' => 'numeric', 'version' => $version],
+        );
+        $session = static fn (int $id, string $at, MedicalSessionTestData $result): MedicalSessionData => new MedicalSessionData(
+            id: $id,
+            organizationId: 1,
+            clientId: 1,
+            specialistId: 1,
+            bookingId: null,
+            pain: null,
+            tests: null,
+            observations: null,
+            rootCauseHypothesis: null,
+            protocol: null,
+            result: null,
+            occurredAt: Carbon::parse($at, 'UTC'),
+            testResults: [$result],
+        );
+
+        $first = $session(1, '2026-01-01 09:00:00', $test(7, 1));
+        $second = $session(2, '2026-01-02 09:00:00', $test(7, 1));
+        $third = $session(3, '2026-01-03 09:00:00', $test(7, 2));
+        $fourth = $session(4, '2026-01-04 09:00:00', $test(8, 1));
+
+        $chart = new SessionDynamicsData(
+            current: $fourth,
+            previous: $third,
+            currentSpecialist: 'Специалист',
+            currentBooking: 'Без записи на приём',
+            previousSpecialist: 'Специалист',
+            previousBooking: 'Без записи на приём',
+            timezone: 'UTC',
+            history: [
+                ['period' => 'Текущий сеанс', 'data' => $fourth, 'specialist' => 'Специалист', 'booking' => 'Без записи на приём'],
+                ['period' => 'Предыдущий сеанс', 'data' => $third, 'specialist' => 'Специалист', 'booking' => 'Без записи на приём'],
+                ['period' => 'Сеанс 2 назад', 'data' => $second, 'specialist' => 'Специалист', 'booking' => 'Без записи на приём'],
+                ['period' => 'Сеанс 3 назад', 'data' => $first, 'specialist' => 'Специалист', 'booking' => 'Без записи на приём'],
+            ],
+        )->chartData();
+
+        $testGroups = collect($chart['tests']);
+        self::assertCount(3, $testGroups);
+        self::assertSame([1, 1, 2], $testGroups->map(static fn (array $group): int => count($group['sessions']))->sort()->values()->all());
     }
 
     public function test_pain_vas_rejects_values_outside_zero_to_ten(): void

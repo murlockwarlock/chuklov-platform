@@ -175,6 +175,7 @@ class PortalProductUxTest extends TestCase
         self::assertStringContainsString('<PortalIcon name="external-link" />', $health);
         self::assertStringContainsString('<PortalIcon name="download" />', $health);
         self::assertStringNotContainsString('class="portal-link"', $health);
+        self::assertStringNotContainsString('target="_blank"', $health);
         self::assertStringContainsString('<PortalIcon name="download" />', $medicalUploader);
         self::assertStringContainsString('group-required-acceptance', $confirmation);
         self::assertStringContainsString('@update:required-consent', $booking);
@@ -196,7 +197,7 @@ class PortalProductUxTest extends TestCase
         self::assertStringContainsString('portal-report-metrics', $surveyReport);
         self::assertStringNotContainsString('grid grid-cols-1 gap-3 sm:grid-cols-2', $surveyReport);
         self::assertStringContainsString('active="more"', $section);
-        self::assertSame(9, substr_count($more, 'class="portal-list__row"'));
+        self::assertSame(10, substr_count($more, 'class="portal-list__row"'));
         self::assertStringContainsString("t('more.title')", $more);
         self::assertStringContainsString("t('more.profile')", $more);
         self::assertStringContainsString("t('more.finance')", $more);

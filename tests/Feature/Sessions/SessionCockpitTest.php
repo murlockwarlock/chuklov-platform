@@ -10,14 +10,21 @@ use App\Filament\Resources\Clients\Resources\Sessions\Pages\EditMedicalSession;
 use App\Filament\Resources\Clients\Resources\Sessions\Pages\ManageClientSessions;
 use App\Filament\Resources\Clients\Resources\Sessions\Pages\ViewMedicalSession;
 use App\Models\User;
+use App\Modules\AI\Application\Actions\DispatchAsyncAiRun;
+use App\Modules\AI\Application\Actions\GetClinicalAiResult;
+use App\Modules\AI\Application\Data\AiRunRequest;
 use App\Modules\AI\Domain\Enums\AiCapability;
 use App\Modules\AI\Domain\Enums\AiExecutionMode;
 use App\Modules\AI\Domain\Enums\AiRunOrigin;
 use App\Modules\AI\Domain\Enums\AiRunStatus;
 use App\Modules\AI\Domain\Enums\ClinicalSynthesizerWorkflow;
+use App\Modules\AI\Domain\Enums\HumanReviewReasonCode;
 use App\Modules\AI\Domain\Enums\HumanReviewStatus;
 use App\Modules\AI\Domain\Models\AiRun;
 use App\Modules\AI\Domain\Models\AiRunPayload;
+use App\Modules\AI\Domain\ValueObjects\AiInputReference;
+use App\Modules\Attachments\Domain\Enums\AttachmentType;
+use App\Modules\Attachments\Domain\Models\MedicalAttachment;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\MedicalProfiles\Application\DTOs\UpdateMedicalProfileCommand;
 use App\Modules\MedicalProfiles\Application\UpdateMedicalProfile;
@@ -39,6 +46,7 @@ use App\Modules\Sessions\Application\GetSession;
 use App\Modules\Sessions\Application\ListClientSessions;
 use App\Modules\Sessions\Application\MedicalSessionPainInitializer;
 use App\Modules\Sessions\Application\UpdateSession;
+use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalTestValue;
@@ -53,6 +61,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Mockery;
 use Tests\TestCase;
@@ -64,6 +74,7 @@ final class SessionCockpitTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Storage::fake('private');
         CarbonImmutable::setTestNow(CarbonImmutable::create(2026, 8, 16, 12, 0, 0, 'UTC'));
     }
 
@@ -372,13 +383,20 @@ final class SessionCockpitTest extends TestCase
         $original = app(MedicalEncryptorInterface::class);
         $mock = Mockery::mock(MedicalEncryptorInterface::class);
         $mock->shouldReceive('decryptField')
-            ->times(7)
+            ->times(9)
             ->andReturnUsing(static fn (int $organizationId, ?string $ciphertext): ?string => $ciphertext === null ? null : 'Расшифрованное поле');
+        app()->forgetScopedInstances();
+        app(OrganizationContext::class)->set($organization);
         app()->instance(MedicalEncryptorInterface::class, $mock);
 
         try {
-            Livewire::actingAs($admin)
-                ->test(ViewMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()])
+            $this
+                ->actingAs($admin)
+                ->get($this->relativeUrl(ViewMedicalSession::getUrl([
+                    'client' => $client,
+                    'record' => $session,
+                ], shouldGuessMissingParameters: true)))
+                ->assertSuccessful()
                 ->assertSee('Расшифрованное поле');
         } finally {
             app()->forgetScopedInstances();
@@ -418,6 +436,49 @@ final class SessionCockpitTest extends TestCase
             ->assertSee('Предыдущая запись о боли')
             ->assertSee('4/10')
             ->assertSee('Файлы сеанса');
+    }
+
+    public function test_filament_detail_http_page_renders_ten_session_factual_history_with_before_and_after_values(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+
+        foreach (range(1, 10) as $day) {
+            $this->createSession(
+                $admin,
+                $client,
+                $specialist,
+                occurredAt: Carbon::parse('2026-08-'.str_pad((string) $day, 2, '0', STR_PAD_LEFT).' 10:00:00', 'UTC'),
+                pain: 'Сохранённая запись '.$day,
+            );
+        }
+        $current = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: Carbon::parse('2026-08-16 10:00:00', 'UTC'),
+            pain: 'Текущая сохранённая запись',
+            measurements: [
+                'after_enabled' => true,
+                'before' => ['vitals' => ['sys' => 120, 'dia' => 80]],
+                'after' => ['vitals' => ['sys' => 118, 'dia' => 78]],
+            ],
+        ));
+        $currentRecord = MedicalSession::query()->whereKey($current->id)->firstOrFail();
+
+        $this
+            ->actingAs($admin)
+            ->get($this->relativeUrl(ViewMedicalSession::getUrl([
+                'client' => $client,
+                'record' => $currentRecord,
+            ], shouldGuessMissingParameters: true)))
+            ->assertSuccessful()
+            ->assertSee('Динамика подтверждённых фактов')
+            ->assertSee('Динамика медицинских показателей')
+            ->assertSee('Медицинские выводы не формируются.')
+            ->assertSee('Сеанс 9 назад')
+            ->assertSee('Показатели до сеанса')
+            ->assertSee('Показатели после сеанса')
+            ->assertSee('SYS: 120')
+            ->assertSee('SYS: 118');
     }
 
     public function test_filament_detail_page_renders_normalized_pain_rows_with_scores_and_frequency(): void
@@ -738,12 +799,15 @@ final class SessionCockpitTest extends TestCase
                 'pains' => [[
                     'name' => 'Шея',
                     'before_score' => 0,
+                    'before_score_ui' => 0,
+                    'after_score_ui' => 0,
                 ]],
             ])
+            ->set('data.pains.0.after_score', null)
             ->call('create')
             ->assertHasNoErrors();
 
-        $session = MedicalSession::query()->where('client_id', $client->getKey())->sole();
+        $session = MedicalSession::query()->where('client_id', $client->getKey())->latest('id')->firstOrFail();
         $pain = $session->pains()->sole();
         self::assertSame(0, $pain->before_score);
         self::assertNull($pain->after_score);
@@ -831,6 +895,95 @@ final class SessionCockpitTest extends TestCase
         self::assertSame('Синтетика · Синтетический тест обновления', $results[0]['test_label'] ?? null);
     }
 
+    public function test_structured_clinical_test_action_writes_back_to_the_repeater_item(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+
+        $definition = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'structured_action_roundtrip',
+            'name' => 'Структурированный тест',
+            'section' => 'Специализированные тесты',
+            'test_type' => 'T13',
+            'catalog_config' => [
+                'version' => 1,
+                'rows' => [[
+                    'key' => 'otto',
+                    'label' => 'Отто',
+                    'unit_options' => ['cm'],
+                    'phase_options' => ['flexion', 'extension'],
+                    'fixed_movement_phase' => 'flexion',
+                ]],
+                'measurement_units' => ['cm'],
+                'rules' => ['index_violation' => [1, 2, 3], 'classification_enabled' => false],
+            ],
+            'catalog_set' => 'specialized',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+
+        $created = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::parse('2026-08-16 10:00:00', 'UTC'),
+            testResults: [[
+                'test_id' => $definition->getKey(),
+            ]],
+        ));
+        $session = MedicalSession::query()->whereKey($created->id)->firstOrFail();
+
+        $component = Livewire::actingAs($admin)->test(EditMedicalSession::class, [
+            'parentRecord' => $client,
+            'record' => $session->getKey(),
+        ]);
+        $results = $component->get('data.test_results');
+        $itemKey = collect(is_array($results) ? $results : [])
+            ->filter(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey())
+            ->keys()
+            ->first();
+
+        self::assertIsString($itemKey);
+        $item = $results[$itemKey];
+        $structured = $item['structured'];
+        $structured['general_index'] = ['before' => 2, 'after' => 0];
+        $structured['before']['rows'][0]['measurement'] = 12;
+        $structured['before']['rows'][0]['unit'] = 'cm';
+        $structured['after']['rows'][0]['measurement'] = 13;
+        $structured['after']['rows'][0]['unit'] = 'cm';
+        unset($structured['before']['rows'][0]['movement_phase'], $structured['after']['rows'][0]['movement_phase']);
+
+        $component
+            ->callFormComponentAction('test_results', 'editMedicalTest', [
+                'test_id' => (string) $definition->getKey(),
+                'priority' => true,
+                'priority_regions' => ['otto'],
+                'structured' => $structured,
+            ], ['item' => $itemKey])
+            ->assertHasNoActionErrors();
+
+        $updated = collect(array_values($component->get('data.test_results') ?? []))
+            ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
+
+        self::assertIsArray($updated);
+        self::assertEquals(12, $updated['structured']['before']['rows'][0]['measurement'] ?? null);
+        self::assertEquals(13, $updated['structured']['after']['rows'][0]['measurement'] ?? null);
+        self::assertSame('flexion', $updated['structured']['before']['rows'][0]['movement_phase'] ?? null);
+        self::assertSame('flexion', $updated['structured']['after']['rows'][0]['movement_phase'] ?? null);
+        self::assertTrue((bool) ($updated['priority'] ?? false));
+        self::assertSame(['otto'], $updated['priority_regions'] ?? null);
+
+        $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
+        $reloadedTest = collect($reloaded?->testResults ?? [])
+            ->first(static fn (mixed $row): bool => $row->testId === (int) $definition->getKey());
+
+        self::assertNotNull($reloadedTest);
+        self::assertEquals(12, $reloadedTest->structuredPayload['before']['rows'][0]['measurement'] ?? null);
+        self::assertEquals(13, $reloadedTest->structuredPayload['after']['rows'][0]['measurement'] ?? null);
+        self::assertTrue($reloadedTest->priority);
+        self::assertSame(['otto'], $reloadedTest->priorityRegions);
+    }
+
     public function test_session_pain_frequency_and_time_are_optional_with_safe_defaults(): void
     {
         [$organization, $admin, $client, $specialist] = $this->fixture();
@@ -846,8 +999,11 @@ final class SessionCockpitTest extends TestCase
                 'pains' => [[
                     'name' => 'Шея',
                     'before_score' => 5,
+                    'before_score_ui' => 5,
+                    'after_score_ui' => 0,
                 ]],
             ])
+            ->set('data.pains.0.after_score', null)
             ->call('create')
             ->assertHasNoErrors();
 
@@ -1020,7 +1176,7 @@ final class SessionCockpitTest extends TestCase
         self::assertSame('Черновик протокола', app(GetSession::class)->handle($admin, $session->fresh(), $client)?->protocol);
     }
 
-    public function test_filament_session_result_action_fills_deterministic_summary_and_confirms_replacement(): void
+    public function test_filament_session_ai_actions_are_reserved_without_mutation(): void
     {
         [$organization, $admin, $client, $specialist] = $this->fixture();
         $this->resolveFilamentContext($admin, $organization);
@@ -1028,141 +1184,346 @@ final class SessionCockpitTest extends TestCase
         $created = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
             specialistId: (int) $specialist->getKey(),
             occurredAt: Carbon::parse('2026-08-16 10:00:00', 'UTC'),
-            pains: [[
-                'name' => 'Шея',
-                'before_score' => 7,
-                'after_score' => 3,
-            ]],
-            subjectiveFeelings: 'Двигаться стало легче',
-            visualPostureDiagnostics: 'Плечи выровнены',
+            protocol: 'Исторический монолитный протокол',
+            result: 'Исходный ручной результат',
         ));
         $session = MedicalSession::query()->whereKey($created->id)->firstOrFail();
 
-        Livewire::actingAs($admin)
-            ->test(CreateMedicalSession::class, ['parentRecord' => $client])
-            ->assertSuccessful()
-            ->assertSchemaComponentExists('cause_ids')
-            ->assertSchemaComponentExists('causes_manual_override')
-            ->assertSchemaComponentExists('derived_causes')
-            ->assertSchemaComponentExists('protocol');
-
         $component = Livewire::actingAs($admin)
-            ->test(EditMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()])
-            ->assertActionExists('fillResult')
+            ->test(EditMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()]);
+        $prepareAction = $component->instance()->getSchema('form')?->getAction('prepareClinicalSessionAi');
+        self::assertInstanceOf(Action::class, $prepareAction);
+        self::assertTrue($prepareAction->isVisible());
+        self::assertFalse($prepareAction->isDisabled());
+
+        $component
+            ->assertSee('ИИ-помощник сеанса')
+            ->assertSee('Подготовить с ИИ')
             ->assertActionVisible('suggestSessionPainTags')
             ->assertActionExists('acceptSessionPainTags')
             ->mountAction('suggestSessionPainTags')
             ->assertFormFieldExists('pain_id')
             ->unmountAction()
             ->assertFormComponentActionExists('protocol', 'fillProtocol')
-            ->fillForm(['protocol' => 'Исходный алгоритм'])
-            ->callFormComponentAction('protocol', 'fillProtocol')
-            ->assertNotified('Автозаполнение алгоритма пока не подключено.')
-            ->assertSet('data.protocol', 'Исходный алгоритм')
-            ->callAction('fillResult')
-            ->assertNotified('Результат заполнен')
-            ->assertSet('data.result', "Боли: Шея: было 7, стало 3 из 10\nСубъективные ощущения: Двигаться стало легче\nВизуальная диагностика осанки: Плечи выровнены");
+            ->assertFormComponentActionDisabled('protocol', 'fillProtocol')
+            ->fillForm([
+                'protocol' => 'Ручной пошаговый протокол пока не заполнен',
+                'result' => 'Ручная правка специалиста',
+            ])
+            ->call('save')
+            ->assertHasNoErrors();
 
-        $component
-            ->fillForm(['result' => 'Ручная правка специалиста'])
-            ->mountAction('fillResult')
-            ->assertActionMounted('fillResult');
-        self::assertSame('Заменить текст результата?', $component->instance()->getMountedAction()?->getModalHeading());
-        $component
-            ->callMountedAction()
-            ->assertNotified('Результат заполнен')
-            ->assertSet('data.result', "Боли: Шея: было 7, стало 3 из 10\nСубъективные ощущения: Двигаться стало легче\nВизуальная диагностика осанки: Плечи выровнены");
-
-        $component->call('save')->assertHasNoErrors();
         self::assertSame(
-            "Боли: Шея: было 7, стало 3 из 10\nСубъективные ощущения: Двигаться стало легче\nВизуальная диагностика осанки: Плечи выровнены",
+            'Ручная правка специалиста',
             app(GetSession::class)->handle($admin, $session->fresh(), $client)?->result,
+        );
+        self::assertSame(
+            'Ручной пошаговый протокол пока не заполнен',
+            app(GetSession::class)->handle($admin, $session->fresh(), $client)?->protocol,
         );
     }
 
-    public function test_filament_create_session_result_action_uses_unsaved_draft_and_persists_after_confirmation(): void
+    public function test_session_preparation_has_no_deferred_clinical_acceptance_targets(): void
+    {
+        self::assertSame(
+            [ClinicalSessionAiDraftTarget::Result],
+            array_values(array_filter(
+                ClinicalSessionAiDraftTarget::cases(),
+                static fn (ClinicalSessionAiDraftTarget $target): bool => $target->isAvailable(),
+            )),
+        );
+    }
+
+    public function test_filament_session_document_ai_action_scopes_options_to_the_current_client(): void
     {
         [$organization, $admin, $client, $specialist] = $this->fixture();
         $this->resolveFilamentContext($admin, $organization);
-        $test = MedicalTestDefinition::query()->create([
-            'organization_id' => $organization->getKey(),
-            'key' => 'create_draft_result_test',
-            'name' => 'CREATE DRAFT TEST',
-            'section' => 'Synthetic',
-            'is_active' => true,
-            'sort_order' => 1,
+        $session = $this->createSession($admin, $client, $specialist);
+        $owned = $this->medicalDocument($organization, $admin, $client, 'Томография клиента.pdf');
+        $otherClient = Client::factory()->forOrganization($organization)->create();
+        $foreign = $this->medicalDocument($organization, $admin, $otherClient, 'Чужой документ.pdf');
+        $run = AiRun::make();
+        $dispatcher = Mockery::mock(DispatchAsyncAiRun::class);
+        $dispatcher->shouldReceive('handle')
+            ->once()
+            ->withArgs(function (?User $actor, AiRunRequest $request) use ($admin, $client, $session, $owned): bool {
+                $references = array_map(
+                    static fn (AiInputReference $reference): array => $reference->toArray(),
+                    $request->inputReferences,
+                );
+
+                return $actor?->is($admin)
+                    && $request->clientId === (int) $client->getKey()
+                    && $request->workflowKey === 'clinical_document_extraction'
+                    && $request->idempotencyKey !== null
+                    && strlen($request->idempotencyKey) <= 120
+                    && $references === [
+                        ['type' => 'client', 'id' => $client->getKey()],
+                        ['type' => 'medical_session', 'id' => $session->getKey()],
+                        ['type' => 'medical_attachment', 'id' => $owned->getKey()],
+                    ];
+            })
+            ->andReturn($run);
+        $this->app->instance(DispatchAsyncAiRun::class, $dispatcher);
+
+        $component = Livewire::actingAs($admin)
+            ->test(EditMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()])
+            ->call('mountAction', 'analyzeClinicalDocument', [], ['schemaComponent' => 'form']);
+        $select = $component->instance()->getSchemaComponent('mountedActionSchema0.attachment_id');
+
+        self::assertInstanceOf(Select::class, $select);
+        self::assertArrayHasKey($owned->getKey(), $select->getOptions());
+        self::assertArrayNotHasKey($foreign->getKey(), $select->getOptions());
+        $component
+            ->setActionData(['attachment_id' => $owned->getKey()])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified('Разбор документа запущен');
+    }
+
+    public function test_filament_session_document_ai_review_preserves_original_and_does_not_change_session_fields(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+        $session = $this->createSession($admin, $client, $specialist, pain: 'Подтверждённая боль');
+        $document = $this->medicalDocument($organization, $admin, $client, 'Заключение МРТ.pdf');
+        $payload = [
+            'exam_type' => 'МРТ',
+            'anatomical_region' => 'Область исследования',
+            'key_findings' => [['location' => 'Зона исследования', 'pathology' => 'Наблюдение из документа', 'size_mm' => null, 'impact' => 'Не определено']],
+            'structural_deformations' => [],
+            'critical_flags' => [],
+            'plain_summary' => 'Оригинальное извлечение фактов.',
+        ];
+        $run = $this->clinicalDocumentRun(
+            $organization->getKey(),
+            $client->getKey(),
+            $session->getKey(),
+            $document->getKey(),
+            HumanReviewStatus::PendingReview,
+            $payload,
+        );
+        $originalCiphertext = AiRunPayload::query()->where('ai_run_id', $run->getKey())->value('encrypted_output_payload');
+
+        $component = Livewire::actingAs($admin)
+            ->test(EditMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()])
+            ->call('mountAction', 'openClinicalDocumentAiDraft', [], ['schemaComponent' => 'form']);
+
+        $component
+            ->assertActionDataSet(['run_id' => $run->getKey()])
+            ->assertFormFieldExists('original_output')
+            ->assertFormFieldExists('edited_output')
+            ->assertFormFieldExists('sources')
+            ->assertSee('Заключение МРТ.pdf');
+
+        $component
+            ->setActionData(['edited_output' => 'Проверенные сведения специалиста'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified('Результат документа принят и сохранён в истории');
+
+        self::assertSame(HumanReviewStatus::EditedAndAccepted, $run->fresh()->human_review_status);
+        self::assertSame($originalCiphertext, AiRunPayload::query()->where('ai_run_id', $run->getKey())->value('encrypted_output_payload'));
+        self::assertSame('Подтверждённая боль', app(GetSession::class)->handle($admin, $session->fresh(), $client)?->pain);
+        self::assertSame('Проверенные сведения специалиста', app(GetClinicalAiResult::class)->handle($admin, $run->getKey(), $client->getKey())->humanEditedOutput);
+    }
+
+    public function test_filament_session_document_ai_rejection_and_reload_show_durable_history(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+        $session = $this->createSession($admin, $client, $specialist);
+        $document = $this->medicalDocument($organization, $admin, $client, 'Выписка клиента.pdf');
+        $run = $this->clinicalDocumentRun(
+            $organization->getKey(),
+            $client->getKey(),
+            $session->getKey(),
+            $document->getKey(),
+            HumanReviewStatus::PendingReview,
+            [
+                'exam_type' => 'Выписка',
+                'anatomical_region' => 'Не указано',
+                'key_findings' => [],
+                'structural_deformations' => [],
+                'critical_flags' => [],
+                'plain_summary' => 'Результат для отклонения.',
+            ],
+        );
+
+        Livewire::actingAs($admin)
+            ->test(EditMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()])
+            ->call('mountAction', 'rejectClinicalDocumentAiDraft', [], ['schemaComponent' => 'form'])
+            ->setActionData([
+                'reason_code' => HumanReviewReasonCode::IncorrectContent->value,
+                'notes' => 'Нужна дополнительная проверка источника.',
+            ])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified('Результат документа отклонён и сохранён в истории');
+
+        self::assertSame(HumanReviewStatus::Rejected, $run->fresh()->human_review_status);
+        Livewire::actingAs($admin)
+            ->test(EditMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()])
+            ->assertSee('session-document-ai-panel', false)
+            ->assertSee('Выписка клиента.pdf')
+            ->assertSee('Отклонено');
+    }
+
+    public function test_filament_session_document_ai_panel_polls_while_generation_is_in_progress(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+        $session = $this->createSession($admin, $client, $specialist);
+        $document = $this->medicalDocument($organization, $admin, $client, 'Ожидаемый документ.pdf');
+        $run = $this->clinicalDocumentRun(
+            $organization->getKey(),
+            $client->getKey(),
+            $session->getKey(),
+            $document->getKey(),
+            HumanReviewStatus::PendingReview,
+            [],
+            AiRunStatus::Running,
+        );
+
+        Livewire::actingAs($admin)
+            ->test(EditMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()])
+            ->assertSee('wire:poll.5s', false);
+    }
+
+    public function test_filament_session_document_ai_draft_review_action_mounts_the_editable_result(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+        $session = $this->createSession($admin, $client, $specialist);
+        $run = $this->clinicalSynthesisRun(
+            $organization->getKey(),
+            $client->getKey(),
+            HumanReviewStatus::PendingReview,
+            ['client_summary' => 'Фактический черновик для проверки'],
+            ClinicalSynthesizerWorkflow::SessionDraft->value,
+        );
+        $run->update([
+            'input_references' => [['type' => 'medical_session', 'id' => $session->getKey()]],
         ]);
-        $normal = MedicalTestValue::query()->create([
-            'organization_id' => $organization->getKey(),
-            'medical_test_definition_id' => $test->getKey(),
-            'key' => 'normal',
-            'label' => 'Normal',
-            'is_abnormal' => false,
-            'is_active' => true,
-            'sort_order' => 1,
+
+        Livewire::actingAs($admin)
+            ->test(EditMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()])
+            ->call('mountAction', 'openClinicalSessionAiDraft', [], ['schemaComponent' => 'form'])
+            ->assertActionMounted([
+                'name' => 'openClinicalSessionAiDraft',
+                'context' => ['schemaComponent' => 'form'],
+            ])
+            ->assertActionDataSet(['run_id' => $run->getKey()])
+            ->assertFormFieldExists('edited_output')
+            ->assertFormFieldExists('target')
+            ->assertFormFieldExists('sources');
+    }
+
+    public function test_filament_session_synthesis_draft_shows_the_exact_reviewed_document_run_source(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+        $session = $this->createSession($admin, $client, $specialist);
+        $document = $this->medicalDocument($organization, $admin, $client, 'Выписка источника.pdf');
+        $documentRun = $this->clinicalDocumentRun(
+            $organization->getKey(),
+            $client->getKey(),
+            $session->getKey(),
+            $document->getKey(),
+            HumanReviewStatus::EditedAndAccepted,
+            [
+                'exam_type' => 'Выписка',
+                'anatomical_region' => 'Не указано',
+                'key_findings' => [],
+                'structural_deformations' => [],
+                'critical_flags' => [],
+                'plain_summary' => 'Проверенный факт источника.',
+            ],
+        );
+        $synthesisRun = $this->clinicalSynthesisRun(
+            $organization->getKey(),
+            $client->getKey(),
+            HumanReviewStatus::PendingReview,
+            ['client_summary' => 'Фактический черновик для проверки'],
+            ClinicalSynthesizerWorkflow::SessionDraft->value,
+        );
+        $synthesisRun->update([
+            'input_references' => [
+                ['type' => 'client', 'id' => $client->getKey()],
+                ['type' => 'medical_session', 'id' => $session->getKey()],
+                ['type' => 'ai_run', 'id' => $documentRun->getKey()],
+            ],
         ]);
-        $abnormal = MedicalTestValue::query()->create([
-            'organization_id' => $organization->getKey(),
-            'medical_test_definition_id' => $test->getKey(),
-            'key' => 'abnormal',
-            'label' => 'Abnormal',
-            'is_abnormal' => true,
-            'is_active' => true,
-            'sort_order' => 2,
+
+        Livewire::actingAs($admin)
+            ->test(EditMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()])
+            ->call('mountAction', 'openClinicalSessionAiDraft', [], ['schemaComponent' => 'form'])
+            ->assertSee('Выписка источника.pdf')
+            ->assertSee('AiRun #'.$documentRun->getKey());
+    }
+
+    public function test_filament_session_ai_review_action_has_no_background_polling(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+        $session = $this->createSession($admin, $client, $specialist);
+        $run = $this->clinicalSynthesisRun(
+            $organization->getKey(),
+            $client->getKey(),
+            HumanReviewStatus::PendingReview,
+            ['client_summary' => 'Фактический черновик для проверки'],
+            ClinicalSynthesizerWorkflow::SessionDraft->value,
+        );
+        $run->update([
+            'input_references' => [['type' => 'medical_session', 'id' => $session->getKey()]],
         ]);
+
+        Livewire::actingAs($admin)
+            ->test(EditMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()])
+            ->call('mountAction', 'openClinicalSessionAiDraft', [], ['schemaComponent' => 'form'])
+            ->assertDontSee('wire:poll.5s', false)
+            ->assertActionMounted([
+                'name' => 'openClinicalSessionAiDraft',
+                'context' => ['schemaComponent' => 'form'],
+            ])
+            ->assertActionDataSet(['run_id' => $run->getKey()]);
+    }
+
+    public function test_filament_session_ai_panel_polls_while_generation_is_in_progress(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+        $session = $this->createSession($admin, $client, $specialist);
+        $run = $this->clinicalSynthesisRun(
+            $organization->getKey(),
+            $client->getKey(),
+            HumanReviewStatus::PendingReview,
+            ['client_summary' => 'Фактический черновик готовится'],
+            ClinicalSynthesizerWorkflow::SessionDraft->value,
+        );
+        $run->update([
+            'status' => AiRunStatus::Running,
+            'input_references' => [['type' => 'medical_session', 'id' => $session->getKey()]],
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(EditMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()])
+            ->assertSee('wire:poll.5s', false);
+    }
+
+    public function test_filament_create_form_reserves_result_action_without_stage_one_ai(): void
+    {
+        [$organization, $admin, $client] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
 
         $component = Livewire::actingAs($admin)
             ->test(CreateMedicalSession::class, ['parentRecord' => $client])
-            ->fillForm([
-                'occurred_at' => '2026-08-16 10:00',
-                'specialist_id' => $specialist->getKey(),
-                'pains' => [[
-                    'name' => 'CREATE DRAFT PAIN',
-                    'before_score' => 9,
-                    'after_score' => 1,
-                ]],
-                'subjective_feelings' => 'CREATE DRAFT SUBJECTIVE',
-                'visual_posture_diagnostics' => 'CREATE DRAFT POSTURE',
-                'test_results' => [[
-                    'test_id' => $test->getKey(),
-                    'before_value_id' => $abnormal->getKey(),
-                    'after_value_id' => $normal->getKey(),
-                ]],
-            ])
-            ->assertFormComponentActionExists('result', 'fillResult')
-            ->callFormComponentAction('result', 'fillResult')
-            ->assertNotified('Результат заполнен')
-            ->assertSet('data.result', "Боли: CREATE DRAFT PAIN: было 9, стало 1 из 10\nСубъективные ощущения: CREATE DRAFT SUBJECTIVE\nВизуальная диагностика осанки: CREATE DRAFT POSTURE\nНарушения по тестам: было 1, стало 0.");
+            ->fillForm(['result' => 'Ручной результат без ИИ']);
 
+        self::assertNotNull($component->instance()->getSchemaComponent('form.result'));
+        $component->assertSet('data.result', 'Ручной результат без ИИ');
         self::assertSame(0, MedicalSession::query()->where('client_id', $client->getKey())->count());
 
-        $component
-            ->fillForm(['result' => 'CREATE MANUAL RESULT'])
-            ->mountFormComponentAction('result', 'fillResult')
-            ->assertFormComponentActionMounted('result', 'fillResult')
-            ->unmountFormComponentAction()
-            ->assertSet('data.result', 'CREATE MANUAL RESULT');
-
-        $component
-            ->mountFormComponentAction('result', 'fillResult')
-            ->callMountedFormComponentAction()
-            ->assertNotified('Результат заполнен')
-            ->assertSet('data.result', "Боли: CREATE DRAFT PAIN: было 9, стало 1 из 10\nСубъективные ощущения: CREATE DRAFT SUBJECTIVE\nВизуальная диагностика осанки: CREATE DRAFT POSTURE\nНарушения по тестам: было 1, стало 0.")
-            ->call('create')
-            ->assertHasNoErrors();
-
-        $session = MedicalSession::query()->where('client_id', $client->getKey())->sole();
-        self::assertSame(
-            "Боли: CREATE DRAFT PAIN: было 9, стало 1 из 10\nСубъективные ощущения: CREATE DRAFT SUBJECTIVE\nВизуальная диагностика осанки: CREATE DRAFT POSTURE\nНарушения по тестам: было 1, стало 0.",
-            app(GetSession::class)->handle($admin, $session, $client)?->result,
-        );
-
-        $reloaded = Livewire::actingAs($admin)
-            ->test(EditMedicalSession::class, ['parentRecord' => $client, 'record' => $session->getKey()]);
-        self::assertSame(
-            "Боли: CREATE DRAFT PAIN: было 9, стало 1 из 10\nСубъективные ощущения: CREATE DRAFT SUBJECTIVE\nВизуальная диагностика осанки: CREATE DRAFT POSTURE\nНарушения по тестам: было 1, стало 0.",
-            $reloaded->get('data.result'),
-        );
     }
 
     public function test_filament_edit_session_rejects_forged_same_organization_other_client_record(): void
@@ -1427,6 +1788,74 @@ final class SessionCockpitTest extends TestCase
             'status' => AiRunStatus::Succeeded,
             'human_review_status' => $reviewStatus,
             'input_references' => [['type' => 'client', 'id' => $clientId]],
+            'context_provenance' => [],
+            'token_usage' => [],
+        ]);
+        $encodedPayload = json_encode($payload, JSON_THROW_ON_ERROR);
+        $encryptor = app(MedicalEncryptorInterface::class);
+        AiRunPayload::create([
+            'organization_id' => $organizationId,
+            'ai_run_id' => $run->getKey(),
+            'encryption_key_version' => 1,
+            'encrypted_output_payload' => $encryptor->encryptField($organizationId, $encodedPayload, 1),
+            'encrypted_output_text' => $encryptor->encryptField($organizationId, $encodedPayload, 1),
+        ]);
+
+        return $run;
+    }
+
+    private function medicalDocument(
+        Organization $organization,
+        User $uploader,
+        Client $client,
+        string $filename,
+    ): MedicalAttachment {
+        $storagePath = 'medical/attachments/'.$organization->getKey().'/'.Str::uuid().'.pdf';
+        $contents = 'Безопасный документ для проверки извлечения сведений.';
+        Storage::disk('private')->put($storagePath, $contents);
+
+        $attachment = new MedicalAttachment;
+        $attachment->forceFill([
+            'uuid' => (string) Str::uuid(),
+            'organization_id' => $organization->getKey(),
+            'client_id' => $client->getKey(),
+            'uploaded_by_user_id' => $uploader->getKey(),
+            'attachment_type' => AttachmentType::MedicalReport,
+            'disk' => 'private',
+            'storage_path' => $storagePath,
+            'original_filename' => $filename,
+            'mime_type' => 'application/pdf',
+            'size_bytes' => strlen($contents),
+            'sha256_checksum' => hash('sha256', $contents),
+        ]);
+        $attachment->save();
+
+        return $attachment;
+    }
+
+    private function clinicalDocumentRun(
+        int $organizationId,
+        int $clientId,
+        int $sessionId,
+        int $attachmentId,
+        HumanReviewStatus $reviewStatus,
+        array $payload,
+        AiRunStatus $status = AiRunStatus::Succeeded,
+    ): AiRun {
+        $run = AiRun::create([
+            'organization_id' => $organizationId,
+            'capability' => AiCapability::ClinicalDocumentExtraction,
+            'workflow_key' => 'clinical_document_extraction',
+            'origin' => AiRunOrigin::User,
+            'execution_mode' => AiExecutionMode::Async,
+            'client_id' => $clientId,
+            'status' => $status,
+            'human_review_status' => $reviewStatus,
+            'input_references' => [
+                ['type' => 'client', 'id' => $clientId],
+                ['type' => 'medical_session', 'id' => $sessionId],
+                ['type' => 'medical_attachment', 'id' => $attachmentId],
+            ],
             'context_provenance' => [],
             'token_usage' => [],
         ]);

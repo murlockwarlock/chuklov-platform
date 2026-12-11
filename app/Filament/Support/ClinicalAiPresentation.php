@@ -22,6 +22,11 @@ final class ClinicalAiPresentation
             return __('Итоговый отчёт курса');
         }
 
+        if ($capability === AiCapability::ClinicalSynthesizer
+            && $workflowKey === ClinicalSynthesizerWorkflow::SessionDraft->value) {
+            return __('Черновик для медицинского сеанса');
+        }
+
         return match ($capability) {
             AiCapability::ClinicalDocumentExtraction => __('Анализ документов'),
             AiCapability::PostureAnalysis => __('Анализ осанки'),
@@ -219,6 +224,27 @@ final class ClinicalAiPresentation
     public static function reviewGuidance(HumanReviewStatus|string $status, ?string $workflowKey = null): string
     {
         $status = $status instanceof HumanReviewStatus ? $status : HumanReviewStatus::tryFrom($status);
+        if ($workflowKey === ClinicalSynthesizerWorkflow::SessionDraft->value) {
+            return match ($status) {
+                HumanReviewStatus::PendingReview => implode("\n", [
+                    __('Черновик подготовлен для текущего медицинского сеанса.'),
+                    __('Проверьте факты и исправьте текст перед переносом.'),
+                    __('Клиенту ничего не отправлено.'),
+                    __('В медицинские данные автоматически ничего не внесено.'),
+                ]),
+                HumanReviewStatus::Accepted, HumanReviewStatus::EditedAndAccepted => implode("\n", [
+                    __('Решение специалиста сохранено в истории.'),
+                    __('Принятый текст перенесён только в выбранное поле сеанса.'),
+                    __('Клиенту ничего не отправлено.'),
+                ]),
+                HumanReviewStatus::Rejected => implode("\n", [
+                    __('Черновик отклонён специалистом и сохранён в истории.'),
+                    __('Данные сеанса не перезаписаны.'),
+                    __('Клиенту ничего не отправлено.'),
+                ]),
+                default => __('Черновик сохранён в истории. Клиенту ничего не отправлено.'),
+            };
+        }
         $resultName = $workflowKey === ClinicalSynthesizerWorkflow::CourseReport->value
             ? __('итогового отчёта курса')
             : __('клинического резюме');
@@ -249,6 +275,7 @@ final class ClinicalAiPresentation
         };
     }
 
+    /** @param array<string, mixed>|null $payload */
     public static function result(AiCapability|string $capability, ?array $payload, ?string $text, ?string $workflowKey = null): string
     {
         $safeText = self::safeText($text);
@@ -266,11 +293,32 @@ final class ClinicalAiPresentation
             AiCapability::PostureAnalysis => self::postureResult($payload),
             AiCapability::ClinicalSynthesizer => $workflowKey === ClinicalSynthesizerWorkflow::CourseReport->value
                 ? self::courseReportResult($payload)
-                : self::synthesizerResult($payload),
+                : ($workflowKey === ClinicalSynthesizerWorkflow::SessionDraft->value
+                    ? self::sessionPreparationResult($payload)
+                    : self::synthesizerResult($payload)),
             default => null,
         } ?? __('Результат получен, но не может быть отображён в текущем формате.');
     }
 
+    /** @param array<string, mixed>|null $payload */
+    public static function postureObservationResult(?array $payload, ?string $text): string
+    {
+        if ($payload === null && filled($text)) {
+            $decoded = json_decode((string) $text, true);
+            $payload = is_array($decoded) ? $decoded : null;
+        }
+
+        if ($payload !== null) {
+            return self::joinSections([
+                self::visualFindingsSection($payload['visual_findings'] ?? null),
+                self::listSection('Ограничения анализа', $payload['limitations'] ?? null),
+            ]) ?? __('Наблюдения по изображениям не заполнены.');
+        }
+
+        return self::safeText($text) ?? __('Результат получен, но структурированные наблюдения недоступны.');
+    }
+
+    /** @param array<string, mixed>|null $payload */
     public static function preview(AiCapability|string $capability, ?array $payload, ?string $text, ?string $workflowKey = null): string
     {
         $result = trim(self::result($capability, $payload, $text, $workflowKey));
@@ -294,7 +342,7 @@ final class ClinicalAiPresentation
                 AiErrorCategory::OutputSchemaValidationFailed => __('Ответ AI не прошёл проверку структуры.'),
                 AiErrorCategory::ExecutionTimedOut => __('AI не успел завершить анализ. Повторите запуск.'),
                 AiErrorCategory::SafetyKillSwitchActive => __('AI отключён политикой безопасности организации.'),
-                default => CrmLabel::enum($category),
+                default => CrmLabel::enum($category) ?? __('Неизвестная ошибка AI.'),
             };
         }
 
@@ -314,9 +362,40 @@ final class ClinicalAiPresentation
 
     public static function resultActionLabel(?string $workflowKey): string
     {
+        if ($workflowKey === ClinicalSynthesizerWorkflow::SessionDraft->value) {
+            return __('Открыть черновик сеанса');
+        }
+
         return $workflowKey === ClinicalSynthesizerWorkflow::CourseReport->value
             ? __('Открыть итоговый отчёт')
             : __('Открыть результат');
+    }
+
+    public static function aiVersion(AiRun $run): string
+    {
+        $promptVersion = $run->promptVersion?->version;
+        $modelRelease = $run->modelRelease?->release_number;
+
+        return implode(' · ', array_filter([
+            $promptVersion === null ? __('Промпт: версия зафиксирована') : __('Промпт v:version', ['version' => $promptVersion]),
+            $modelRelease === null ? __('Модель: версия зафиксирована') : __('Модель v:version', ['version' => $modelRelease]),
+        ]));
+    }
+
+    public static function specialistVersion(AiRun $run): string
+    {
+        $review = $run->humanReviews()->orderByDesc('review_step')->first();
+        if ($review === null) {
+            return __('Не создана: решение специалиста ещё не сохранено.');
+        }
+
+        $reviewer = $review->reviewer;
+
+        return __('Решение :step · :author · :date', [
+            'step' => (int) $review->review_step,
+            'author' => $reviewer === null ? __('специалист') : $reviewer->name,
+            'date' => $review->reviewed_at->format('d.m.Y H:i'),
+        ]);
     }
 
     private static function safeText(?string $text): ?string
@@ -334,6 +413,7 @@ final class ClinicalAiPresentation
         return $text;
     }
 
+    /** @param array<string, mixed> $payload */
     private static function documentResult(array $payload): ?string
     {
         return self::joinSections([
@@ -346,6 +426,7 @@ final class ClinicalAiPresentation
         ]);
     }
 
+    /** @param array<string, mixed> $payload */
     private static function postureResult(array $payload): ?string
     {
         return self::joinSections([
@@ -356,6 +437,7 @@ final class ClinicalAiPresentation
         ]);
     }
 
+    /** @param array<string, mixed> $payload */
     private static function synthesizerResult(array $payload): ?string
     {
         return self::joinSections([
@@ -370,6 +452,19 @@ final class ClinicalAiPresentation
         ]);
     }
 
+    /** @param array<string, mixed> $payload */
+    private static function sessionPreparationResult(array $payload): ?string
+    {
+        return self::joinSections([
+            self::section('Сводка по клиенту', $payload['client_summary'] ?? null),
+            self::section('Основной запрос', $payload['main_request'] ?? null),
+            self::listSection('Факты из проверенных источников', $payload['source_facts'] ?? null),
+            self::listSection('Что уточнить у клиента', $payload['blind_spots_questions'] ?? null),
+            self::listSection('Недостающая информация', $payload['missing_information'] ?? null),
+        ]);
+    }
+
+    /** @param array<string, mixed> $payload */
     private static function courseReportResult(array $payload): ?string
     {
         return self::joinSections([
@@ -502,6 +597,7 @@ final class ClinicalAiPresentation
         return $items === [] ? null : __('Гипотезы:')."\n- ".implode("\n- ", $items);
     }
 
+    /** @return list<string> */
     private static function scalarList(mixed $value): array
     {
         if (! is_array($value)) {
@@ -542,6 +638,7 @@ final class ClinicalAiPresentation
         return null;
     }
 
+    /** @param list<string|null> $sections */
     private static function joinSections(array $sections): ?string
     {
         $sections = array_values(array_filter(

@@ -98,3 +98,5 @@ Artisan::command('knowledge:storage-cleanup', function (ScheduleKnowledgeStorage
 })->purpose('Dispatch pending Knowledge storage cleanup operations with crash-safe retries.');
 
 Schedule::command('knowledge:storage-cleanup')->everyMinute()->withoutOverlapping()->onOneServer();
+
+Schedule::command('storage:health')->everyTenMinutes()->withoutOverlapping()->onOneServer();

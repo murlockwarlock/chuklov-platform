@@ -147,6 +147,8 @@ final class NormalizeUploadedImage
             return true;
         }
 
+        $probe = null;
+
         try {
             $probe = new \Imagick;
             $probe->readImage($path);
@@ -186,7 +188,7 @@ final class NormalizeUploadedImage
 
             return false;
         } catch (Throwable) {
-            if (isset($probe) && $probe instanceof \Imagick) {
+            if ($probe !== null) {
                 $probe->clear();
                 $probe->destroy();
             }
@@ -195,7 +197,7 @@ final class NormalizeUploadedImage
         }
     }
 
-    private function canonicalMimeType(string $mimeType): ?string
+    private function canonicalMimeType(string $mimeType): string
     {
         return match (strtolower($mimeType)) {
             'image/jpg', 'image/pjpeg', 'image/x-jpeg' => 'image/jpeg',
@@ -235,7 +237,7 @@ final class NormalizeUploadedImage
         $mimeType = finfo_file($finfo, $path);
         unset($finfo);
 
-        return is_string($mimeType) ? $this->canonicalMimeType($mimeType) ?? 'application/octet-stream' : 'application/octet-stream';
+        return is_string($mimeType) ? $this->canonicalMimeType($mimeType) : 'application/octet-stream';
     }
 
     private function sniffMimeTypeFromContents(string $contents): string
@@ -248,7 +250,7 @@ final class NormalizeUploadedImage
         $mimeType = finfo_buffer($finfo, $contents);
         unset($finfo);
 
-        return is_string($mimeType) ? $this->canonicalMimeType($mimeType) ?? 'application/octet-stream' : 'application/octet-stream';
+        return is_string($mimeType) ? $this->canonicalMimeType($mimeType) : 'application/octet-stream';
     }
 
     private function invalid(?Throwable $previous = null): ImageNormalizationException

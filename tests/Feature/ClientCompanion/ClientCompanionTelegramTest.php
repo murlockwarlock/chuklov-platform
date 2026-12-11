@@ -58,7 +58,7 @@ final class ClientCompanionTelegramTest extends TestCase
         self::assertSame(1, Conversation::query()->where('client_id', $this->client->getKey())->count());
         self::assertSame(2, CompanionTurn::query()->where('client_id', $this->client->getKey())->count());
         self::assertSame(2, ConversationMessage::query()->where('client_id', $this->client->getKey())->count());
-        $bot->assertNoReply();
+        $bot->assertCalled('sendMessage', 0);
     }
 
     public function test_verified_private_text_refreshes_a_telegram_username_without_replacing_the_identity(): void
@@ -163,9 +163,9 @@ final class ClientCompanionTelegramTest extends TestCase
         $bot = $this->fakeBot(810006, ChatType::PRIVATE, 910006);
         $callback = 'cc:retry:'.$failure->getKey();
         $bot->hearCallbackQueryData($callback)->reply();
-        $bot->assertReply('answerCallbackQuery', ['text' => 'Повторяю запрос…'], 0);
+        $bot->assertReply('answerCallbackQuery', ['text' => 'Повторяю запрос…'], 2);
         $bot->hearCallbackQueryData($callback)->reply();
-        $bot->assertReply('answerCallbackQuery', ['text' => 'Запрос уже обрабатывается.'], 0);
+        $bot->assertReply('answerCallbackQuery', ['text' => 'Запрос уже обрабатывается.'], 2);
 
         self::assertSame(CompanionTurnStatus::Pending, $turn->fresh()->status);
         self::assertSame(2, CompanionTurnAttempt::query()->where('turn_id', $turn->getKey())->count());

@@ -21,8 +21,8 @@ class ImportSurveyDefinition extends Command
         $organization = Organization::query()->findOrFail((int) $this->option('organization'));
         $user = User::query()->findOrFail((int) $this->option('user'));
         app(OrganizationContext::class)->set($organization);
-        $path = (string) $this->argument('file');
-        if (! File::isFile($path)) {
+        $path = $this->argument('file');
+        if (! is_string($path) || ! File::isFile($path)) {
             $this->error('Файл определения не найден.');
 
             return self::FAILURE;
@@ -35,14 +35,16 @@ class ImportSurveyDefinition extends Command
 
             return self::FAILURE;
         }
-        if (! is_array($data)) {
+        if (! is_array($data) || array_is_list($data)) {
             $this->error('Корень файла должен быть объектом.');
 
             return self::FAILURE;
         }
 
+        /** @var array<string, mixed> $data */
         $definition = $create->handle($user, $data);
-        $this->info('Создан черновик опросника: '.$definition->title);
+        $title = $definition->getAttribute('title');
+        $this->info('Создан черновик опросника: '.(is_string($title) ? $title : 'без названия'));
 
         return self::SUCCESS;
     }

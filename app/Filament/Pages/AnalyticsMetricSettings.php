@@ -229,7 +229,7 @@ final class AnalyticsMetricSettings extends LocalizedPage
                         ->collapsed()
                         ->reorderable()
                         ->reorderableWithButtons()
-                        ->itemLabel(fn (array $state): ?string => self::metricItemLabel($state))
+                        ->itemLabel(fn (array $state): string => self::metricItemLabel($state))
                         ->columnSpanFull(),
                 ])
                 ->columns(['default' => 1, 'sm' => 2])
@@ -355,6 +355,7 @@ final class AnalyticsMetricSettings extends LocalizedPage
         }
     }
 
+    /** @param array<string, mixed> $state */
     private static function metricItemLabel(array $state): string
     {
         $name = trim((string) ($state['name'] ?? ''));

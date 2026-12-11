@@ -6,6 +6,7 @@ use Carbon\Exceptions\InvalidFormatException;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 final readonly class CreateSessionCommand
@@ -25,6 +26,8 @@ final readonly class CreateSessionCommand
         public ?array $pains = null,
         public ?string $subjectiveFeelings = null,
         public ?string $visualPostureDiagnostics = null,
+        /** @var array<string, mixed>|null */
+        public ?array $measurements = null,
         /** @var array<int, mixed>|null */
         public ?array $testResults = null,
         /** @var array<int, mixed>|null */
@@ -32,6 +35,10 @@ final readonly class CreateSessionCommand
         /** @var array<int, mixed>|null */
         public ?array $causeIds = null,
         public bool $causesManualOverride = false,
+        public ?string $therapistNotes = null,
+        /** @var array<int, mixed>|null */
+        public ?array $protocolSteps = null,
+        public ?string $creationToken = null,
     ) {}
 
     /**
@@ -48,6 +55,13 @@ final readonly class CreateSessionCommand
             ]),
         };
 
+        $creationToken = $data['creation_token'] ?? null;
+        if ($creationToken !== null && (! is_string($creationToken) || ! Str::isUuid($creationToken))) {
+            throw ValidationException::withMessages([
+                'creation_token' => 'The session creation token must be a valid UUID.',
+            ]);
+        }
+
         return new self(
             specialistId: isset($data['specialist_id']) && is_numeric($data['specialist_id']) ? (int) $data['specialist_id'] : 0,
             occurredAt: $occurredAt,
@@ -62,10 +76,14 @@ final readonly class CreateSessionCommand
             pains: array_key_exists('pains', $data) && is_array($data['pains']) ? array_values($data['pains']) : null,
             subjectiveFeelings: self::optionalTrimmedString($data, 'subjective_feelings'),
             visualPostureDiagnostics: self::optionalTrimmedString($data, 'visual_posture_diagnostics'),
+            measurements: array_key_exists('measurements', $data) && is_array($data['measurements']) ? $data['measurements'] : null,
             testResults: array_key_exists('test_results', $data) && is_array($data['test_results']) ? array_values($data['test_results']) : null,
             rootCauses: array_key_exists('root_causes', $data) && is_array($data['root_causes']) ? array_values($data['root_causes']) : null,
             causeIds: array_key_exists('cause_ids', $data) && is_array($data['cause_ids']) ? array_values($data['cause_ids']) : null,
             causesManualOverride: filter_var($data['causes_manual_override'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            therapistNotes: self::optionalTrimmedString($data, 'therapist_notes'),
+            protocolSteps: array_key_exists('protocol_steps', $data) && is_array($data['protocol_steps']) ? array_values($data['protocol_steps']) : null,
+            creationToken: $creationToken,
         );
     }
 

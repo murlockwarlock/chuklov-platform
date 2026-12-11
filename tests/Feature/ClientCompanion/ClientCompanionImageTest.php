@@ -91,6 +91,10 @@ final class ClientCompanionImageTest extends TestCase
         $bot = FakeNutgram::instance(null, [
             new Response(200, [], json_encode([
                 'ok' => true,
+                'result' => ['total_count' => 0, 'photos' => []],
+            ], JSON_THROW_ON_ERROR)),
+            new Response(200, [], json_encode([
+                'ok' => true,
                 'result' => [
                     'file_id' => 'file-id',
                     'file_unique_id' => 'file-unique-id',

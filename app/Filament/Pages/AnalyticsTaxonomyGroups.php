@@ -102,7 +102,7 @@ final class AnalyticsTaxonomyGroups extends LocalizedPage
                         ->reorderableWithButtons()
                         ->collapsible()
                         ->collapsed()
-                        ->itemLabel(fn (array $state): ?string => self::groupItemLabel($state))
+                        ->itemLabel(fn (array $state): string => self::groupItemLabel($state))
                         ->addActionLabel(__('Добавить группу'))
                         ->columnSpanFull(),
                 ])
@@ -153,6 +153,7 @@ final class AnalyticsTaxonomyGroups extends LocalizedPage
         }
     }
 
+    /** @param array<string, mixed> $state */
     private static function groupItemLabel(array $state): string
     {
         $name = trim((string) ($state['name'] ?? ''));

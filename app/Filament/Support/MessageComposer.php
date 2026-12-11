@@ -120,7 +120,7 @@ final class MessageComposer
         $messageComponents[] = $bodyEditor
             ->maxLength(100000)
             ->live(debounce: 300)
-            ->helperText($compact ? null : __($bodyHelper))
+            ->helperText($compact ? null : (string) __($bodyHelper))
             ->columnSpanFull()
             ->visible(fn (Get $get): bool => self::bodyIsEditable($get, $deliveryModeField, $allowSavedTemplates, $messageModeField))
             ->required(fn (Get $get): bool => ! $compact && self::bodyIsEditable($get, $deliveryModeField, $allowSavedTemplates, $messageModeField))
@@ -185,7 +185,7 @@ final class MessageComposer
             ->afterStateUpdated(function (Set $set): void {
                 $set('remove_media', false);
             })
-            ->helperText($compact ? null : __($mediaHelperText ?? 'Фото до 10 МБ; MP4 и другие файлы до 50 МБ. От 2 до 10 фото или видео одного типа отправятся альбомом Telegram.'))
+            ->helperText($compact ? null : (string) __($mediaHelperText ?? 'Фото до 10 МБ; MP4 и другие файлы до 50 МБ. От 2 до 10 фото или видео одного типа отправятся альбомом Telegram.'))
             ->columnSpanFull();
         if ($mediaAcceptedFileTypes !== null) {
             $fileUpload
@@ -299,13 +299,13 @@ final class MessageComposer
         }
 
         return [
-            Section::make($compact ? null : __('Сообщение'))
+            Section::make(__('Сообщение'))
                 ->schema($messageComponents)
                 ->columns(1)
                 ->compact($compact)
                 ->columnSpanFull(),
-            Section::make($compact ? null : __($mediaSectionTitle))
-                ->description($compact ? null : __($mediaSectionDescription ?? 'Можно отправить только медиа, медиа с подписью или текст и медиа в выбранном порядке. Telegram ограничивает подпись 1024 символами, текст — 4096.'))
+            Section::make((string) __($mediaSectionTitle))
+                ->description((string) __($mediaSectionDescription ?? 'Можно отправить только медиа, медиа с подписью или текст и медиа в выбранном порядке. Telegram ограничивает подпись 1024 символами, текст — 4096.'))
                 ->schema($mediaComponents)
                 ->compact($compact)
                 ->columnSpanFull(),

@@ -133,7 +133,7 @@ final class PaymentScenarioNotificationsTest extends TestCase
         $surveyMessage = collect($telegram->messages)->first(
             fn ($message): bool => str_contains(
                 mb_strtolower($message->body),
-                mb_strtolower($locale === 'en' ? 'Diagnostic check' : 'диагностический тест'),
+                mb_strtolower($locale === 'en' ? 'Testing is available' : 'Доступно тестирование'),
             ),
         );
         self::assertNotNull($surveyMessage);

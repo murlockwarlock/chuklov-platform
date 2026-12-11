@@ -8,16 +8,16 @@ use App\Modules\AI\Domain\Enums\AiRunStatus;
 use App\Modules\AI\Domain\Enums\ClinicalSynthesizerWorkflow;
 use App\Modules\AI\Domain\Enums\HumanReviewStatus;
 use App\Modules\AI\Domain\Models\AiRun;
-use App\Modules\Attachments\Domain\Enums\AttachmentType;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\MedicalProfiles\Domain\Contracts\MedicalEncryptorInterface;
 use App\Modules\MedicalProfiles\Domain\Models\MedicalProfile;
+use App\Modules\Services\Domain\Models\Service;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
-use App\Modules\Sessions\Domain\Models\MedicalSessionAttachment;
 use App\Modules\Surveys\Application\SurveyComparisonPresentation;
 use App\Modules\Surveys\Domain\Models\SurveyAttempt;
 use App\Modules\Surveys\Domain\Models\SurveyComparison;
 use App\Support\SupportedLocale;
+use Illuminate\Database\Eloquent\Builder;
 use Throwable;
 
 final readonly class ListClientHealthOverview
@@ -68,18 +68,8 @@ final readonly class ListClientHealthOverview
             ->orderByDesc('id')
             ->limit(50)
             ->get();
-        $sessionIds = $sessions->modelKeys();
-        $attachments = $sessionIds === []
-            ? collect()
-            : MedicalSessionAttachment::query()
-                ->where('organization_id', $organizationId)
-                ->where('client_id', $clientId)
-                ->whereIn('medical_session_id', $sessionIds)
-                ->with('attachment:id,organization_id,client_id,attachment_type,original_filename,mime_type,size_bytes,created_at')
-                ->orderByDesc('id')
-                ->get();
 
-        return $sessions->map(function (MedicalSession $session) use ($organizationId, $locale, $attachments): array {
+        $items = $sessions->map(function (MedicalSession $session) use ($organizationId, $locale): array {
             $result = null;
             try {
                 $result = $this->safeText($this->encryptor->decryptField(
@@ -96,23 +86,16 @@ final readonly class ListClientHealthOverview
             return [
                 'id' => (int) $session->getKey(),
                 'clientId' => (int) $session->client_id,
-                'occurredAt' => $session->occurred_at?->toIso8601String(),
+                'occurredAt' => $session->occurred_at->toIso8601String(),
                 'service' => $service === null ? null : $this->localizedServiceName($service, $locale),
-                'specialist' => $session->specialist?->display_name,
+                'specialist' => $session->specialist->display_name,
                 'result' => $result,
-                'attachments' => $attachments
-                    ->where('medical_session_id', $session->getKey())
-                    ->filter(fn (MedicalSessionAttachment $link): bool => $link->attachment?->attachment_type === AttachmentType::PosturePhoto)
-                    ->map(fn (MedicalSessionAttachment $link): array => [
-                        'filename' => $link->attachment->original_filename,
-                        'mimeType' => $link->attachment->mime_type,
-                        'sizeBytes' => (int) $link->attachment->size_bytes,
-                        'createdAt' => $link->attachment->created_at?->toIso8601String(),
-                    ])
-                    ->values()
-                    ->all(),
+                'attachments' => [],
             ];
         })->values()->all();
+
+        /** @var list<array<string, mixed>> $items */
+        return $items;
     }
 
     /** @return list<array<string, mixed>> */
@@ -141,7 +124,7 @@ final readonly class ListClientHealthOverview
             ->get()
             ->keyBy('id');
 
-        return $comparisons->map(function (SurveyComparison $comparison) use ($attempts, $locale): array {
+        $items = $comparisons->map(function (SurveyComparison $comparison) use ($attempts, $locale): array {
             $current = $attempts->get($comparison->current_attempt_id);
             $previous = $attempts->get($comparison->previous_attempt_id);
             $presentation = $this->comparisonPresentation->handle($comparison, $current, $previous, $locale);
@@ -152,6 +135,9 @@ final readonly class ListClientHealthOverview
                 ...$presentation,
             ];
         })->values()->all();
+
+        /** @var list<array<string, mixed>> $items */
+        return $items;
     }
 
     /** @return array<string, mixed>|null */
@@ -207,7 +193,18 @@ final readonly class ListClientHealthOverview
             ->where('client_id', $clientId)
             ->where('status', AiRunStatus::Succeeded->value)
             ->whereIn('human_review_status', [HumanReviewStatus::Accepted->value, HumanReviewStatus::EditedAndAccepted->value])
-            ->whereIn('capability', [AiCapability::PostureAnalysis->value, AiCapability::ClinicalSynthesizer->value])
+            ->where(function (Builder $query): void {
+                $query
+                    ->where('capability', AiCapability::PostureAnalysis->value)
+                    ->orWhere(function (Builder $synthesis): void {
+                        $synthesis
+                            ->where('capability', AiCapability::ClinicalSynthesizer->value)
+                            ->whereIn('workflow_key', [
+                                ClinicalSynthesizerWorkflow::Summary->value,
+                                ClinicalSynthesizerWorkflow::CourseReport->value,
+                            ]);
+                    });
+            })
             ->exists();
     }
 
@@ -251,14 +248,15 @@ final readonly class ListClientHealthOverview
         }
 
         try {
-            $decoded = json_decode(
-                $this->encryptor->decryptField(
-                    (int) $run->organization_id,
-                    $payload->encrypted_output_payload,
-                    (int) $payload->encryption_key_version,
-                ),
-                true,
+            $decrypted = $this->encryptor->decryptField(
+                (int) $run->organization_id,
+                $payload->encrypted_output_payload,
+                (int) $payload->encryption_key_version,
             );
+            if (! is_string($decrypted)) {
+                return null;
+            }
+            $decoded = json_decode($decrypted, true);
         } catch (Throwable) {
             return null;
         }
@@ -277,7 +275,7 @@ final readonly class ListClientHealthOverview
             }
         }
 
-        return array_values(array_slice($items, 0, 12));
+        return array_slice($items, 0, 12);
     }
 
     private function localizedValue(mixed $value, string $locale): mixed
@@ -307,7 +305,7 @@ final readonly class ListClientHealthOverview
         return $value === null ? null : trim($value);
     }
 
-    private function localizedServiceName(object $service, string $locale): string
+    private function localizedServiceName(Service $service, string $locale): string
     {
         $primary = $locale === 'en' ? 'name_en' : 'name_ru';
         $secondary = $locale === 'en' ? 'name_ru' : 'name_en';

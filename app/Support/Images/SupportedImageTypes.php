@@ -4,6 +4,7 @@ namespace App\Support\Images;
 
 final class SupportedImageTypes
 {
+    /** @return list<string> */
     public static function acceptedMimeTypes(): array
     {
         return [

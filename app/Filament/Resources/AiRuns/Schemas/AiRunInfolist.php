@@ -210,10 +210,13 @@ class AiRunInfolist
                                     ->markdown(),
                                 TextEntry::make('protected_trace_review')
                                     ->label(__('Проверка специалиста'))
-                                    ->state(fn (AiRun $record): string => self::traceText($record, static fn (AiRunProtectedTraceData $trace): string => implode("\n\n", array_filter([
-                                        $trace->humanReviewNotes !== null ? __('Заметки: :notes', ['notes' => $trace->humanReviewNotes]) : null,
-                                        $trace->humanEditedOutput !== null ? __('Исправленный результат: :result', ['result' => $trace->humanEditedOutput]) : null,
-                                    ])) ?: __('Дополнительных заметок нет.')))
+                                    ->state(fn (AiRun $record): string => self::traceText(
+                                        $record,
+                                        static fn (AiRunProtectedTraceData $trace): string => implode("\n\n", array_filter([
+                                            $trace->humanReviewNotes !== null ? (string) __('Заметки: :notes', ['notes' => $trace->humanReviewNotes]) : null,
+                                            $trace->humanEditedOutput !== null ? (string) __('Исправленный результат: :result', ['result' => $trace->humanEditedOutput]) : null,
+                                        ], static fn (?string $value): bool => $value !== null)) ?: __('Дополнительных заметок нет.'),
+                                    ))
                                     ->columnSpanFull()
                                     ->wrap()
                                     ->markdown(),

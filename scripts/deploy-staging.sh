@@ -52,7 +52,7 @@ fi
 
 revision="${1:-}"
 expected_revision="${2:-}"
-deployment_ref="${STAGING_DEPLOY_REF:-origin/main}"
+deployment_ref="${STAGING_DEPLOY_REF_OVERRIDE:-${STAGING_DEPLOY_REF:-origin/main}}"
 
 if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
     echo "Usage: scripts/deploy-staging.sh <40-character-revision> [expected-current-revision]" >&2
@@ -251,6 +251,7 @@ current_qa_overlay="$previous_qa_overlay"
 candidate_qa_overlay="$root/releases/$revision/$qa_overlay_name"
 snapshot="$backups/predeploy-$revision"
 database_backup="$backups/postgresql-before-$revision.dump"
+storage_backup="$backups/storage-before-$revision.tar"
 compose_backup="$backups/compose-before-$revision.yml"
 
 assert_redis_queue_environment() {
@@ -635,6 +636,15 @@ echo "Isolated Compose project and app binding verified."
     pg_restore -l < "$database_backup" > /dev/null
 chmod 0600 "$database_backup"
 echo "Staging PostgreSQL backup created and validated."
+if [[ ! -d "$root/shared/storage/app" ]]; then
+    echo "Staging application storage is missing: $root/shared/storage/app" >&2
+    exit 1
+fi
+tar -cf "$storage_backup.tmp" -C "$root/shared/storage" app
+tar -tf "$storage_backup.tmp" > /dev/null
+mv -f -- "$storage_backup.tmp" "$storage_backup"
+chmod 0600 "$storage_backup"
+echo "Staging user-file backup created and validated."
 cp -a "$compose" "$compose_backup"
 chmod 0600 "$compose_backup"
 
@@ -642,6 +652,30 @@ install -d -m 0750 "$release"
 tar -xf "$archive" -C "$release"
 printf '%s\n' "$revision" > "$release/REVISION"
 ln -s /app/storage/app/public "$release/public/storage"
+
+prepare_runtime_paths() {
+    local runtime_path
+
+    for runtime_path in \
+        "$root/shared/storage/app/private" \
+        "$root/shared/storage/app/public" \
+        "$root/shared/storage/framework/cache/data" \
+        "$root/shared/storage/framework/sessions" \
+        "$root/shared/storage/framework/views" \
+        "$root/shared/storage/framework/tmp" \
+        "$root/shared/storage/framework/nginx/client" \
+        "$root/shared/storage/framework/nginx/proxy" \
+        "$root/shared/storage/framework/nginx/fastcgi" \
+        "$root/shared/storage/framework/nginx/uwsgi" \
+        "$root/shared/storage/framework/nginx/scgi" \
+        "$root/shared/storage/inertia-devtools" \
+        "$root/shared/storage/logs" \
+        "$root/shared/bootstrap-cache"; do
+        install -d -m 0770 -o 33 -g 33 "$runtime_path"
+    done
+}
+
+prepare_runtime_paths
 
 docker build -t "chuklov-staging-app:$revision" -f "$release/docker/php/Dockerfile" "$release"
 candidate_build_cache="$(mktemp -d)"
@@ -890,20 +924,7 @@ runtime_compose=(docker compose --project-name "$project" --env-file "$environme
 "${runtime_compose[@]}" run --rm --no-deps app php artisan schedule:clear-cache < /dev/null
 
 prepare_runtime_ownership() {
-    local runtime_path
-
-    for runtime_path in \
-        "$root/shared/storage/app/private" \
-        "$root/shared/storage/app/public" \
-        "$root/shared/storage/framework/cache/data" \
-        "$root/shared/storage/framework/sessions" \
-        "$root/shared/storage/framework/views" \
-        "$root/shared/storage/inertia-devtools" \
-        "$root/shared/storage/logs" \
-        "$root/shared/bootstrap-cache"; do
-        install -d -m 0770 -o 33 -g 33 "$runtime_path"
-    done
-
+    prepare_runtime_paths
     chown -R 33:33 "$root/shared/storage" "$root/shared/bootstrap-cache"
     chmod 0711 \
         "$root/shared/storage" \
@@ -914,6 +935,35 @@ prepare_runtime_ownership() {
 }
 
 prepare_runtime_ownership
+install -d -m 0700 "$backups/regular"
+backup_policy="$root/shared/.backup-policy.env"
+backup_policy_tmp="$backup_policy.tmp"
+{
+    printf 'BACKUP_DIR=%q\n' "$backups/regular"
+    printf 'BACKUP_COMPOSE_PROJECT=%q\n' "$project"
+    printf 'BACKUP_COMPOSE_FILE=%q\n' "$compose"
+    printf 'BACKUP_COMPOSE_ENV_FILE=%q\n' "$environment"
+    printf 'BACKUP_COMPOSE_QA_OVERLAY=%q\n' "$root/current/$qa_overlay_name"
+    printf 'BACKUP_STORAGE_ROOT=%q\n' "$root/shared/storage"
+    printf 'BACKUP_REQUIRE_STORAGE=1\n'
+    printf 'BACKUP_MIN_FREE_BYTES=536870912\n'
+    printf 'BACKUP_STATUS_FILE=%q\n' "$backups/regular/last-backup-status"
+    printf 'RUNTIME_TEMP_ROOT=%q\n' "$root/shared/storage/framework"
+    printf 'RUNTIME_TEMP_CLEANUP_AGE_HOURS=48\n'
+    printf 'RUNTIME_TEMP_STATUS_FILE=%q\n' "$backups/regular/runtime-cleanup-status"
+} > "$backup_policy_tmp"
+chmod 0600 "$backup_policy_tmp"
+mv -f -- "$backup_policy_tmp" "$backup_policy"
+install -m 0644 "$release/scripts/chuklov-staging-backup.service" /etc/systemd/system/chuklov-staging-backup.service
+install -m 0644 "$release/scripts/chuklov-staging-backup.timer" /etc/systemd/system/chuklov-staging-backup.timer
+install -m 0644 "$release/scripts/chuklov-staging-backup-failure.service" /etc/systemd/system/chuklov-staging-backup-failure.service
+install -m 0644 "$release/scripts/chuklov-staging-temporary-cleanup.service" /etc/systemd/system/chuklov-staging-temporary-cleanup.service
+install -m 0644 "$release/scripts/chuklov-staging-temporary-cleanup.timer" /etc/systemd/system/chuklov-staging-temporary-cleanup.timer
+install -m 0644 "$release/scripts/chuklov-staging-temporary-cleanup-failure.service" /etc/systemd/system/chuklov-staging-temporary-cleanup-failure.service
+systemctl daemon-reload
+systemctl enable --now chuklov-staging-backup.timer
+systemctl enable --now chuklov-staging-temporary-cleanup.timer
+echo "Daily staging backup and temporary cleanup timers installed and enabled."
 "${runtime_compose[@]}" up -d postgres redis < /dev/null
 "${runtime_compose[@]}" up -d --no-deps --force-recreate app horizon scheduler telegram mailpit < /dev/null
 "${runtime_compose[@]}" up -d --wait < /dev/null

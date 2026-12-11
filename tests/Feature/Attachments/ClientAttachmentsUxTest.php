@@ -5,6 +5,7 @@ namespace Tests\Feature\Attachments;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Resources\Clients\RelationManagers\ClientAttachmentsRelationManager;
 use App\Filament\Resources\Clients\RelationManagers\ClientClinicalAiRelationManager;
+use App\Filament\Resources\Clients\RelationManagers\ClientSessionPhotosRelationManager;
 use App\Filament\Support\ClinicalAiPresentation;
 use App\Models\User;
 use App\Modules\AI\Domain\Enums\AiCapability;
@@ -24,6 +25,13 @@ use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
 use App\Modules\Organizations\Domain\Enums\OrganizationRole;
 use App\Modules\Organizations\Domain\Models\Organization;
+use App\Modules\Sessions\Application\CreateSession;
+use App\Modules\Sessions\Application\DTOs\CreateSessionCommand;
+use App\Modules\Sessions\Application\LinkSessionAttachment;
+use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentGallery;
+use App\Modules\Sessions\Domain\Models\MedicalSession;
+use App\Modules\Specialists\Domain\Models\Specialist;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Facades\Filament;
@@ -72,9 +80,23 @@ final class ClientAttachmentsUxTest extends TestCase
     public function test_posture_photo_has_preview_download_and_delete_actions(): void
     {
         [$organization, $admin, $client] = $this->setupOrganizationWithClient();
+        $specialist = Specialist::factory()->forOrganization($organization)->create();
+        $sessionResult = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::parse('2026-08-16 10:00:00', 'UTC'),
+            pain: 'Тестовая боль',
+        ));
+        $session = MedicalSession::query()->findOrFail($sessionResult->id);
         $photo = $this->attachment($organization, $admin, $client, 'before.jpg', AttachmentType::PosturePhoto, 'jpg', 'image/jpeg');
+        app(LinkSessionAttachment::class)->handle(
+            $admin,
+            $session,
+            $client,
+            (int) $photo->getKey(),
+            MedicalSessionAttachmentGallery::Before,
+        );
 
-        $component = $this->mount($admin, $client);
+        $component = $this->mountPhotos($admin, $client);
 
         $component
             ->assertTableActionVisible('preview', $photo)
@@ -669,6 +691,16 @@ final class ClientAttachmentsUxTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         return Livewire::actingAs($admin)->test(ClientAttachmentsRelationManager::class, [
+            'ownerRecord' => $client,
+            'pageClass' => ViewClient::class,
+        ]);
+    }
+
+    private function mountPhotos(User $admin, Client $client): mixed
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        return Livewire::actingAs($admin)->test(ClientSessionPhotosRelationManager::class, [
             'ownerRecord' => $client,
             'pageClass' => ViewClient::class,
         ]);

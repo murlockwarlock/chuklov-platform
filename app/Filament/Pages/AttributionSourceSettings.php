@@ -120,7 +120,7 @@ final class AttributionSourceSettings extends LocalizedPage
                             ->reorderableWithButtons()
                             ->collapsible()
                             ->collapsed()
-                            ->itemLabel(fn (array $state): ?string => self::sourceItemLabel($state))
+                            ->itemLabel(fn (array $state): string => self::sourceItemLabel($state))
                             ->expandAction(fn (Action $action): Action => $action->label(__('Настроить')))
                             ->collapseAction(fn (Action $action): Action => $action->label(__('Свернуть')))
                             ->addActionLabel(__('Добавить источник'))
@@ -172,7 +172,8 @@ final class AttributionSourceSettings extends LocalizedPage
         Notification::make()->success()->title(__('Источники сохранены'))->send();
     }
 
-    private static function sourceItemLabel(array $state): ?string
+    /** @param array<string, mixed> $state */
+    private static function sourceItemLabel(array $state): string
     {
         $label = trim((string) ($state['label'] ?? ''));
         $aliases = collect((array) ($state['aliases'] ?? []))

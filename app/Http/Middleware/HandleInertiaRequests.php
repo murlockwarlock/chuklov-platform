@@ -58,6 +58,7 @@ class HandleInertiaRequests extends Middleware
                 'urls' => [
                     'home' => route('portal.home'),
                     'services' => route('portal.services.index'),
+                    'specialists' => route('portal.specialists.index'),
                     'bookings' => route('portal.bookings.index'),
                     'health' => route('portal.health'),
                     'more' => route('portal.more'),

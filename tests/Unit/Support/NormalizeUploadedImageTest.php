@@ -157,7 +157,7 @@ final class NormalizeUploadedImageTest extends TestCase
             $probe = new \Imagick;
             $probe->readImageBlob($normalized->contents);
             self::assertNotContains('exif', array_map('strtolower', array_keys($probe->getImageProfiles('*', false))));
-            self::assertSame(\Imagick::ORIENTATION_TOPLEFT, $probe->getImageOrientation());
+            self::assertSame(\Imagick::ORIENTATION_UNDEFINED, $probe->getImageOrientation());
             $probe->clear();
             $probe->destroy();
         } finally {

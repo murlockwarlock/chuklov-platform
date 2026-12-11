@@ -3,6 +3,7 @@
 namespace App\Filament\Support;
 
 use Filament\Resources\Resource as BaseResource;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -14,17 +15,19 @@ abstract class LocalizedResource extends BaseResource
 {
     public static function getNavigationLabel(): string
     {
-        return __(parent::getNavigationLabel());
+        $label = parent::getNavigationLabel();
+
+        return (string) __($label instanceof Htmlable ? $label->toHtml() : $label);
     }
 
     public static function getModelLabel(): string
     {
-        return __(parent::getModelLabel());
+        return (string) __((string) parent::getModelLabel());
     }
 
     public static function getPluralModelLabel(): string
     {
-        return __(parent::getPluralModelLabel());
+        return (string) __((string) parent::getPluralModelLabel());
     }
 
     public static function getLabel(): ?string
@@ -55,6 +58,6 @@ abstract class LocalizedResource extends BaseResource
 
     public static function getBreadcrumb(): string
     {
-        return __(parent::getBreadcrumb());
+        return (string) __((string) parent::getBreadcrumb());
     }
 }

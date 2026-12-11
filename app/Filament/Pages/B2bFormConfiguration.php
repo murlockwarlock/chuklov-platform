@@ -77,9 +77,8 @@ final class B2bFormConfiguration extends LocalizedPage
             ->whereIn('status', [B2bFormConfigurationStatus::Draft->value, B2bFormConfigurationStatus::Published->value])
             ->latest('version')
             ->first();
-        $this->publicationStatus = $configuration?->status instanceof B2bFormConfigurationStatus
-            ? $configuration->status->value
-            : (is_string($configuration?->status) ? $configuration->status : null);
+        $status = $configuration?->getRawOriginal('status');
+        $this->publicationStatus = is_string($status) ? $status : null;
         $fields = $configuration === null ? [] : (array) $configuration->getAttribute('fields');
         $this->form->fill(['fields' => $fields]);
     }
@@ -228,6 +227,7 @@ final class B2bFormConfiguration extends LocalizedPage
             : __('Перед выбором времени клиент увидит: :fields.', ['fields' => $labels->implode(', ')]);
     }
 
+    /** @param array<string, mixed> $state */
     private static function fieldItemLabel(array $state): string
     {
         $label = trim((string) ($state['label'] ?? ''));

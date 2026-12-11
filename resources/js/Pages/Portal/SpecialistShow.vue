@@ -4,13 +4,7 @@ import AppShell from '../../Components/Portal/AppShell.vue';
 import PortalPageHeader from '../../Components/Portal/PortalPageHeader.vue';
 import { usePortalLocale } from '../../composables/usePortalLocale';
 import type { PortalShell } from '../../types/portal';
-
-type Contact = {
-    type: string;
-    label: string;
-    value: string;
-    url: string;
-};
+import { formatServiceText } from '../../utils/formatServiceText';
 
 type Service = {
     id: number;
@@ -21,6 +15,12 @@ type Service = {
     priceMajor: string | null;
     priceCurrency: string | null;
     bookingUrl: string;
+};
+
+type Contact = {
+    type: string;
+    label: string;
+    value: string;
 };
 
 type Specialist = {
@@ -55,19 +55,20 @@ function initials(name: string): string {
         .map((part) => part.slice(0, 1).toUpperCase())
         .join('') || '?';
 }
+
 </script>
 
 <template>
   <AppShell
     :title="props.specialist.displayName"
     :portal="props.portal"
-    active="bookings"
+    active="more"
   >
     <section class="portal-container portal-container--narrow portal-stack portal-stack--loose">
       <PortalPageHeader
         :title="props.specialist.displayName"
         :back-href="props.urls.back"
-        :back-label="t('specialist.backToBooking')"
+        :back-label="t('common.back')"
       />
 
       <article class="portal-specialist-profile portal-panel">
@@ -133,18 +134,6 @@ function initials(name: string): string {
         </section>
 
         <section
-          v-if="props.specialist.bio"
-          class="portal-specialist-profile__section"
-        >
-          <h2 class="portal-heading portal-heading--section">
-            {{ t('specialist.about') }}
-          </h2>
-          <p class="portal-specialist-profile__text">
-            {{ props.specialist.bio }}
-          </p>
-        </section>
-
-        <section
           v-if="props.specialist.contacts.length"
           class="portal-specialist-profile__section"
         >
@@ -155,15 +144,25 @@ function initials(name: string): string {
             <a
               v-for="contact in props.specialist.contacts"
               :key="contact.type"
-              :href="contact.url"
-              class="portal-specialist-profile__contact portal-link"
-              target="_blank"
-              rel="noreferrer"
+              :href="contact.type === 'phone' ? `tel:${contact.value}` : contact.type === 'email' ? `mailto:${contact.value}` : undefined"
+              class="portal-specialist-profile__contact"
             >
               <span>{{ contact.label }}</span>
               <strong>{{ contact.value }}</strong>
             </a>
           </div>
+        </section>
+
+        <section
+          v-if="props.specialist.bio"
+          class="portal-specialist-profile__section"
+        >
+          <h2 class="portal-heading portal-heading--section">
+            {{ t('specialist.about') }}
+          </h2>
+          <p class="portal-specialist-profile__text">
+            {{ props.specialist.bio }}
+          </p>
         </section>
 
         <section
@@ -179,7 +178,7 @@ function initials(name: string): string {
               :key="service.id"
               class="portal-specialist-profile__service"
             >
-              <div class="min-w-0 portal-stack portal-stack--tight">
+              <div class="portal-specialist-profile__service-copy min-w-0 portal-stack portal-stack--tight">
                 <h3 class="portal-heading portal-heading--card">
                   {{ service.name }}
                 </h3>
@@ -187,7 +186,7 @@ function initials(name: string): string {
                   v-if="service.summary"
                   class="portal-card__summary"
                 >
-                  {{ service.summary }}
+                  {{ formatServiceText(service.summary) }}
                 </p>
               </div>
               <Link
@@ -200,18 +199,15 @@ function initials(name: string): string {
           </div>
         </section>
 
-        <div class="portal-specialist-profile__actions">
+        <div
+          v-if="props.specialist.services.length === 0"
+          class="portal-specialist-profile__actions"
+        >
           <Link
             :href="props.specialist.bookingUrl"
             class="portal-button portal-button--primary"
           >
             {{ t('specialist.book') }}
-          </Link>
-          <Link
-            :href="props.urls.services"
-            class="portal-link"
-          >
-            {{ t('specialist.services') }}
           </Link>
         </div>
       </article>

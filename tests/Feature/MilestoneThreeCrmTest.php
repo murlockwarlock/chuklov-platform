@@ -23,8 +23,10 @@ use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Identity\Domain\Models\ClientChannelIdentity;
 use App\Modules\Identity\Domain\Models\OrganizationChannelIdentity;
 use App\Modules\Organizations\Application\OrganizationContext;
+use App\Modules\Organizations\Application\SetOrganizationSetting;
 use App\Modules\Organizations\Domain\Enums\OrganizationFeature;
 use App\Modules\Organizations\Domain\Enums\OrganizationRole;
+use App\Modules\Organizations\Domain\Enums\OrganizationSettingKey;
 use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Organizations\Domain\Models\OrganizationFeatureFlag;
 use App\Modules\Organizations\Domain\Models\OrganizationMembership;
@@ -61,6 +63,11 @@ class MilestoneThreeCrmTest extends TestCase
         $admin = User::factory()->forOrganization($organization)->create();
         $this->enableFeature($organization, OrganizationFeature::ServiceCatalog);
         $this->setOrganization($organization);
+        app(SetOrganizationSetting::class)->handle(
+            $admin,
+            OrganizationSettingKey::ServiceCategories,
+            json_encode(['Equipment', 'Consultation'], JSON_THROW_ON_ERROR),
+        );
 
         $service = app(CreateService::class)->handle($admin, [
             'name' => 'Fallback catalog item',

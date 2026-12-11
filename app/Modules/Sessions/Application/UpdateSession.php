@@ -10,6 +10,7 @@ use App\Modules\Security\Application\RecordAuditEvent;
 use App\Modules\Sessions\Application\DTOs\MedicalSessionData;
 use App\Modules\Sessions\Application\DTOs\UpdateSessionCommand;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
+use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Modules\Sessions\Domain\ValueObjects\EncryptedSessionPayload;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -28,6 +29,11 @@ final readonly class UpdateSession
         private MedicalSessionTestWriter $testWriter,
         private MedicalSessionTestReader $testReader,
         private MedicalSessionCauseWriter $causeWriter,
+        private MedicalTest18SafetyMarker $test18SafetyMarker,
+        private MedicalMeasurementCalculator $measurementCalculator,
+        private MedicalVitalsSafetyMarker $vitalsSafetyMarker,
+        private MedicalSessionProtocolStepWriter $protocolStepWriter,
+        private MedicalSessionProtocolStepReader $protocolStepReader,
     ) {}
 
     public function handle(User $actor, MedicalSession $session, UpdateSessionCommand $command, ?Client $expectedClient = null): MedicalSessionData
@@ -36,6 +42,10 @@ final readonly class UpdateSession
         $orgId = (int) $organization->getKey();
 
         $this->validateCommand($command);
+
+        $requestedMeasurements = $command->measurementsProvided
+            ? $this->measurementCalculator->normalizeSession($command->measurements)
+            : null;
 
         $keyVersion = $this->keyResolver->getCurrentKeyVersion($orgId);
 
@@ -51,7 +61,7 @@ final readonly class UpdateSession
             keyVersion: $keyVersion,
         );
 
-        $result = DB::transaction(function () use ($actor, $organization, $session, $command, $encrypted, $keyVersion, $orgId): MedicalSessionData {
+        $result = DB::transaction(function () use ($actor, $organization, $session, $command, $encrypted, $requestedMeasurements, $keyVersion, $orgId): MedicalSessionData {
             /** @var MedicalSession|null $existing */
             $existing = MedicalSession::query()
                 ->where('organization_id', $orgId)
@@ -77,8 +87,12 @@ final readonly class UpdateSession
             $existingPain = $this->encryptor->decryptField($orgId, $existing->pain, $previousKeyVersion);
             $existingTests = $this->encryptor->decryptField($orgId, $existing->tests, $previousKeyVersion);
             $existingObservations = $this->encryptor->decryptField($orgId, $existing->observations, $previousKeyVersion);
+            $existingTherapistNotes = $this->encryptor->decryptField($orgId, $existing->therapist_notes, $previousKeyVersion);
             $existingSubjectiveFeelings = $this->encryptor->decryptField($orgId, $existing->subjective_feelings, $previousKeyVersion);
             $existingVisualPostureDiagnostics = $this->encryptor->decryptField($orgId, $existing->visual_posture_diagnostics, $previousKeyVersion);
+            $existingMeasurements = $this->decodeMeasurements(
+                $this->encryptor->decryptField($orgId, $existing->measurements, $previousKeyVersion),
+            );
             $existingRootCauseHypothesis = $this->encryptor->decryptField($orgId, $existing->root_cause_hypothesis, $previousKeyVersion);
             $existingProtocol = $this->encryptor->decryptField($orgId, $existing->protocol, $previousKeyVersion);
             $existingResult = $this->encryptor->decryptField($orgId, $existing->result, $previousKeyVersion);
@@ -86,6 +100,8 @@ final readonly class UpdateSession
             $painVas = $command->shouldUpdatePainVas() ? $command->painVas : $existingPainVas;
             $subjectiveFeelings = $command->shouldUpdateSubjectiveFeelings() ? $command->subjectiveFeelings : $existingSubjectiveFeelings;
             $visualPostureDiagnostics = $command->shouldUpdateVisualPostureDiagnostics() ? $command->visualPostureDiagnostics : $existingVisualPostureDiagnostics;
+            $measurements = $command->measurementsProvided ? $requestedMeasurements : $existingMeasurements;
+            $therapistNotes = $command->therapistNotesProvided ? $command->therapistNotes : $existingTherapistNotes;
             $encryptedPainVas = $this->encryptor->encryptField(
                 $orgId,
                 $painVas === null ? null : (string) $painVas,
@@ -97,8 +113,10 @@ final readonly class UpdateSession
                     'pain' => $existingPain,
                     'tests' => $existingTests,
                     'observations' => $existingObservations,
+                    'therapist_notes' => $existingTherapistNotes,
                     'subjective_feelings' => $existingSubjectiveFeelings,
                     'visual_posture_diagnostics' => $existingVisualPostureDiagnostics,
+                    'measurements' => $existingMeasurements,
                     'root_cause_hypothesis' => $existingRootCauseHypothesis,
                     'protocol' => $existingProtocol,
                     'result' => $existingResult,
@@ -107,14 +125,29 @@ final readonly class UpdateSession
                 command: $command,
                 painVas: $painVas,
             );
+            if ($command->therapistNotesProvided && $existingTherapistNotes !== $therapistNotes) {
+                $updatedFields[] = 'therapist_notes';
+            }
+            if ($command->measurementsProvided && $existingMeasurements !== $measurements) {
+                $updatedFields[] = 'measurements';
+            }
+            if ($command->protocolStepsProvided) {
+                $updatedFields[] = 'protocol_steps';
+            }
 
             $existing->forceFill([
                 'pain' => $encrypted->encryptedPain,
                 'pain_vas' => $encryptedPainVas,
                 'tests' => $encrypted->encryptedTests,
                 'observations' => $encrypted->encryptedObservations,
+                'therapist_notes' => $this->encryptor->encryptField($orgId, $therapistNotes, $keyVersion),
                 'subjective_feelings' => $this->encryptor->encryptField($orgId, $subjectiveFeelings, $keyVersion),
                 'visual_posture_diagnostics' => $this->encryptor->encryptField($orgId, $visualPostureDiagnostics, $keyVersion),
+                'measurements' => $this->encryptor->encryptField(
+                    $orgId,
+                    $measurements === null ? null : json_encode($measurements, JSON_THROW_ON_ERROR),
+                    $keyVersion,
+                ),
                 'root_cause_hypothesis' => $encrypted->encryptedRootCauseHypothesis,
                 'protocol' => $encrypted->encryptedProtocol,
                 'result' => $encrypted->encryptedResult,
@@ -123,10 +156,16 @@ final readonly class UpdateSession
                     : (bool) $existing->causes_manual_override,
                 'encryption_key_version' => $keyVersion,
             ]);
+            if ($existing->status->value === 'completed' && $updatedFields !== []) {
+                $existing->edited_at = now();
+            }
             $existing->save();
 
             if ($command->painsProvided) {
                 $this->painWriter->replace($existing, $command->pains ?? [], $keyVersion);
+            }
+            if ($command->protocolStepsProvided) {
+                $this->protocolStepWriter->replace($existing, $command->protocolSteps ?? [], $keyVersion);
             }
             if ($command->testResultsProvided) {
                 $existingSessionCauseIds = $command->causesManualOverrideProvided
@@ -139,6 +178,7 @@ final readonly class UpdateSession
                     $keyVersion,
                     $existingSessionCauseIds,
                 );
+                $this->syncTest18SafetyMarker($actor, $existing, $command->testResults ?? []);
             } elseif ($command->rootCausesProvided) {
                 $existingSessionCauseIds = $command->causesManualOverrideProvided
                     ? ($command->causesManualOverride ? ($command->causeIds ?? []) : [])
@@ -156,6 +196,9 @@ final readonly class UpdateSession
                     $command->causeIds ?? [],
                     $command->causesManualOverrideProvided ? $command->causesManualOverride : (bool) $existing->causes_manual_override,
                 );
+            }
+            if ($command->measurementsProvided) {
+                $this->vitalsSafetyMarker->sync($actor, $existing, $measurements);
             }
 
             $this->audit->handle(
@@ -191,10 +234,16 @@ final readonly class UpdateSession
                 pains: $this->painReader->forSession($existing),
                 subjectiveFeelings: $subjectiveFeelings,
                 visualPostureDiagnostics: $visualPostureDiagnostics,
+                measurements: $measurements,
                 testResults: $this->testReader->tests($existing),
                 rootCauses: $this->testReader->rootCauses($existing),
                 causes: $this->testReader->causes($existing),
                 causesManualOverride: (bool) $existing->causes_manual_override,
+                therapistNotes: $therapistNotes,
+                protocolSteps: $this->protocolStepReader->forSession($existing),
+                status: (string) $existing->status->value,
+                completedAt: $existing->completed_at,
+                editedAt: $existing->edited_at,
             );
         });
 
@@ -209,6 +258,7 @@ final readonly class UpdateSession
             'pain' => $command->pain,
             'tests' => $command->tests,
             'observations' => $command->observations,
+            'therapist_notes' => $command->therapistNotes,
             'subjective_feelings' => $command->subjectiveFeelings,
             'visual_posture_diagnostics' => $command->visualPostureDiagnostics,
             'root_cause_hypothesis' => $command->rootCauseHypothesis,
@@ -276,6 +326,9 @@ final readonly class UpdateSession
         if ($command->causesProvided || $command->causesManualOverrideProvided) {
             $fields[] = 'causes';
         }
+        if ($command->protocolStepsProvided) {
+            $fields[] = 'protocol_steps';
+        }
 
         return $fields;
     }
@@ -283,5 +336,41 @@ final readonly class UpdateSession
     private function painVas(?string $value): ?int
     {
         return $value !== null && preg_match('/^-?\d+$/D', $value) === 1 ? (int) $value : null;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function decodeMeasurements(?string $value): ?array
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $decoded = json_decode($value, true);
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    /** @param array<int, mixed> $testResults */
+    private function syncTest18SafetyMarker(User $actor, MedicalSession $session, array $testResults): void
+    {
+        $definitionId = MedicalTestDefinition::query()
+            ->where('organization_id', $session->organization_id)
+            ->where('key', 'medical_test_018')
+            ->value('id');
+        if ($definitionId === null) {
+            return;
+        }
+
+        foreach ($testResults as $result) {
+            if (! is_array($result) || (int) ($result['test_id'] ?? 0) !== (int) $definitionId) {
+                continue;
+            }
+            $structured = $result['structured'] ?? $result['structured_payload'] ?? null;
+            if (is_array($structured)) {
+                $this->test18SafetyMarker->handleFromResult($actor, $session, $structured);
+            }
+
+            return;
+        }
     }
 }

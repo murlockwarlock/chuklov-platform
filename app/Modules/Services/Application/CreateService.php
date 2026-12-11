@@ -8,6 +8,7 @@ use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Application\OrganizationFeatureGate;
 use App\Modules\Organizations\Domain\Enums\OrganizationFeature;
 use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
+use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Security\Application\RecordAuditEvent;
 use App\Modules\Services\Domain\Contracts\ServiceMediaStorageInterface;
 use App\Modules\Services\Domain\Models\Service;
@@ -72,6 +73,7 @@ class CreateService
             'payment_policy' => $paymentPolicy,
             'payment_requirement' => $paymentRequirement,
         ];
+        $this->validateCategory($organization, $attributes['category'] ?? null);
         $uploadedFile = $this->uploadedFile($attributes);
         $removeImage = (bool) ($attributes['remove_image'] ?? false);
         unset($attributes['service_image'], $attributes['remove_image']);
@@ -172,6 +174,16 @@ class CreateService
     private function hasValue(mixed $value): bool
     {
         return is_string($value) && trim($value) !== '';
+    }
+
+    private function validateCategory(Organization $organization, mixed $category): void
+    {
+        if ($category === null || $category === '') {
+            return;
+        }
+        if (! is_string($category) || ! in_array(trim($category), app(ServiceCategoryCatalog::class)->values($organization), true)) {
+            throw ValidationException::withMessages(['category' => ['Выберите категорию из списка администратора.']]);
+        }
     }
 
     private function discard(int $organizationId, ?string $path): void

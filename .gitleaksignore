@@ -24,3 +24,27 @@ c9a8c2aca995944925d9808dbdae054e87f7f812:app/Modules/Scenarios/Application/Ensur
 7a5db0cab8924342602c5f3c8e921daec2d3a524:tests/Feature/PortalBookingRemediationTest.php:generic-api-key:534
 ed0cc38e09534cc4eb25695bf857c2b3b6de90f8:tests/Feature/PortalBookingRemediationTest.php:generic-api-key:463
 ed0cc38e09534cc4eb25695bf857c2b3b6de90f8:tests/Feature/PortalBookingRemediationTest.php:generic-api-key:509
+
+# Deterministic medical catalog identifiers and tenant-scoped query keys, not credentials.
+c22415789f88112e548739119178900490ecc6a2:database/migrations/2026_12_09_120000_apply_stage1_catalog_05_12.php:generic-api-key:70
+935e143d5d781f316591f668a162e2801900c622:tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:79
+935e143d5d781f316591f668a162e2801900c622:database/migrations/2026_11_17_100000_add_medical_stage1b_delta.php:generic-api-key:152
+59fc573e52bfa7788f5e0684e1cebb8a213f8e07:app/Modules/Sessions/Application/CreateSession.php:generic-api-key:285
+59fc573e52bfa7788f5e0684e1cebb8a213f8e07:app/Modules/Sessions/Application/UpdateSession.php:generic-api-key:323
+59fc573e52bfa7788f5e0684e1cebb8a213f8e07:tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:43
+59fc573e52bfa7788f5e0684e1cebb8a213f8e07:tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:108
+
+# Historical framework configuration example contains a placeholder, not a credential.
+7f9b2052c3a6e3cc7d5218d34fd65a59c74af7ca:.agents/skills/laravel-best-practices/rules/config.md:generic-api-key:30
+
+# The same deterministic identifiers in the sanitized Docker build context.
+/scan/app/Modules/Sessions/Application/CreateSession.php:generic-api-key:299
+/scan/app/Modules/Sessions/Application/UpdateSession.php:generic-api-key:358
+/scan/database/migrations/2026_11_17_100000_add_medical_stage1b_delta.php:generic-api-key:152
+/scan/database/migrations/2026_12_09_120000_apply_stage1_catalog_05_12.php:generic-api-key:70
+/scan/tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:55
+/scan/tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:78
+/scan/tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:132
+
+# Deterministic medical catalog key in the synchronized regression test, not a credential.
+ed7d16b3bffce55a20d0850a8b5d655560c5a5b9:tests/Feature/MedicalClinicalCatalogStage1BTest.php:generic-api-key:79

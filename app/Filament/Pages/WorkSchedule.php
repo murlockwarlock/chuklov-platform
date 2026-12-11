@@ -57,7 +57,7 @@ final class WorkSchedule extends LocalizedPage
 
     public string $overrideType = 'working';
 
-    /** @var list<array{start_time: string, end_time: string}> */
+    /** @var list<array{start_time?: string|null, end_time?: string|null}> */
     public array $overrideIntervals = [];
 
     public string $overrideReason = '';

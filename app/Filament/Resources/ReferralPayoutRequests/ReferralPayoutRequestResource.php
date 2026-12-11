@@ -34,7 +34,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
-/** @extends resource<ReferralPayoutRequest> */
+/** @extends LocalizedResource<ReferralPayoutRequest> */
 final class ReferralPayoutRequestResource extends LocalizedResource
 {
     protected static ?string $model = ReferralPayoutRequest::class;
@@ -302,7 +302,7 @@ final class ReferralPayoutRequestResource extends LocalizedResource
     private static function partnerStatusLabel(mixed $state): string
     {
         if ($state instanceof ReferralPartnerStatus) {
-            return CrmLabel::enum($state);
+            return CrmLabel::enum($state) ?? __('Не является партнёром');
         }
 
         return CrmLabel::enum(ReferralPartnerStatus::tryFrom((string) $state)) ?? __('Не является партнёром');
@@ -345,12 +345,15 @@ final class ReferralPayoutRequestResource extends LocalizedResource
     /** @return list<array<string, string>> */
     private static function statusHistory(ReferralPayoutRequest $record): array
     {
-        return $record->events
+        $items = $record->events
             ->sortBy('occurred_at')
             ->map(function (ReferralPayoutRequestEvent $event): array {
                 $from = self::statusLabel($event->from_status);
                 $to = self::statusLabel($event->to_status);
-                $actor = $event->actor?->name ?? ($event->actor_type === 'client' ? __('Партнёр') : __('Сотрудник удалён'));
+                $eventActor = $event->actor;
+                $actor = $eventActor === null
+                    ? ($event->actor_type === 'client' ? (string) __('Партнёр') : (string) __('Сотрудник удалён'))
+                    : $eventActor->name;
                 $details = implode("\n", array_filter([
                     $event->reason,
                     $event->payment_note,
@@ -358,15 +361,18 @@ final class ReferralPayoutRequestResource extends LocalizedResource
                 ], static fn (mixed $value): bool => is_string($value) && trim($value) !== ''));
 
                 return [
-                    'transition' => $event->from_status === null
+                    'transition' => (string) ($event->from_status === null
                         ? __('Создана: :status', ['status' => $to])
-                        : __(':from → :to', ['from' => $from, 'to' => $to]),
+                        : __(':from → :to', ['from' => $from, 'to' => $to])),
                     'actor' => $actor,
-                    'occurred_at' => $event->occurred_at?->format('d.m.Y H:i') ?? '—',
+                    'occurred_at' => $event->occurred_at->format('d.m.Y H:i'),
                     'details' => $details === '' ? '—' : $details,
                 ];
             })
             ->values()
             ->all();
+
+        /** @var list<array<string, string>> $items */
+        return $items;
     }
 }

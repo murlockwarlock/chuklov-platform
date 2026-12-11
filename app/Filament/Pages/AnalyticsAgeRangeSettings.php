@@ -94,7 +94,7 @@ final class AnalyticsAgeRangeSettings extends LocalizedPage
                         ->reorderableWithButtons()
                         ->collapsible()
                         ->collapsed()
-                        ->itemLabel(fn (array $state): ?string => self::rangeItemLabel($state))
+                        ->itemLabel(fn (array $state): string => self::rangeItemLabel($state))
                         ->expandAction(fn (Action $action): Action => $action->label(__('Настроить')))
                         ->collapseAction(fn (Action $action): Action => $action->label(__('Свернуть')))
                         ->addActionLabel(__('Добавить диапазон'))
@@ -182,6 +182,7 @@ final class AnalyticsAgeRangeSettings extends LocalizedPage
             ->send();
     }
 
+    /** @param array<string, mixed> $state */
     private static function rangeItemLabel(array $state): string
     {
         $label = trim((string) ($state['label'] ?? ''));

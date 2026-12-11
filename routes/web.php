@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\AdminB2bSalesCallHostLaunchController;
 use App\Http\Controllers\AdminBroadcastMediaController;
+use App\Http\Controllers\AdminClientMedicalPdfController;
+use App\Http\Controllers\AdminClientSessionPhotoArchiveController;
 use App\Http\Controllers\AdminCompanionController;
 use App\Http\Controllers\AdminFinanceReceiptController;
 use App\Http\Controllers\AdminKnowledgeRevisionDownloadController;
@@ -11,6 +13,7 @@ use App\Http\Controllers\AiRunExportController;
 use App\Http\Controllers\CompanionExportController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\LavaWebhookController;
+use App\Http\Controllers\MedicalAudioDownloadController;
 use App\Http\Controllers\Portal\AttributionController;
 use App\Http\Controllers\Portal\AvailabilityController;
 use App\Http\Controllers\Portal\B2bController;
@@ -43,6 +46,7 @@ use App\Http\Controllers\Portal\ReferralRedirectController;
 use App\Http\Controllers\Portal\SectionController;
 use App\Http\Controllers\Portal\ServiceIndexController;
 use App\Http\Controllers\Portal\SpecialistController;
+use App\Http\Controllers\Portal\SpecialistsController;
 use App\Http\Controllers\Portal\SurveyController;
 use App\Http\Controllers\Portal\TelegramAuthenticationController;
 use App\Http\Controllers\Portal\TelegramLinkController;
@@ -70,6 +74,16 @@ Route::middleware(ResolveOrganization::class)->group(function (): void {
     Route::get('/admin/attachments/{uuid}', AdminMedicalAttachmentController::class)
         ->middleware([Authenticate::class, EnsurePrivilegedSessionIsCurrent::class])
         ->name('admin.attachments.download');
+    Route::get('/admin/clients/{client}/medical-pdf', AdminClientMedicalPdfController::class)
+        ->middleware([Authenticate::class, EnsurePrivilegedSessionIsCurrent::class])
+        ->whereNumber('client')
+        ->name('admin.clients.medical-pdf');
+    Route::get('/admin/clients/{client}/session-photos.zip', AdminClientSessionPhotoArchiveController::class)
+        ->middleware([Authenticate::class, EnsurePrivilegedSessionIsCurrent::class])
+        ->whereNumber('client')
+        ->name('admin.clients.session-photo-archive');
+    Route::get('/portal/medical-audio/{uuid}', MedicalAudioDownloadController::class)
+        ->name('portal.medical-audio.download');
     Route::get('/admin/broadcasts/{campaignId}/media/{mediaIndex}', AdminBroadcastMediaController::class)
         ->middleware([Authenticate::class, EnsurePrivilegedSessionIsCurrent::class])
         ->whereNumber(['campaignId', 'mediaIndex'])
@@ -120,6 +134,7 @@ Route::middleware(ResolveOrganization::class)->group(function (): void {
             ->name('portal.referral');
         Route::get('/', HomeController::class)->name('portal.home');
         Route::get('/portal/services', ServiceIndexController::class)->name('portal.services.index');
+        Route::get('/portal/specialists', SpecialistsController::class)->name('portal.specialists.index');
         Route::get('/gift-certificates/claim', [GiftCertificateClaimController::class, 'show'])
             ->name('gift-certificates.claim');
         Route::post('/gift-certificates/claim/preview', [GiftCertificateClaimController::class, 'preview'])
@@ -239,6 +254,7 @@ Route::middleware(ResolveOrganization::class)->group(function (): void {
             Route::post('/portal/family/invitation/accept', [PatientInvitationController::class, 'accept'])->middleware('throttle:20,1')->name('portal.family.invitation.accept');
             Route::post('/portal/profile/cities', ProfileCitiesController::class)->middleware('throttle:60,1')->name('portal.profile.cities');
             Route::post('/portal/profile', [ProfileController::class, 'update'])->name('portal.profile.update');
+            Route::post('/portal/profile/avatar', [ProfileController::class, 'avatar'])->name('portal.profile.avatar');
             Route::post('/portal/profile/currency', [ProfileController::class, 'currency'])->name('portal.profile.currency');
             Route::post('/portal/profile/consents', [ProfileController::class, 'consents'])
                 ->name('portal.profile.consents');

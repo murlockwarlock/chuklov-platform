@@ -246,6 +246,7 @@ class UpdateSpecialist
             phone: $this->value($attributes, 'phone', $fallback->phone),
             email: $this->value($attributes, 'email', $fallback->email),
             telegram: $this->value($attributes, 'telegram', $fallback->telegram),
+            instagram: $this->value($attributes, 'instagram', $fallback->instagram),
             phoneVisible: $this->value($attributes, 'phone_visible', $fallback->phone_visible),
             emailVisible: $this->value($attributes, 'email_visible', $fallback->email_visible),
             telegramVisible: $this->value($attributes, 'telegram_visible', $fallback->telegram_visible),

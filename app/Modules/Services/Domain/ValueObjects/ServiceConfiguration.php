@@ -401,7 +401,7 @@ final readonly class ServiceConfiguration
 
         $currency = strtoupper(trim($value));
 
-        if (preg_match('/^[A-Z]{3}$/', $currency) !== 1 || CurrencyCode::tryFrom($currency) === null) {
+        if (preg_match('/^[A-Z]{3,4}$/', $currency) !== 1 || CurrencyCode::tryFrom($currency) === null) {
             throw new InvalidArgumentException('The service currency is invalid.');
         }
 

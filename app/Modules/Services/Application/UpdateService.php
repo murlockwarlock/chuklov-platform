@@ -8,6 +8,7 @@ use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Application\OrganizationFeatureGate;
 use App\Modules\Organizations\Domain\Enums\OrganizationFeature;
 use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
+use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Scheduling\Application\EnsureScheduleMutationImpactAcknowledged;
 use App\Modules\Scheduling\Application\ScheduleMutationImpactCalculator;
 use App\Modules\Security\Application\RecordAuditEvent;
@@ -88,6 +89,7 @@ class UpdateService
             'payment_policy' => $paymentPolicy,
             'payment_requirement' => $paymentRequirement,
         ];
+        $this->validateCategory($organization, $attributes['category'] ?? null, $service);
         $expectedSnapshot = $attributes['expected_snapshot'] ?? null;
         foreach (['buffer_office_minutes', 'buffer_home_minutes', 'buffer_online_minutes', 'requires_medical_profile'] as $field) {
             if (! array_key_exists($field, $attributes)) {
@@ -389,6 +391,18 @@ class UpdateService
     private function hasValue(mixed $value): bool
     {
         return is_string($value) && trim($value) !== '';
+    }
+
+    private function validateCategory(Organization $organization, mixed $category, Service $service): void
+    {
+        if ($category === null || $category === '') {
+            return;
+        }
+        $category = is_string($category) ? trim($category) : null;
+        $current = trim((string) ($service->getRawOriginal('category') ?? ''));
+        if ($category === null || ($category !== $current && ! in_array($category, app(ServiceCategoryCatalog::class)->values($organization), true))) {
+            throw ValidationException::withMessages(['category' => ['Выберите категорию из списка администратора.']]);
+        }
     }
 
     private function discard(int $organizationId, ?string $path): void

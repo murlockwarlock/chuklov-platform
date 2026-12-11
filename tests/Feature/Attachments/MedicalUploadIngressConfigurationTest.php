@@ -17,6 +17,14 @@ final class MedicalUploadIngressConfigurationTest extends TestCase
         $requestLimit = $this->sizeInBytes((string) $uploadConfiguration['post_max_size']);
 
         self::assertGreaterThan($uploadLimit, $requestLimit);
+        self::assertSame('/app/storage/framework/tmp', $uploadConfiguration['upload_tmp_dir'] ?? null);
+        self::assertSame('/app/storage/framework/tmp', $uploadConfiguration['sys_temp_dir'] ?? null);
+
+        $entrypoint = file_get_contents(base_path('docker/php/entrypoint.sh'));
+        self::assertIsString($entrypoint);
+        self::assertStringContainsString('export MAGICK_TEMPORARY_PATH=/app/storage/framework/tmp', $entrypoint);
+        self::assertStringContainsString('export TMPDIR=/app/storage/framework/tmp', $entrypoint);
+
         $hostLogFormat = file_get_contents(base_path('docker/host-nginx/00-medical-attachment-log-format.conf'));
         $applicationConfiguration = file_get_contents(base_path('docker/php/nginx.conf'));
 
@@ -47,6 +55,13 @@ final class MedicalUploadIngressConfigurationTest extends TestCase
         self::assertMatchesRegularExpression('/^\s*listen\s+127\.0\.0\.1:18081\s+ssl\s*;/m', $hostConfiguration);
         self::assertMatchesRegularExpression('/location\s+@medical_attachment_app\s*\{[^}]*access_log\s+[^;]+medical_attachment_safe\s*;/s', $hostConfiguration);
         self::assertMatchesRegularExpression('/location\s+~\s+\\\.php\$\s*\{\s*access_log\s+[^;]+medical_attachment_safe\s*;/s', $applicationConfiguration);
+
+        foreach (['client', 'proxy', 'fastcgi', 'uwsgi', 'scgi'] as $temporaryDirectory) {
+            self::assertStringContainsString(
+                "/app/storage/framework/nginx/{$temporaryDirectory}",
+                $applicationConfiguration,
+            );
+        }
     }
 
     private function sizeInBytes(string $size): int

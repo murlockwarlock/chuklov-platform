@@ -370,7 +370,7 @@ final class ClientCohortGroups extends LocalizedPage
                         ->reorderableWithButtons()
                         ->collapsible()
                         ->collapsed()
-                        ->itemLabel(fn (array $state): ?string => self::groupItemLabel($state))
+                        ->itemLabel(fn (array $state): string => self::groupItemLabel($state))
                         ->expandAction(fn (Action $action): Action => $action->label(__('Настроить')))
                         ->collapseAction(fn (Action $action): Action => $action->label(__('Свернуть')))
                         ->deleteAction(fn (Action $action): Action => $action
@@ -497,6 +497,7 @@ final class ClientCohortGroups extends LocalizedPage
         ];
     }
 
+    /** @param array<string, mixed> $state */
     private static function groupItemLabel(array $state): string
     {
         $name = trim((string) ($state['name'] ?? ''));

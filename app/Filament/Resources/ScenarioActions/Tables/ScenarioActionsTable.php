@@ -131,23 +131,23 @@ final class ScenarioActionsTable
 
     private static function statusLabel(string $status): string
     {
-        return CrmLabel::enum(ScenarioActionStatus::tryFrom($status)) ?? __('Статус недоступен');
+        return (string) (CrmLabel::enum(ScenarioActionStatus::tryFrom($status)) ?? __('Статус недоступен'));
     }
 
     private static function reasonLabel(?string $reason): ?string
     {
         return match ($reason) {
             null, '' => null,
-            'verified_identity_unavailable', 'no_available_channel', 'channel_unavailable' => __('Нет доступного Telegram'),
-            'provider_suppressed' => __('Получатель отключил сообщения'),
-            'booking_changed' => __('Запись уже изменилась'),
-            'current_conditions_not_met' => __('Условие больше не выполнено'),
-            'booking_meeting_pending' => __('Ссылка на Zoom ещё готовится'),
-            'template_unavailable' => __('Сообщение больше недоступно'),
-            'delivery_context_missing' => __('Данные записи недоступны'),
-            'inline_buttons_unavailable' => __('Кнопка сообщения недоступна'),
-            'all_channels_failed', 'delivery_execution_error', 'delivery_outcome_unknown' => __('Не удалось отправить'),
-            default => __('Не удалось отправить'),
+            'verified_identity_unavailable', 'no_available_channel', 'channel_unavailable' => (string) __('Нет доступного Telegram'),
+            'provider_suppressed' => (string) __('Получатель отключил сообщения'),
+            'booking_changed' => (string) __('Запись уже изменилась'),
+            'current_conditions_not_met' => (string) __('Условие больше не выполнено'),
+            'booking_meeting_pending' => (string) __('Ссылка на Zoom ещё готовится'),
+            'template_unavailable' => (string) __('Сообщение больше недоступно'),
+            'delivery_context_missing' => (string) __('Данные записи недоступны'),
+            'inline_buttons_unavailable' => (string) __('Кнопка сообщения недоступна'),
+            'all_channels_failed', 'delivery_execution_error', 'delivery_outcome_unknown' => (string) __('Не удалось отправить'),
+            default => (string) __('Не удалось отправить'),
         };
     }
 }

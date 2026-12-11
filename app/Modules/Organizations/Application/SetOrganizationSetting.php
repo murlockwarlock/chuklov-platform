@@ -12,6 +12,7 @@ use App\Modules\Organizations\Domain\Enums\OrganizationSettingType;
 use App\Modules\Organizations\Domain\Models\OrganizationSetting;
 use App\Modules\Organizations\Domain\ValueObjects\IanaTimezone;
 use App\Modules\Security\Application\RecordAuditEvent;
+use App\Modules\Sessions\Application\MedicalMeasurementCalculator;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -176,6 +177,24 @@ class SetOrganizationSetting
             throw new InvalidArgumentException('The Road Map availability mode is invalid.');
         }
 
+        if ($key === OrganizationSettingKey::ServiceCategories) {
+            $decoded = is_string($value) ? json_decode($value, true) : null;
+            if (! is_array($decoded) || $decoded === [] || count($decoded) > 100) {
+                throw new InvalidArgumentException('The service category list is invalid.');
+            }
+            $names = [];
+            foreach ($decoded as $name) {
+                if (! is_string($name) || trim($name) === '' || mb_strlen(trim($name)) > 120) {
+                    throw new InvalidArgumentException('The service category list is invalid.');
+                }
+                $normalized = mb_strtolower(trim($name));
+                if (isset($names[$normalized])) {
+                    throw new InvalidArgumentException('The service category list must not contain duplicates.');
+                }
+                $names[$normalized] = true;
+            }
+        }
+
         if ($key === OrganizationSettingKey::MedicalAudioAllowedMimeTypes) {
             $decoded = is_string($value) ? json_decode($value, true) : null;
             if (! is_array($decoded) || $decoded === [] || count($decoded) > count(MedicalAudioPolicy::allowedMimeTypes())
@@ -188,6 +207,39 @@ class SetOrganizationSetting
             $hardCap = (int) config('medical.audio_attachment_max_bytes', 67_108_864);
             if (! is_int($value) || $value < 1 || $value > $hardCap) {
                 throw new InvalidArgumentException('The medical audio size policy exceeds the server safety limit.');
+            }
+        }
+
+        if ($key === OrganizationSettingKey::MedicalGeneralFileBusinessMaxBytes) {
+            $hardCap = (int) config('medical.attachment_max_bytes', 20_971_520);
+            if (! is_int($value) || $value < 1 || $value > $hardCap) {
+                throw new InvalidArgumentException('The medical file size policy exceeds the server safety limit.');
+            }
+        }
+
+        if ($key === OrganizationSettingKey::MedicalVitalsThresholds) {
+            $decoded = is_string($value) ? json_decode($value, true) : null;
+            $allowed = MedicalMeasurementCalculator::VITAL_KEYS;
+            if (! is_array($decoded) || array_diff(array_keys($decoded), $allowed) !== []) {
+                throw new InvalidArgumentException('The medical vitals threshold policy is invalid.');
+            }
+            foreach ($decoded as $keyName => $threshold) {
+                if (! is_array($threshold)
+                    || ! is_string($threshold['label'] ?? null)
+                    || trim($threshold['label']) === ''
+                    || ! is_string($threshold['unit'] ?? null)) {
+                    throw new InvalidArgumentException('The medical vitals threshold policy is invalid.');
+                }
+                foreach (['red_low', 'red_high', 'attention_low', 'attention_high'] as $bound) {
+                    if (($threshold[$bound] ?? null) !== null && ! is_int($threshold[$bound]) && ! is_float($threshold[$bound])) {
+                        throw new InvalidArgumentException('The medical vitals threshold policy is invalid.');
+                    }
+                }
+                foreach (['red_low_inclusive', 'red_high_inclusive'] as $flag) {
+                    if (array_key_exists($flag, $threshold) && ! is_bool($threshold[$flag])) {
+                        throw new InvalidArgumentException('The medical vitals threshold policy is invalid.');
+                    }
+                }
             }
         }
 

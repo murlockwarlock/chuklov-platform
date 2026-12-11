@@ -198,10 +198,10 @@ final class EnsureOperationalNotificationDefaults
                 'finance-payment-succeeded-survey' => $this->ensureTemplate(
                     organization: $organization,
                     key: 'finance-payment-succeeded-survey',
-                    name: 'Диагностический тест после оплаты',
-                    body: 'Оплата получена. Доступен диагностический тест, чтобы зафиксировать исходное состояние.',
+                    name: 'Тестирование после оплаты',
+                    body: 'Оплата получена. Доступно тестирование, чтобы зафиксировать исходное состояние.',
                     variables: [],
-                    subject: 'Доступен диагностический тест',
+                    subject: 'Доступно тестирование',
                 ),
                 'finance-debt-reminder-client' => $this->ensureTemplate(
                     organization: $organization,
@@ -624,7 +624,7 @@ final class EnsureOperationalNotificationDefaults
                 ],
                 [
                     'key' => 'finance-payment-succeeded-survey-client-telegram',
-                    'name' => 'После оплаты — диагностический тест в Telegram',
+                    'name' => 'После оплаты — тестирование в Telegram',
                     'channel' => 'telegram',
                     'template' => 'finance-payment-succeeded-survey',
                     'event' => ScenarioEventType::PaymentSucceeded->value,
@@ -980,10 +980,10 @@ final class EnsureOperationalNotificationDefaults
             ],
             [
                 'key' => 'finance-payment-succeeded-survey',
-                'name' => 'Diagnostic check after payment',
-                'body' => 'Payment received. A diagnostic check is available to record your baseline state.',
+                'name' => 'Testing after payment',
+                'body' => 'Payment received. Testing is available to record your baseline state.',
                 'variables' => [],
-                'subject' => 'Diagnostic check available',
+                'subject' => 'Testing available',
             ],
             [
                 'key' => 'finance-debt-reminder-client',

@@ -11,12 +11,16 @@ use App\Modules\Organizations\Domain\Enums\OrganizationRole;
 use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Sessions\Application\ImportMedicalClinicalCatalogCsv;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
+use App\Modules\Sessions\Application\MedicalStage1BCatalogPreset;
+use App\Modules\Sessions\Application\SaveMedicalClinicalCatalog;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
+use App\Modules\Sessions\Domain\Models\MedicalTestCauseLink;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalTestValue;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -79,6 +83,82 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertTrue((bool) ($abnormal['is_abnormal'] ?? false));
         self::assertSame('Синтетическая причина', $causes[0]['name'] ?? null);
         self::assertSame('Синтетическая категория', $problemTags[0]['name'] ?? null);
+    }
+
+    public function test_manager_can_prepare_the_stage_1b_preset_without_removing_existing_tests(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        $legacy = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'legacy_test',
+            'name' => 'Существующий тест',
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        MedicalTestValue::query()->create([
+            'organization_id' => $organization->getKey(),
+            'medical_test_definition_id' => $legacy->getKey(),
+            'key' => 'normal',
+            'label' => 'Норма',
+            'is_abnormal' => false,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $this->resolveFilamentContext($admin, $organization);
+
+        Livewire::actingAs($admin)
+            ->test(MedicalClinicalCatalogConfiguration::class)
+            ->assertActionExists('prepareStage1BCatalog')
+            ->callAction('prepareStage1BCatalog');
+
+        self::assertCount(33, MedicalTestDefinition::query()->where('organization_id', $organization->getKey())->whereNotNull('test_type')->get());
+        self::assertTrue(MedicalTestDefinition::query()->where('organization_id', $organization->getKey())->where('key', 'legacy_test')->where('is_active', true)->exists());
+        self::assertSame([
+            '1', '5', '6', '2', '3', '4', '7', '9.1', '36',
+        ], app(MedicalClinicalCatalog::class)->defaultSessionSelection((int) $organization->getKey()));
+    }
+
+    public function test_catalog_form_does_not_turn_omitted_row_defaults_off(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        app(SaveMedicalClinicalCatalog::class)->handle(
+            $admin,
+            MedicalStage1BCatalogPreset::definitions(),
+            [],
+        );
+        $this->resolveFilamentContext($admin, $organization);
+
+        $component = Livewire::actingAs($admin)->test(MedicalClinicalCatalogConfiguration::class);
+        $tests = array_values($component->instance()->data['tests'] ?? []);
+        $t1 = collect($tests)->firstWhere('key', 'medical_test_001');
+        $t5 = collect($tests)->firstWhere('key', 'medical_test_009');
+
+        self::assertTrue((bool) ($t1['rows'][0]['index_enabled'] ?? false));
+        self::assertFalse((bool) ($t5['subtests'][0]['rows'][0]['index_enabled'] ?? true));
+        self::assertTrue((bool) ($t1['rows'][0]['angle_enabled'] ?? false));
+    }
+
+    public function test_catalog_save_preserves_stage1b_index_rules_without_detail_changes(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        app(SaveMedicalClinicalCatalog::class)->handle(
+            $admin,
+            MedicalStage1BCatalogPreset::definitions(),
+            [],
+        );
+        $this->resolveFilamentContext($admin, $organization);
+
+        Livewire::actingAs($admin)
+            ->test(MedicalClinicalCatalogConfiguration::class)
+            ->call('save')
+            ->assertNotified('Каталог сохранён');
+
+        $test = MedicalTestDefinition::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('key', 'medical_test_001')
+            ->sole();
+
+        self::assertSame([1, 2, 3], $test->catalogConfiguration()['rules']['index_violation'] ?? null);
     }
 
     public function test_manager_can_import_tests_causes_and_problem_tags_from_human_labelled_csv(): void
@@ -156,6 +236,35 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertFalse(collect($data['problem_tags'] ?? [])->contains('name', 'Архивная категория'));
     }
 
+    public function test_manager_can_show_and_reactivate_archived_causes_from_the_catalog(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        MedicalCauseDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Архивная причина для восстановления',
+            'is_active' => false,
+            'sort_order' => 1,
+        ]);
+        $this->resolveFilamentContext($admin, $organization);
+
+        $component = Livewire::actingAs($admin)->test(MedicalClinicalCatalogConfiguration::class);
+        self::assertFalse(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для восстановления'));
+
+        $component->callAction('toggleArchivedCauses');
+        self::assertTrue(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для восстановления'));
+
+        $component->fillForm([
+            'causes' => [[
+                'id' => MedicalCauseDefinition::query()->where('organization_id', $organization->getKey())->value('id'),
+                'name' => 'Архивная причина для восстановления',
+                'is_active' => true,
+                'sort_order' => 1,
+            ]],
+        ])->call('save')->assertNotified('Каталог сохранён');
+
+        self::assertTrue(MedicalCauseDefinition::query()->where('organization_id', $organization->getKey())->where('name', 'Архивная причина для восстановления')->value('is_active'));
+    }
+
     public function test_manager_can_import_the_same_catalog_contract_from_xlsx(): void
     {
         [$organization, $admin] = $this->fixture();
@@ -184,6 +293,59 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         } finally {
             unlink($path);
         }
+    }
+
+    public function test_import_rolls_back_catalog_and_bindings_when_a_late_binding_is_invalid(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        $test = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_099',
+            'name' => 'Проверка диапазона',
+            'catalog_config' => ['rows' => [['key' => 'range_row', 'label' => 'Диапазон']]],
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        MedicalTestValue::query()->create([
+            'organization_id' => $organization->getKey(),
+            'medical_test_definition_id' => $test->getKey(),
+            'key' => 'normal',
+            'label' => 'Норма',
+            'is_abnormal' => false,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+
+        try {
+            app(ImportMedicalClinicalCatalogCsv::class)->handle(
+                $admin,
+                UploadedFile::fake()->createWithContent('causes.csv', implode("\n", [
+                    'Название причины;Привязки',
+                    'Причина диапазона;099//range_row',
+                    'Причина равновесия;099//missing_row',
+                ])),
+                'causes',
+            );
+            self::fail('An invalid late binding must fail the complete import.');
+        } catch (ValidationException $exception) {
+            $message = implode(' ', $exception->errors()['file'] ?? []);
+            self::assertStringContainsString('Строка 3', $message);
+            self::assertStringContainsString('missing_row', $message);
+        }
+
+        self::assertDatabaseMissing('medical_cause_definitions', [
+            'organization_id' => $organization->getKey(),
+            'name' => 'Причина диапазона',
+        ]);
+        self::assertDatabaseMissing('medical_cause_definitions', [
+            'organization_id' => $organization->getKey(),
+            'name' => 'Причина равновесия',
+        ]);
+        self::assertDatabaseMissing('medical_test_cause_links', [
+            'organization_id' => $organization->getKey(),
+            'medical_test_definition_id' => $test->getKey(),
+        ]);
+        self::assertSame(0, MedicalTestCauseLink::query()->where('organization_id', $organization->getKey())->count());
     }
 
     public function test_protocol_lists_large_active_catalog_and_keeps_historical_inactive_tests(): void
@@ -224,6 +386,16 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         $rows = app(MedicalClinicalCatalog::class)->testProtocolRows((int) $organization->getKey());
         self::assertCount(60, $rows);
         self::assertSame('Синтетический тест 1', $rows->first()->name);
+
+        $selectedRows = app(MedicalClinicalCatalog::class)->testProtocolRows((int) $organization->getKey(), [
+            (int) $tests[0][0]->getKey(),
+            (int) $tests[1][0]->getKey(),
+        ]);
+        self::assertCount(2, $selectedRows);
+        self::assertSame([
+            'Синтетический тест 1',
+            'Синтетический тест 2',
+        ], $selectedRows->pluck('name')->all());
 
         $counts = app(MedicalClinicalCatalog::class)->abnormalCounts((int) $organization->getKey(), [
             ['test_id' => $tests[0][0]->getKey(), 'before_value_id' => $tests[0][2]->getKey(), 'after_value_id' => $tests[0][1]->getKey()],

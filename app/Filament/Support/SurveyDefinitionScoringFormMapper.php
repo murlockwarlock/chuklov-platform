@@ -170,7 +170,7 @@ final class SurveyDefinitionScoringFormMapper
     {
         $data = [];
 
-        $answerScale = self::derivedAnswerScale(is_array($scoring['rules'] ?? null) ? $scoring['rules'] : []);
+        $answerScale = self::derivedAnswerScale(self::scoringRules($scoring['rules'] ?? null));
         if ($answerScale !== null) {
             $data['answer_scale'] = [];
             foreach ($answerScale as $value => $points) {
@@ -297,7 +297,27 @@ final class SurveyDefinitionScoringFormMapper
         );
     }
 
-    /** @param array<int|string, mixed> $formRules @return list<array<string, mixed>> */
+    /** @return list<array<string, mixed>> */
+    private static function scoringRules(mixed $rules): array
+    {
+        if (! is_array($rules)) {
+            return [];
+        }
+
+        $result = [];
+        foreach ($rules as $rule) {
+            if (is_array($rule)) {
+                $result[] = $rule;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $formRules
+     * @return list<array<string, mixed>>
+     */
     private static function normalizeRules(array $formRules): array
     {
         $rules = [];
@@ -328,13 +348,15 @@ final class SurveyDefinitionScoringFormMapper
         return $rules;
     }
 
-    /** @param list<array<string, mixed>> $rules @return array<string, list<string>> */
+    /**
+     * @param  list<array<string, mixed>>  $rules
+     * @return array<string, list<string>>
+     */
     private static function questionKeysByMetric(array $rules): array
     {
         $questionKeys = [];
         foreach ($rules as $rule) {
-            if (! is_array($rule)
-                || ! is_string($rule['metric_key'] ?? null)
+            if (! is_string($rule['metric_key'] ?? null)
                 || ! is_string($rule['question_key'] ?? null)) {
                 continue;
             }
@@ -348,13 +370,16 @@ final class SurveyDefinitionScoringFormMapper
         return $questionKeys;
     }
 
-    /** @param list<array<string, mixed>> $rules @return array<string, int|float> */
+    /**
+     * @param  list<array<string, mixed>>  $rules
+     * @return array<string, int|float>
+     */
     private static function boundedMaxValues(array $rules): array
     {
         $maxValues = [];
         $bounded = [];
         foreach ($rules as $rule) {
-            if (! is_array($rule) || ! is_string($rule['metric_key'] ?? null)) {
+            if (! is_string($rule['metric_key'] ?? null)) {
                 continue;
             }
             $metricKey = $rule['metric_key'];
@@ -379,7 +404,7 @@ final class SurveyDefinitionScoringFormMapper
                 }
                 $values[] = (float) $point;
             }
-            $ruleMaximum = ($rule['operator'] ?? null) === 'selected_sum'
+            $ruleMaximum = $rule['operator'] === 'selected_sum'
                 ? array_sum(array_map(static fn (float $point): float => max(0.0, $point), $values))
                 : max($values);
             $maxValues[$metricKey] = ($maxValues[$metricKey] ?? 0.0) + $ruleMaximum;
@@ -389,19 +414,25 @@ final class SurveyDefinitionScoringFormMapper
             if (! $isBounded || ! array_key_exists($metricKey, $maxValues)) {
                 continue;
             }
-            $maxValues[$metricKey] = self::number($maxValues[$metricKey]);
+            $number = self::number($maxValues[$metricKey]);
+            if ($number !== null) {
+                $maxValues[$metricKey] = $number;
+            }
         }
 
         return array_intersect_key($maxValues, array_filter($bounded));
     }
 
-    /** @param list<array<string, mixed>> $rules @return array<string, int|float>|null */
+    /**
+     * @param  list<array<string, mixed>>  $rules
+     * @return array<string, int|float>|null
+     */
     private static function derivedAnswerScale(array $rules): ?array
     {
         $scale = [];
         $conflicts = [];
         foreach ($rules as $rule) {
-            if (! is_array($rule) || ! in_array($rule['operator'] ?? null, ['value_map', 'selected_sum'], true)) {
+            if (! in_array($rule['operator'], ['value_map', 'selected_sum'], true)) {
                 continue;
             }
             foreach (is_array($rule['points'] ?? null) ? $rule['points'] : [] as $value => $points) {
@@ -415,7 +446,10 @@ final class SurveyDefinitionScoringFormMapper
                     continue;
                 }
                 if (! isset($conflicts[$value])) {
-                    $scale[$value] = self::number($points);
+                    $number = self::number($points);
+                    if ($number !== null) {
+                        $scale[$value] = $number;
+                    }
                 }
             }
         }
@@ -426,7 +460,10 @@ final class SurveyDefinitionScoringFormMapper
         return $scale === [] ? null : $scale;
     }
 
-    /** @return array<string, string|null> */
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, string|null>
+     */
     private static function selectedMetricContent(array $data): array
     {
         $content = [];
@@ -457,7 +494,11 @@ final class SurveyDefinitionScoringFormMapper
         return array_map(static fn (string $line): string => trim($line), preg_split('/\R/u', $value) ?: []);
     }
 
-    /** @param list<string> $ruItems  @param list<string> $enItems  @return list<string|array{ru: string, en: string}> */
+    /**
+     * @param  list<string>  $ruItems
+     * @param  list<string>  $enItems
+     * @return list<string|array{ru?: string, en?: string}>
+     */
     private static function localizedList(array $ruItems, array $enItems): array
     {
         $items = [];
@@ -468,7 +509,10 @@ final class SurveyDefinitionScoringFormMapper
             if ($ru === null && $en === null) {
                 continue;
             }
-            $items[] = self::localized($ru, $en);
+            $localized = self::localized($ru, $en);
+            if ($localized !== null) {
+                $items[] = $localized;
+            }
         }
 
         return $items;

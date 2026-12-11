@@ -17,6 +17,7 @@ use App\Modules\Attribution\Domain\Models\ClientAttribution;
 use App\Modules\Finance\Application\FinanceAuthorization;
 use App\Modules\Finance\Application\GetClientBalanceSummary;
 use App\Modules\Finance\Domain\ValueObjects\Money;
+use App\Modules\Identity\Application\ClientAvatarPresentation;
 use App\Modules\Identity\Application\GetClientCommunicationIdentities;
 use App\Modules\Identity\Application\GetLatestClientMarketingConsent;
 use App\Modules\Identity\Application\VerifiedChannelIdentity;
@@ -27,9 +28,13 @@ use App\Modules\MedicalProfiles\Application\DTOs\MedicalProfileData;
 use App\Modules\MedicalProfiles\Application\GetMedicalProfile;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Referrals\Domain\Models\ReferralCampaignLink;
+use App\Modules\Sessions\Application\ListClientSessionRecommendations;
+use App\Modules\Sessions\Application\MedicalClientRootCauseReader;
+use App\Modules\Sessions\Application\MedicalSafetyMarkerReader;
 use App\Modules\Tracker\Application\ResolveTrackerAccess;
 use App\Modules\Tracker\Domain\Models\TrackerCheckIn;
 use Carbon\CarbonImmutable;
+use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
@@ -42,8 +47,86 @@ final class ClientWorkspaceInfolist
         return $schema
             ->extraAttributes(['class' => 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start'])
             ->components([
+                Section::make(__('Безопасность медицинских манипуляций'))
+                    ->schema([
+                        TextEntry::make('medical_test_18_safety')
+                            ->hiddenLabel()
+                            ->state(function (Client $record): string {
+                                $actor = auth()->user();
+                                if (! $actor instanceof User) {
+                                    return __('Требуется авторизация');
+                                }
+                                $marker = app(MedicalSafetyMarkerReader::class)->forClient($actor, $record)[0] ?? null;
+
+                                return is_array($marker) && is_string($marker['marker_text'] ?? null)
+                                    ? '⚠ '.$marker['marker_text']
+                                    : __('Нет активного маркера');
+                            })
+                            ->badge()
+                            ->color(fn (string $state): string => str_starts_with($state, '⚠') ? 'danger' : 'gray')
+                            ->wrap()
+                            ->columnSpanFull(),
+                    ])
+                    ->columnSpanFull(),
+                Section::make(__('Рекомендации из медицинских сеансов'))
+                    ->schema([
+                        RepeatableEntry::make('session_recommendations')
+                            ->hiddenLabel()
+                            ->schema([
+                                TextEntry::make('occurred_at')->label(__('Сеанс')),
+                                TextEntry::make('status')->label(__('Отправка')),
+                                TextEntry::make('draft')->label(__('Текст'))->wrap()->columnSpanFull(),
+                            ])
+                            ->columns(2)
+                            ->state(function (Client $record): array {
+                                $actor = auth()->user();
+                                if (! $actor instanceof User) {
+                                    return [];
+                                }
+
+                                return array_map(static function ($recommendation): array {
+                                    $delivery = collect($recommendation->deliveries)->last();
+                                    $status = match ($delivery?->status) {
+                                        'delivered' => __('Доставлено'),
+                                        'unknown' => __('Исход неизвестен'),
+                                        'unavailable' => __('Канал недоступен'),
+                                        'failed' => __('Ошибка доставки'),
+                                        'suppressed' => __('Отправка подавлена'),
+                                        default => __('Не отправлено'),
+                                    };
+
+                                    return [
+                                        'occurred_at' => $recommendation->occurredAt === null
+                                            ? __('Дата не указана')
+                                            : CarbonImmutable::instance($recommendation->occurredAt)->setTimezone(app(OrganizationContext::class)->defaultTimezone())->format('d.m.Y H:i'),
+                                        'status' => $status,
+                                        'draft' => $recommendation->draft,
+                                    ];
+                                }, app(ListClientSessionRecommendations::class)->handle($actor, $record));
+                            })
+                            ->columnSpanFull(),
+                    ])
+                    ->visible(function (Client $record): bool {
+                        $actor = auth()->user();
+
+                        return $actor instanceof User && app(ListClientSessionRecommendations::class)->handle($actor, $record) !== [];
+                    })
+                    ->columnSpanFull(),
                 Section::make(__('Клиент'))
                     ->schema([
+                        ImageEntry::make('client_avatar')
+                            ->label(__('Фото профиля'))
+                            ->getStateUsing(function (Client $record): string {
+                                $actor = auth()->user();
+                                $presentation = app(ClientAvatarPresentation::class);
+
+                                return $actor instanceof User
+                                    ? ($presentation->forCrm($actor, $record)['url'] ?? $presentation->fallbackDataUri($record))
+                                    : $presentation->fallbackDataUri($record);
+                            })
+                            ->imageSize(120)
+                            ->circular()
+                            ->columnSpanFull(),
                         TextEntry::make('last_name')->label(__('Фамилия'))->placeholder(__('Не указана'))->wrap(),
                         TextEntry::make('first_name')->label(__('Имя'))->placeholder(__('Не указано'))->wrap(),
                         TextEntry::make('middle_name')->label(__('Отчество'))->placeholder(__('Не указано'))->wrap(),
@@ -544,6 +627,27 @@ final class ClientWorkspaceInfolist
                     ])
                     ->columns(1)
                     ->extraAttributes(['class' => 'h-fit']),
+                Section::make(__('Первопричины клиента'))
+                    ->description(__('Единый список, который переносится между сеансами'))
+                    ->schema([
+                        RepeatableEntry::make('client_root_causes')
+                            ->hiddenLabel()
+                            ->schema([
+                                TextEntry::make('cause_name')->label(__('Причина'))->placeholder(__('Свободное описание')),
+                                TextEntry::make('status')->label(__('Статус')),
+                                TextEntry::make('region')->label(__('Регион'))->placeholder(__('Не указан')),
+                                TextEntry::make('free_text')->label(__('Описание'))->placeholder(__('Нет описания'))->wrap()->columnSpanFull(),
+                            ])
+                            ->columns(3)
+                            ->state(function (Client $record): array {
+                                $actor = auth()->user();
+
+                                return $actor instanceof User ? app(MedicalClientRootCauseReader::class)->forClient($actor, $record) : [];
+                            })
+                            ->placeholder(__('Первопричины ещё не зафиксированы'))
+                            ->columnSpanFull(),
+                    ])
+                    ->columnSpanFull(),
             ]);
     }
 
@@ -611,8 +715,8 @@ final class ClientWorkspaceInfolist
         }
 
         return array_map(static fn ($entry): array => [
-            'type' => $entry->type === 'operation' ? __('Операция') : __('Травма'),
-            'year' => $entry->year,
+            'type' => (string) ($entry->type === 'operation' ? __('Операция') : __('Травма')),
+            'year' => (int) $entry->year,
             'description' => $entry->description,
         ], $profile->historyEntries);
     }

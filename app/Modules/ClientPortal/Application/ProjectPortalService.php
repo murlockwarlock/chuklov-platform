@@ -16,12 +16,14 @@ final class ProjectPortalService
     /** @return array<string, mixed> */
     public function handle(Service $service, string $locale): array
     {
+        $description = $this->localizedValue($service, 'description', $locale);
+
         return [
             'id' => $service->getKey(),
             'catalogType' => $service->catalogItemType()->value,
-            'name' => $this->localizedValue($service, 'name', $locale) ?? (string) $service->name,
-            'summary' => $this->localizedValue($service, 'description', $locale)
-                ?? (string) $service->summary,
+            'name' => $this->localizedName($service, $locale),
+            'summary' => $this->stringValue($service->getAttribute('summary')) ?? $description,
+            'description' => $description,
             'imageUrl' => $this->imageResolver->resolve($service),
             'category' => $this->stringValue($service->getAttribute('category')),
             'durationMinutes' => $service->durationMinutes(),
@@ -45,6 +47,16 @@ final class ProjectPortalService
 
         return $this->stringValue($service->getAttribute($primary))
             ?? $this->stringValue($service->getAttribute($secondary));
+    }
+
+    private function localizedName(Service $service, string $locale): string
+    {
+        $primary = $locale === 'ru' ? 'name_ru' : 'name_en';
+
+        return $this->stringValue($service->getAttribute($primary))
+            ?? $this->stringValue($service->name)
+            ?? $this->stringValue($locale === 'ru' ? $service->getAttribute('name_en') : $service->getAttribute('name_ru'))
+            ?? '';
     }
 
     private function stringValue(mixed $value): ?string
