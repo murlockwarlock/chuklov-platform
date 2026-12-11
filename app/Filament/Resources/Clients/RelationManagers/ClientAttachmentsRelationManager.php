@@ -482,11 +482,6 @@ final class ClientAttachmentsRelationManager extends LocalizedRelationManager
         return round($bytes / (1024 * 1024), 1).' '.__('МБ');
     }
 
-    private function isPosturePhoto(MedicalAttachment $attachment): bool
-    {
-        return AttachmentType::tryFrom((string) $attachment->getRawOriginal('attachment_type')) === AttachmentType::PosturePhoto;
-    }
-
     private static function sendUploadNotification(): void
     {
         Notification::make()

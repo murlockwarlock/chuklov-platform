@@ -21,8 +21,8 @@ class ImportSurveyDefinition extends Command
         $organization = Organization::query()->findOrFail((int) $this->option('organization'));
         $user = User::query()->findOrFail((int) $this->option('user'));
         app(OrganizationContext::class)->set($organization);
-        $path = (string) $this->argument('file');
-        if (! File::isFile($path)) {
+        $path = $this->argument('file');
+        if (! is_string($path) || ! File::isFile($path)) {
             $this->error('Файл определения не найден.');
 
             return self::FAILURE;

@@ -285,17 +285,6 @@ class ViewClient extends LocalizedViewRecord
             });
     }
 
-    private function canManageSettings(): bool
-    {
-        $actor = auth()->user();
-
-        return $actor instanceof User && app(OrganizationAuthorizer::class)->allows(
-            $actor,
-            app(OrganizationContext::class)->organization(),
-            OrganizationPermission::ManageSettings,
-        );
-    }
-
     private function editMedicalSafetyMarkerAction(): Action
     {
         return Action::make('editMedicalSafetyMarker')
