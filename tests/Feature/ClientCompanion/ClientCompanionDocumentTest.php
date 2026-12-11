@@ -56,6 +56,10 @@ final class ClientCompanionDocumentTest extends TestCase
         $bot = FakeNutgram::instance(null, [
             new Response(200, [], json_encode([
                 'ok' => true,
+                'result' => ['total_count' => 0, 'photos' => []],
+            ], JSON_THROW_ON_ERROR)),
+            new Response(200, [], json_encode([
+                'ok' => true,
                 'result' => [
                     'file_id' => 'document-file-id',
                     'file_unique_id' => 'document-file-unique-id',
@@ -115,6 +119,10 @@ final class ClientCompanionDocumentTest extends TestCase
         $this->verifyTelegram('810102');
         $contents = 'not a pdf';
         $bot = FakeNutgram::instance(null, [
+            new Response(200, [], json_encode([
+                'ok' => true,
+                'result' => ['total_count' => 0, 'photos' => []],
+            ], JSON_THROW_ON_ERROR)),
             new Response(200, [], json_encode([
                 'ok' => true,
                 'result' => [

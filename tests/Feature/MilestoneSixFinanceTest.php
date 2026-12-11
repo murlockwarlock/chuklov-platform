@@ -469,7 +469,10 @@ final class MilestoneSixFinanceTest extends TestCase
         Storage::fake('private');
         [$organization, $admin, $client, $booking] = $this->pricedCompletedBooking('USD', 10000);
         $obligation = FinancialObligation::query()->where('booking_id', $booking->getKey())->firstOrFail();
-        $receipt = UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf');
+        $receipt = UploadedFile::fake()->createWithContent(
+            'receipt.pdf',
+            "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<<>>\n%%EOF\n",
+        );
         $payment = app(RecordManualPayment::class)->handle($admin, $obligation, '10.00', 'USD', 'cash', now(), null, $receipt, 'receipt-payment');
         $receiptId = (int) DB::table('financial_receipts')->where('ledger_entry_id', $payment->getKey())->value('id');
         $path = (string) DB::table('financial_receipts')->where('id', $receiptId)->value('path');

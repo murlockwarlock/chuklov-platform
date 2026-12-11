@@ -41,7 +41,7 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertSame(500, $definitions[31]['configuration']['rules']['energy_threshold']);
         self::assertSame('Специализированный тест по точке боли', $definitions[32]['name']);
         self::assertSame(MedicalTestType::T6->value, $definitions[32]['type']);
-        self::assertSame('specialized', $definitions[32]['catalog_set']);
+        self::assertSame('specialized', $definitions[32]['set']);
         self::assertSame(
             ['37.1'],
             array_column($definitions[32]['configuration']['subtests'], 'key'),
