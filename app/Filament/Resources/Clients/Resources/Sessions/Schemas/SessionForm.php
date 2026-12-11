@@ -522,7 +522,7 @@ final class SessionForm
     }
 
     /**
-     * @param array<string, mixed> $state
+     * @param  array<string, mixed>  $state
      * @return array<string, mixed>
      */
     public static function withStableLineageKeys(array $state): array

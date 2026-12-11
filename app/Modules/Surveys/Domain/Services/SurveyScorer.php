@@ -109,7 +109,7 @@ final class SurveyScorer
     }
 
     /**
-     * @param array<string, mixed> $scoring
+     * @param  array<string, mixed>  $scoring
      * @return list<string>
      */
     public function questionKeysForMetric(array $scoring, string $metricKey): array

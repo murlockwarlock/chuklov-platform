@@ -39,7 +39,7 @@ final class SetNotificationTemplateActive
                     metadata: [
                         'template_key' => $locked->template_key,
                         'locale' => $locked->locale,
-                    'version' => $latest === null ? 0 : $latest->version,
+                        'version' => $latest === null ? 0 : $latest->version,
                     ],
                 );
             }

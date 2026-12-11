@@ -188,7 +188,7 @@ final readonly class StartPostureAnalysis
     }
 
     /**
-     * @param array<string, int> $attachmentIds
+     * @param  array<string, int>  $attachmentIds
      * @return array<string, int>
      */
     private function normalizedIds(array $attachmentIds): array

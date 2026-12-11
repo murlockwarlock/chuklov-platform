@@ -371,6 +371,7 @@ final class ReferralPayoutRequestResource extends LocalizedResource
             })
             ->values()
             ->all();
+
         /** @var list<array<string, string>> $items */
         return $items;
     }

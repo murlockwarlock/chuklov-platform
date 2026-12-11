@@ -46,7 +46,7 @@ final readonly class SurveyComparisonPresentation
     }
 
     /**
-     * @param array<string, mixed> $metric
+     * @param  array<string, mixed>  $metric
      * @return array<string, mixed>|null
      */
     private function numericMetric(
@@ -80,7 +80,7 @@ final readonly class SurveyComparisonPresentation
     }
 
     /**
-     * @param array<string, mixed> $metric
+     * @param  array<string, mixed>  $metric
      * @return array<string, mixed>|null
      */
     private function stateMetric(
@@ -115,8 +115,8 @@ final readonly class SurveyComparisonPresentation
     }
 
     /**
-     * @param array<string, mixed> $metric
-     * @param array<string, mixed> $configuration
+     * @param  array<string, mixed>  $metric
+     * @param  array<string, mixed>  $configuration
      */
     private function direction(array $metric, array $configuration): ?string
     {
@@ -247,7 +247,7 @@ final readonly class SurveyComparisonPresentation
     }
 
     /**
-     * @param list<array<string, mixed>> $metrics
+     * @param  list<array<string, mixed>>  $metrics
      * @return array<string, array<string, mixed>>
      */
     private function metricDefinitions(array $metrics, string $locale): array

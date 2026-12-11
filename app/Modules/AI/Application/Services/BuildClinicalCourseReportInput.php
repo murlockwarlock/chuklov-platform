@@ -166,7 +166,7 @@ final readonly class BuildClinicalCourseReportInput
     }
 
     /**
-     * @param Builder<MedicalSession> $query
+     * @param  Builder<MedicalSession>  $query
      * @return list<MedicalSession>
      */
     private function boundedSessions(Builder $query, int $total): array
@@ -179,6 +179,7 @@ final readonly class BuildClinicalCourseReportInput
                 ->limit(self::MAX_SESSIONS)
                 ->get($columns)
                 ->all();
+
             /** @var list<MedicalSession> $sessions */
             return $sessions;
         }
@@ -207,6 +208,7 @@ final readonly class BuildClinicalCourseReportInput
             })
             ->values()
             ->all();
+
         /** @var list<MedicalSession> $sessions */
         return $sessions;
     }
@@ -282,7 +284,6 @@ final readonly class BuildClinicalCourseReportInput
             ->values()
             ->all();
         /** @var list<AiInputReference> $references */
-
         if ($contexts === []) {
             return ['Завершённые опросы за выбранный период отсутствуют.', $references];
         }

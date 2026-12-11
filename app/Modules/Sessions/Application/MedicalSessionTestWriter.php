@@ -470,7 +470,7 @@ final readonly class MedicalSessionTestWriter
     }
 
     /**
-     * @param array<string, mixed> $input
+     * @param  array<string, mixed>  $input
      * @return array<string, int|null>|null
      */
     private function generalIndexes(array $input): ?array
@@ -640,8 +640,8 @@ final readonly class MedicalSessionTestWriter
     }
 
     /**
-     * @param array<string, mixed>|null $before
-     * @param array<string, mixed>|null $after
+     * @param  array<string, mixed>|null  $before
+     * @param  array<string, mixed>|null  $after
      */
     private function validateCauseLimits(MedicalTestDefinition $definition, ?array $before, ?array $after): void
     {
@@ -702,7 +702,7 @@ final readonly class MedicalSessionTestWriter
     }
 
     /**
-     * @param array<string, mixed>|null $phase
+     * @param  array<string, mixed>|null  $phase
      * @return list<array<string, mixed>>
      */
     private function findingRows(?array $phase): array

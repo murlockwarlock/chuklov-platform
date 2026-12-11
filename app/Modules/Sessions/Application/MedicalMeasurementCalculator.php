@@ -24,7 +24,7 @@ final class MedicalMeasurementCalculator
     ];
 
     /**
-     * @param array<string, mixed>|null $measurements
+     * @param  array<string, mixed>|null  $measurements
      * @return array<string, mixed>|null
      */
     public function normalizeSession(?array $measurements): ?array
@@ -51,7 +51,7 @@ final class MedicalMeasurementCalculator
     }
 
     /**
-     * @param array<string, mixed> $phase
+     * @param  array<string, mixed>  $phase
      * @return array<string, int|float|null>
      */
     public function normalizeVitals(array $phase): array
@@ -97,7 +97,7 @@ final class MedicalMeasurementCalculator
     }
 
     /**
-     * @param array<string, mixed> $values
+     * @param  array<string, mixed>  $values
      * @return array<string, int|float|null>
      */
     public function normalizeAnthropometry(array $values): array
@@ -138,8 +138,8 @@ final class MedicalMeasurementCalculator
     }
 
     /**
-     * @param array<string, mixed> $payload
-     * @param array<string, mixed> $thresholds
+     * @param  array<string, mixed>  $payload
+     * @param  array<string, mixed>  $thresholds
      * @return array<string, array<string, array{value: float|null, state: string}>>
      */
     public function evaluate(array $payload, array $thresholds): array

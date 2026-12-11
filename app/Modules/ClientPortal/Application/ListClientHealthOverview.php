@@ -11,8 +11,8 @@ use App\Modules\AI\Domain\Models\AiRun;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\MedicalProfiles\Domain\Contracts\MedicalEncryptorInterface;
 use App\Modules\MedicalProfiles\Domain\Models\MedicalProfile;
-use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Services\Domain\Models\Service;
+use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Surveys\Application\SurveyComparisonPresentation;
 use App\Modules\Surveys\Domain\Models\SurveyAttempt;
 use App\Modules\Surveys\Domain\Models\SurveyComparison;
@@ -93,6 +93,7 @@ final readonly class ListClientHealthOverview
                 'attachments' => [],
             ];
         })->values()->all();
+
         /** @var list<array<string, mixed>> $items */
         return $items;
     }
@@ -134,6 +135,7 @@ final readonly class ListClientHealthOverview
                 ...$presentation,
             ];
         })->values()->all();
+
         /** @var list<array<string, mixed>> $items */
         return $items;
     }

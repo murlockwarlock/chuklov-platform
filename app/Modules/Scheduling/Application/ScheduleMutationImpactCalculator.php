@@ -369,8 +369,8 @@ final class ScheduleMutationImpactCalculator
     }
 
     /**
-     * @param list<int> $bookingIds
-     * @param array<string, mixed> $mutation
+     * @param  list<int>  $bookingIds
+     * @param  array<string, mixed>  $mutation
      */
     private function fromBookingIds(array $bookingIds, array $mutation = []): ScheduleMutationImpact
     {

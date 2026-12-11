@@ -251,7 +251,7 @@ class EditService extends LocalizedEditRecord
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param  array<string, mixed>  $data
      * @return array{enabled: bool, mappings: list<array{currency: string, offer_id: string}>}
      */
     private function mappingData(array $data): array

@@ -39,6 +39,7 @@ final readonly class MedicalClientRootCauseReader
             ])
             ->values()
             ->all();
+
         /** @var list<array<string, mixed>> $items */
         return $items;
     }

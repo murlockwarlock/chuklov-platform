@@ -298,7 +298,7 @@ final class SurveyDefinitionScoringFormMapper
     }
 
     /**
-     * @param array<int|string, mixed> $formRules
+     * @param  array<int|string, mixed>  $formRules
      * @return list<array<string, mixed>>
      */
     private static function normalizeRules(array $formRules): array
@@ -332,7 +332,7 @@ final class SurveyDefinitionScoringFormMapper
     }
 
     /**
-     * @param list<array<string, mixed>> $rules
+     * @param  list<array<string, mixed>>  $rules
      * @return array<string, list<string>>
      */
     private static function questionKeysByMetric(array $rules): array
@@ -354,7 +354,7 @@ final class SurveyDefinitionScoringFormMapper
     }
 
     /**
-     * @param list<array<string, mixed>> $rules
+     * @param  list<array<string, mixed>>  $rules
      * @return array<string, int|float>
      */
     private static function boundedMaxValues(array $rules): array
@@ -407,7 +407,7 @@ final class SurveyDefinitionScoringFormMapper
     }
 
     /**
-     * @param list<array<string, mixed>> $rules
+     * @param  list<array<string, mixed>>  $rules
      * @return array<string, int|float>|null
      */
     private static function derivedAnswerScale(array $rules): ?array
@@ -444,7 +444,7 @@ final class SurveyDefinitionScoringFormMapper
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param  array<string, mixed>  $data
      * @return array<string, string|null>
      */
     private static function selectedMetricContent(array $data): array
@@ -478,8 +478,8 @@ final class SurveyDefinitionScoringFormMapper
     }
 
     /**
-     * @param list<string> $ruItems
-     * @param list<string> $enItems
+     * @param  list<string>  $ruItems
+     * @param  list<string>  $enItems
      * @return list<string|array{ru?: string, en?: string}>
      */
     private static function localizedList(array $ruItems, array $enItems): array

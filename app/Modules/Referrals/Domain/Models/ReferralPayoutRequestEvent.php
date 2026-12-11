@@ -7,8 +7,8 @@ use App\Modules\Organizations\Domain\Models\Organization;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use LogicException;
 use Illuminate\Support\Carbon;
+use LogicException;
 
 /**
  * @property Carbon $occurred_at

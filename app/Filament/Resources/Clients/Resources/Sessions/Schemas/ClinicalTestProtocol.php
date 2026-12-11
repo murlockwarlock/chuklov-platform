@@ -261,7 +261,7 @@ final class ClinicalTestProtocol
     }
 
     /**
-     * @param array<string, mixed> $arguments
+     * @param  array<string, mixed>  $arguments
      * @return array<string, mixed>
      */
     private static function itemState(Repeater $component, array $arguments): array
@@ -886,7 +886,7 @@ final class ClinicalTestProtocol
                 ->visible(fn (Get $get): bool => $get('input_mode') === 'visual')
                 ->live(),
             TextInput::make('angle')->label(__('Угол, °'))->numeric()->minValue(fn (Get $get): int|float => is_numeric($get('angle_min')) ? (float) $get('angle_min') : 0)->maxValue(fn (Get $get): int|float => is_numeric($get('angle_max')) ? (float) $get('angle_max') : 180)->visible(fn (Get $get): bool => $get('input_mode') === 'mobility' && (bool) ($get('angle_enabled') ?? true)),
-            TextInput::make('measurement')->label(__('Замер'))->numeric()->minValue(fn (Get $get): float|null => is_numeric($get('measurement_min')) ? (float) $get('measurement_min') : null)->maxValue(fn (Get $get): float|null => is_numeric($get('measurement_max')) ? (float) $get('measurement_max') : null)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
+            TextInput::make('measurement')->label(__('Замер'))->numeric()->minValue(fn (Get $get): ?float => is_numeric($get('measurement_min')) ? (float) $get('measurement_min') : null)->maxValue(fn (Get $get): ?float => is_numeric($get('measurement_max')) ? (float) $get('measurement_max') : null)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
             Select::make('unit')->label(__('Единица'))->options(fn (Get $get): array => self::simpleOptions($get('unit_options')))->nullable()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
             Select::make('movement_phase')
                 ->label(__('Фаза движения'))
@@ -1017,7 +1017,7 @@ final class ClinicalTestProtocol
     }
 
     /**
-     * @param array<string, mixed> $configuration
+     * @param  array<string, mixed>  $configuration
      * @return array<string, mixed>
      */
     private static function blankPhase(array $configuration, ?MedicalTestType $type): array
@@ -1107,8 +1107,8 @@ final class ClinicalTestProtocol
     }
 
     /**
-     * @param array<string, mixed> $row
-     * @param array<string, mixed> $configuration
+     * @param  array<string, mixed>  $row
+     * @param  array<string, mixed>  $configuration
      * @return array<string, mixed>
      */
     private static function blankRow(array $row, ?MedicalTestType $type, array $configuration = []): array
@@ -1291,7 +1291,7 @@ final class ClinicalTestProtocol
     }
 
     /**
-     * @param array<string, mixed> $configuration
+     * @param  array<string, mixed>  $configuration
      * @return array<string, string>
      */
     private static function sequenceOptions(array $configuration): array

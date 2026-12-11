@@ -1044,7 +1044,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
     }
 
     /**
-     * @param array<int|string, mixed> $rows
+     * @param  array<int|string, mixed>  $rows
      * @return list<mixed>
      */
     private static function withTestOrder(array $rows): array
@@ -1077,7 +1077,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
     }
 
     /**
-     * @param array<int|string, mixed> $rows
+     * @param  array<int|string, mixed>  $rows
      * @return list<mixed>
      */
     private static function withOrder(array $rows): array

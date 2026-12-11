@@ -42,7 +42,6 @@ class ImportSurveyDefinition extends Command
         }
 
         /** @var array<string, mixed> $data */
-
         $definition = $create->handle($user, $data);
         $title = $definition->getAttribute('title');
         $this->info('Создан черновик опросника: '.(is_string($title) ? $title : 'без названия'));

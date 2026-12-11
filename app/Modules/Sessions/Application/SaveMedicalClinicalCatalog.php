@@ -340,7 +340,7 @@ final readonly class SaveMedicalClinicalCatalog
     }
 
     /**
-     * @param array<string,mixed> $raw
+     * @param  array<string,mixed>  $raw
      * @return array{configured:bool,type:?MedicalTestType,catalog_set:?string,default_in_session:bool,configuration:array<string,mixed>,cause_links:list<array{cause_id:int,scope_key:?string}>}
      */
     private function normalizeStageConfiguration(array $raw): array
@@ -467,7 +467,7 @@ final readonly class SaveMedicalClinicalCatalog
     }
 
     /**
-     * @param array<string,mixed> $configuration
+     * @param  array<string,mixed>  $configuration
      * @return array{configuration:array<string,mixed>,cause_links:list<array{cause_id:int,scope_key:?string}>}
      */
     private function normalizeCatalogConfiguration(array $configuration, MedicalTestType $type): array
@@ -542,7 +542,7 @@ final readonly class SaveMedicalClinicalCatalog
     }
 
     /**
-     * @param array<int|string,mixed> $rows
+     * @param  array<int|string,mixed>  $rows
      * @return array{0:list<array<string,mixed>>,1:list<array{cause_id:int,scope_key:?string}>}
      */
     private function normalizeCatalogRows(array $rows, string $prefix): array
@@ -585,7 +585,7 @@ final readonly class SaveMedicalClinicalCatalog
     }
 
     /**
-     * @param array<int|string,mixed> $subtests
+     * @param  array<int|string,mixed>  $subtests
      * @return array{0:list<array<string,mixed>>,1:list<array{cause_id:int,scope_key:?string}>}
      */
     private function normalizeCatalogSubtests(array $subtests, MedicalTestType $parentType): array
@@ -654,7 +654,7 @@ final readonly class SaveMedicalClinicalCatalog
     }
 
     /**
-     * @param array<string,mixed> $rules
+     * @param  array<string,mixed>  $rules
      * @return array<string,mixed>
      */
     private function normalizeRules(array $rules): array
@@ -883,8 +883,8 @@ final readonly class SaveMedicalClinicalCatalog
     }
 
     /**
-     * @param array<string,mixed> $existing
-     * @param array<string,mixed> $incoming
+     * @param  array<string,mixed>  $existing
+     * @param  array<string,mixed>  $incoming
      * @return array<string,mixed>
      */
     private function mergeConfiguration(array $existing, array $incoming): array

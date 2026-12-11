@@ -556,9 +556,9 @@ final class MedicalStage1BCatalogPreset
     }
 
     /**
-     * @param list<string> $sides
-     * @param list<string> $units
-     * @param list<string> $phases
+     * @param  list<string>  $sides
+     * @param  list<string>  $units
+     * @param  list<string>  $phases
      * @return list<array<string, mixed>>
      */
     private static function measurementRows(string $key, string $label, array $sides, array $units = ['cm', 'degree'], array $phases = ['flexion', 'extension']): array

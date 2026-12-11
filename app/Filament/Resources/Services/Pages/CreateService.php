@@ -55,7 +55,7 @@ class CreateService extends LocalizedCreateRecord
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param  array<string, mixed>  $data
      * @return array{enabled: bool, mappings: list<array{currency: mixed, offer_id: mixed}>}
      */
     private function mappingData(array $data): array

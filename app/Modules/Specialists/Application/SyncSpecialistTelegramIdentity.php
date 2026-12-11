@@ -75,8 +75,6 @@ final class SyncSpecialistTelegramIdentity
                 metadata: ['channel' => 'telegram'],
             );
 
-            return;
-
         });
     }
 }

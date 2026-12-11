@@ -31,6 +31,7 @@ final readonly class MedicalSafetyMarkerReader
         }
 
         $markers = $query->get()->map(fn (MedicalClientSafetyMarker $marker): array => $this->clientMarker($marker))->values()->all();
+
         /** @var list<array<string, mixed>> $markers */
         return $markers;
     }
@@ -62,6 +63,7 @@ final readonly class MedicalSafetyMarkerReader
                 ),
                 'source_session_id' => (int) $marker->medical_session_id,
             ])->values()->all();
+
             /** @var list<array<string, mixed>> $items */
             return $items;
         }

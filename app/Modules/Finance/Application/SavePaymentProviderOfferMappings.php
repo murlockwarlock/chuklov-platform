@@ -102,7 +102,7 @@ final class SavePaymentProviderOfferMappings
     }
 
     /**
-     * @param array<array-key, mixed> $mappings
+     * @param  array<array-key, mixed>  $mappings
      * @return list<array{currency: string, offer_id: string}>
      */
     private function normalizeMappings(Organization $organization, array $mappings): array

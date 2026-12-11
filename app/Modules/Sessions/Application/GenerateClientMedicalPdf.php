@@ -97,7 +97,7 @@ final readonly class GenerateClientMedicalPdf
     }
 
     /**
-     * @param array<string, mixed>|null $measurements
+     * @param  array<string, mixed>|null  $measurements
      * @return list<array{label: string, value: string}>
      */
     private function exportMeasurements(?array $measurements): array
