@@ -1036,6 +1036,10 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
         return $label.' · '.$status;
     }
 
+    /**
+     * @param array<int|string, mixed> $rows
+     * @return list<mixed>
+     */
     private static function withTestOrder(array $rows): array
     {
         return array_map(static function (mixed $row, int $index): mixed {
@@ -1065,6 +1069,10 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
         }, $rows, array_keys($rows));
     }
 
+    /**
+     * @param array<int|string, mixed> $rows
+     * @return list<mixed>
+     */
     private static function withOrder(array $rows): array
     {
         return array_map(static function (mixed $row, int $index): mixed {

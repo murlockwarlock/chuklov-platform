@@ -476,10 +476,6 @@ final class SessionForm
             ->action(static function (array $data, array $arguments, Repeater $component): void {
                 $item = $component->getItemState($arguments['item'] ?? '');
 
-                if (! is_array($item)) {
-                    return;
-                }
-
                 if (! filled($item['name'] ?? null) && ! filled($item['complaint_definition_id'] ?? null)) {
                     Notification::make()
                         ->title(__('Сначала укажите жалобу'))
@@ -525,7 +521,10 @@ final class SessionForm
             });
     }
 
-    /** @param array<string, mixed> $state */
+    /**
+     * @param array<string, mixed> $state
+     * @return array<string, mixed>
+     */
     public static function withStableLineageKeys(array $state): array
     {
         foreach (['pains', 'protocol_steps'] as $field) {
@@ -646,8 +645,8 @@ final class SessionForm
         foreach ($options as $causeId => $label) {
             $summaryItem = $summaryByCause->get((int) $causeId);
             if (is_array($summaryItem)) {
-                $label .= __(' · в тестах: :count', ['count' => (int) ($summaryItem['test_count'] ?? 0)]);
-                if (($summaryItem['is_primary'] ?? false) === true) {
+                $label .= __(' · в тестах: :count', ['count' => $summaryItem['test_count']]);
+                if ($summaryItem['is_primary'] === true) {
                     $label .= __(' · главная в тесте');
                 }
                 $options[$causeId] = $label;

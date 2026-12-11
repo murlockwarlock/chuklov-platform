@@ -120,7 +120,7 @@ final class PrivateMedicalAttachmentStorage implements AttachmentStorageInterfac
             }
         }
 
-        $extension = $normalized?->extension ?? $allowedExtensions[0];
+        $extension = $normalized->extension ?? $allowedExtensions[0];
         $storagePath = "medical/attachments/{$organizationId}/{$uuid}.{$extension}";
 
         $stored = $normalized instanceof NormalizedUploadedImage
@@ -145,8 +145,8 @@ final class PrivateMedicalAttachmentStorage implements AttachmentStorageInterfac
             disk: 'private',
             storagePath: $stored,
             originalFilename: $originalName,
-            mimeType: $normalized?->mimeType ?? $sniffedMime,
-            sizeBytes: $normalized?->sizeBytes ?? $size,
+            mimeType: $normalized->mimeType ?? $sniffedMime,
+            sizeBytes: $normalized->sizeBytes ?? $size,
             sha256Checksum: $checksum,
         );
     }

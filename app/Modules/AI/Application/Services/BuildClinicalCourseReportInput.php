@@ -165,7 +165,10 @@ final readonly class BuildClinicalCourseReportInput
         ];
     }
 
-    /** @return list<MedicalSession> */
+    /**
+     * @param Builder<MedicalSession> $query
+     * @return list<MedicalSession>
+     */
     private function boundedSessions(Builder $query, int $total): array
     {
         $columns = ['id', 'organization_id', 'client_id', 'occurred_at'];
@@ -268,11 +271,13 @@ final readonly class BuildClinicalCourseReportInput
             ->filter()
             ->values()
             ->all();
+        /** @var list<string> $contexts */
         $references = $attempts
             ->map(fn (SurveyAttempt $attempt): AiInputReference => new AiInputReference('survey_attempt', (int) $attempt->getKey(), 'course'))
             ->unique(fn (AiInputReference $reference): int => $reference->id)
             ->values()
             ->all();
+        /** @var list<AiInputReference> $references */
 
         if ($contexts === []) {
             return ['Завершённые опросы за выбранный период отсутствуют.', $references];

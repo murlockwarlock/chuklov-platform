@@ -971,7 +971,7 @@ class EditMedicalSession extends LocalizedEditRecord
             return [];
         }
 
-        return collect((array) $run->input_references)
+        $usedPhotos = collect((array) $run->input_references)
             ->filter(static fn (mixed $reference): bool => is_array($reference) && ($reference['type'] ?? null) === 'medical_attachment')
             ->mapWithKeys(static fn (array $reference): array => [(string) ($reference['role'] ?? '') => (int) ($reference['id'] ?? 0)])
             ->filter(static fn (int $id): bool => $id > 0)
@@ -1064,6 +1064,9 @@ class EditMedicalSession extends LocalizedEditRecord
             })
             ->values()
             ->all();
+
+        /** @var list<array<string, mixed>> $usedPhotos */
+        return $usedPhotos;
     }
 
     private function postureAiSourcesForRun(AiRun $run): string
@@ -1419,7 +1422,7 @@ class EditMedicalSession extends LocalizedEditRecord
         }
 
         return $runs->map(function (AiRun $run): string {
-            $review = $run->humanReviews()->get()->last();
+            $review = $run->humanReviews()->orderByDesc('review_step')->first();
             $target = $review?->target_field === null
                 ? null
                 : ClinicalSessionAiDraftTarget::tryFrom((string) $review->target_field)?->label();
@@ -1428,7 +1431,7 @@ class EditMedicalSession extends LocalizedEditRecord
                 $run->created_at?->format('d.m.Y H:i'),
                 ClinicalAiPresentation::status($run->status),
                 $run->status === AiRunStatus::Succeeded ? ClinicalAiPresentation::review($run->human_review_status) : null,
-                $target === null ? null : __('поле: :target', ['target' => $target]),
+                $target === null ? null : (string) __('поле: :target', ['target' => $target]),
                 $review?->reviewer?->name,
                 $review?->reviewed_at?->format('d.m.Y H:i'),
             ]));
@@ -1689,7 +1692,7 @@ class EditMedicalSession extends LocalizedEditRecord
     /** @return array<string, string|null> */
     private function clinicalDocumentAiHistoryRow(AiRun $run): array
     {
-        $review = $run->humanReviews()->get()->last();
+        $review = $run->humanReviews()->orderByDesc('review_step')->first();
 
         return [
             'date' => $run->created_at?->format('d.m.Y H:i'),

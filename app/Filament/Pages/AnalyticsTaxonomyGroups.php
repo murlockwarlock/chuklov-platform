@@ -153,6 +153,7 @@ final class AnalyticsTaxonomyGroups extends LocalizedPage
         }
     }
 
+    /** @param array<string, mixed> $state */
     private static function groupItemLabel(array $state): string
     {
         $name = trim((string) ($state['name'] ?? ''));

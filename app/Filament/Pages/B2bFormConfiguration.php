@@ -227,6 +227,7 @@ final class B2bFormConfiguration extends LocalizedPage
             : __('Перед выбором времени клиент увидит: :fields.', ['fields' => $labels->implode(', ')]);
     }
 
+    /** @param array<string, mixed> $state */
     private static function fieldItemLabel(array $state): string
     {
         $label = trim((string) ($state['label'] ?? ''));

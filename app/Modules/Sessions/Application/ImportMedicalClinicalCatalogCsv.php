@@ -53,7 +53,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
             $tests = $this->parseTests($rows, $tests);
         } elseif ($section === 'causes') {
             $causes = $this->parseDictionary($rows, $causes, 'causes');
-            $importedCauses = array_values(array_filter($causes, static fn (mixed $cause): bool => is_array($cause) && is_array($cause['bindings'] ?? null) && $cause['bindings'] !== []));
+            $importedCauses = array_values(array_filter($causes, static fn (array $cause): bool => is_array($cause['bindings'] ?? null) && $cause['bindings'] !== []));
         } else {
             $problemTags = $this->parseDictionary($rows, $problemTags, 'problem_tags');
         }
@@ -279,7 +279,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
 
     /** @param list<array<string, string>> $rows
      * @param  array<int, array<string, mixed>>  $existing
-     * @return list<array{name:string,group_name:?string,is_active:bool,sort_order:int}>
+     * @return list<array<string, mixed>>
      */
     private function parseDictionary(array $rows, array $existing, string $section): array
     {
@@ -289,7 +289,6 @@ final readonly class ImportMedicalClinicalCatalogCsv
         $orderHeader = $this->optionalHeader($rows, ['порядок', 'order', 'sort order']);
         $bindingsHeader = $section === 'causes' ? $this->optionalHeader($rows, ['привязки', 'привязка', 'bindings', 'binding']) : null;
         $existingByName = collect($existing)
-            ->filter(static fn (mixed $row): bool => is_array($row))
             ->keyBy(fn (array $row): string => $this->nameKey((string) ($row['name'] ?? '')));
         $seen = [];
         $updates = [];
@@ -316,9 +315,6 @@ final readonly class ImportMedicalClinicalCatalogCsv
         }
         $merged = [];
         foreach ($existing as $current) {
-            if (! is_array($current)) {
-                continue;
-            }
             $key = $this->nameKey((string) ($current['name'] ?? ''));
             $merged[] = $updates[$key] ?? $current;
             unset($updates[$key]);
@@ -327,6 +323,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
             $merged[] = $update;
         }
 
+        /** @var list<array<string, mixed>> $merged */
         return $merged;
     }
 
@@ -505,7 +502,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         $bindings = [];
         foreach (preg_split('/\s*\|\s*/u', $value) ?: [] as $binding) {
             $parts = array_map('trim', explode('/', $binding));
-            if (count($parts) !== 3 || trim((string) ($parts[0] ?? '')) === '') {
+            if (count($parts) !== 3 || trim((string) $parts[0]) === '') {
                 throw ValidationException::withMessages(['file' => 'Строка '.$rowNumber.': привязка должна иметь формат тест/подтест/строка; несколько привязок разделяются символом |.']);
             }
             $bindings[] = [

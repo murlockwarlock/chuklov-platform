@@ -9,6 +9,10 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property CurrencyCode $currency
+ * @property string $external_offer_id
+ */
 #[Fillable([])]
 class PaymentProviderOfferMapping extends Model
 {

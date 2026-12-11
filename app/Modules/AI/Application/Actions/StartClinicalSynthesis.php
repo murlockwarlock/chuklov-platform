@@ -116,10 +116,6 @@ final readonly class StartClinicalSynthesis
             $dynamics = $this->sessionDynamics->handle($actor, $focusSession, $client, historyLimit: 5);
             foreach ($dynamics->history as $snapshot) {
                 $sessionData = $snapshot['data'];
-                if (! $sessionData instanceof MedicalSessionData) {
-                    continue;
-                }
-
                 $sessionHistory[] = [
                     ...$sessionData->toArray(),
                     'period' => $snapshot['period'],
@@ -204,6 +200,7 @@ final readonly class StartClinicalSynthesis
         ));
     }
 
+    /** @return Collection<int, array<string, mixed>> */
     private function documentSources(
         User $actor,
         Client $client,
@@ -227,7 +224,14 @@ final readonly class StartClinicalSynthesis
                     ], true))
                 ->filter(fn (AiRun $run): bool => $this->documentAttachmentId($run) !== null)
                 ->groupBy(fn (AiRun $run): string => (string) $this->documentAttachmentId($run))
-                ->map(static fn (Collection $documentRuns): AiRun => $documentRuns->first())
+                ->map(static function (Collection $documentRuns): AiRun {
+                    $run = $documentRuns->first();
+                    if (! $run instanceof AiRun) {
+                        throw new \LogicException('Ожидался результат AI-сеанса.');
+                    }
+
+                    return $run;
+                })
                 ->values();
         }
 
@@ -249,6 +253,7 @@ final readonly class StartClinicalSynthesis
         return is_array($attachmentId) ? (int) $attachmentId['id'] : null;
     }
 
+    /** @return Collection<int, array<string, mixed>> */
     private function postureSources(
         User $actor,
         Client $client,
@@ -271,7 +276,14 @@ final readonly class StartClinicalSynthesis
                         HumanReviewStatus::EditedAndAccepted,
                     ], true))
                 ->groupBy(fn (AiRun $run): string => $this->postureRunRole($run))
-                ->map(static fn (Collection $phaseRuns): AiRun => $phaseRuns->first())
+                ->map(static function (Collection $phaseRuns): AiRun {
+                    $run = $phaseRuns->first();
+                    if (! $run instanceof AiRun) {
+                        throw new \LogicException('Ожидался результат AI-сеанса.');
+                    }
+
+                    return $run;
+                })
                 ->values();
 
             if ($runs->isEmpty()) {
@@ -303,6 +315,7 @@ final readonly class StartClinicalSynthesis
         return is_array($reference) ? (string) $reference['role'] : '';
     }
 
+    /** @param Collection<int, array<string, mixed>> $sources */
     private function postureSourcesContext(Collection $sources, bool $factsOnly = false): string
     {
         if ($sources->isEmpty()) {
@@ -322,6 +335,7 @@ final readonly class StartClinicalSynthesis
         );
     }
 
+    /** @param Collection<int, array<string, mixed>> $sources */
     private function sessionDocumentContext(Collection $sources): string
     {
         if ($sources->isEmpty()) {

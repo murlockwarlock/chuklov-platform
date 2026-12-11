@@ -18,7 +18,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
-/** @extends resource<FinancialObligation> */
+/** @extends LocalizedResource<FinancialObligation> */
 final class FinancialObligationResource extends LocalizedResource
 {
     protected static ?string $model = FinancialObligation::class;
@@ -76,6 +76,7 @@ final class FinancialObligationResource extends LocalizedResource
         return $actor instanceof User && app(FinanceAuthorization::class)->allowsManage($actor);
     }
 
+    /** @return Builder<FinancialObligation> */
     public static function getEloquentQuery(): Builder
     {
         return app(ListFinancialObligationsForCrm::class)->query(

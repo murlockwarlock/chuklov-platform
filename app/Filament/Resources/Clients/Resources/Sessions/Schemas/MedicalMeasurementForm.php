@@ -74,6 +74,7 @@ final class MedicalMeasurementForm
             ->live(onBlur: true);
     }
 
+    /** @return array<string, string> */
     private static function stateAttributes(Get $get, string $phase, string $key): array
     {
         $value = $get('measurements.'.$phase.'.vitals.'.$key);
@@ -118,6 +119,7 @@ final class MedicalMeasurementForm
             [$phase => ['vitals' => $vitals]],
             $thresholds,
         )[$phase] ?? [];
+        /** @var array<string, array{value: mixed, state: string}> $evaluation */
         $status = collect($evaluation)
             ->filter(fn (array $item): bool => ($item['value'] ?? null) !== null && ($item['state'] ?? 'unknown') !== 'unknown')
             ->map(fn (array $item, string $key): string => self::stateLabel($key, (string) $item['state']))

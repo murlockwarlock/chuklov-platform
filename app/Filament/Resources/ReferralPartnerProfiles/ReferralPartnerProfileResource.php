@@ -20,7 +20,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
-/** @extends resource<ReferralPartnerProfile> */
+/** @extends LocalizedResource<ReferralPartnerProfile> */
 final class ReferralPartnerProfileResource extends LocalizedResource
 {
     protected static ?string $model = ReferralPartnerProfile::class;
@@ -78,6 +78,7 @@ final class ReferralPartnerProfileResource extends LocalizedResource
         return ReferralPartnerProfileInfolist::configure($schema);
     }
 
+    /** @return Builder<ReferralPartnerProfile> */
     public static function getEloquentQuery(): Builder
     {
         $actor = auth()->user();

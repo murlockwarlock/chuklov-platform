@@ -260,7 +260,10 @@ final class ClinicalTestProtocol
             });
     }
 
-    /** @param array<string, mixed> $arguments @return array<string, mixed> */
+    /**
+     * @param array<string, mixed> $arguments
+     * @return array<string, mixed>
+     */
     private static function itemState(Repeater $component, array $arguments): array
     {
         $itemKey = (string) ($arguments['item'] ?? '');
@@ -1013,7 +1016,10 @@ final class ClinicalTestProtocol
         ];
     }
 
-    /** @param array<string, mixed> $configuration @return array<string, mixed> */
+    /**
+     * @param array<string, mixed> $configuration
+     * @return array<string, mixed>
+     */
     private static function blankPhase(array $configuration, ?MedicalTestType $type): array
     {
         $rows = [];
@@ -1284,7 +1290,10 @@ final class ClinicalTestProtocol
         return implode(' ', $parts);
     }
 
-    /** @param array<string, mixed> $configuration @return array<string, string> */
+    /**
+     * @param array<string, mixed> $configuration
+     * @return array<string, string>
+     */
     private static function sequenceOptions(array $configuration): array
     {
         $choices = [];

@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
+/** @property int|null $medical_complaint_definition_id */
 #[Fillable([
     'organization_id',
     'client_id',

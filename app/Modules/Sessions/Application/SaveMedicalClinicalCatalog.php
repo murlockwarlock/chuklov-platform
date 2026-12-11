@@ -83,11 +83,12 @@ final readonly class SaveMedicalClinicalCatalog
                         return false;
                     }
 
+                    $synonyms = is_array($existing->synonyms) ? $existing->synonyms : [];
                     $existingValues = [
                         MedicalCauseDirectory::normalizeIdentityValue((string) $existing->name),
                         ...array_map(
                             static fn (string $synonym): string => MedicalCauseDirectory::normalizeIdentityValue($synonym),
-                            $existing->synonyms ?? [],
+                            $synonyms,
                         ),
                     ];
 

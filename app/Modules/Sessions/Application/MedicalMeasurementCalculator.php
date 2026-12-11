@@ -23,7 +23,10 @@ final class MedicalMeasurementCalculator
         'left_shoulder_cm',
     ];
 
-    /** @param array<string, mixed>|null $measurements */
+    /**
+     * @param array<string, mixed>|null $measurements
+     * @return array<string, mixed>|null
+     */
     public function normalizeSession(?array $measurements): ?array
     {
         if ($measurements === null) {
@@ -47,7 +50,10 @@ final class MedicalMeasurementCalculator
         ];
     }
 
-    /** @param array<string, mixed> $phase */
+    /**
+     * @param array<string, mixed> $phase
+     * @return array<string, int|float|null>
+     */
     public function normalizeVitals(array $phase): array
     {
         $values = [];
@@ -90,7 +96,10 @@ final class MedicalMeasurementCalculator
         return $values;
     }
 
-    /** @param array<string, mixed> $values */
+    /**
+     * @param array<string, mixed> $values
+     * @return array<string, int|float|null>
+     */
     public function normalizeAnthropometry(array $values): array
     {
         $normalized = [];
@@ -128,7 +137,11 @@ final class MedicalMeasurementCalculator
         return $normalized;
     }
 
-    /** @param array<string, mixed> $payload */
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<string, mixed> $thresholds
+     * @return array<string, array<string, array{value: float|null, state: string}>>
+     */
     public function evaluate(array $payload, array $thresholds): array
     {
         $phases = ['before', 'after'];
@@ -188,6 +201,7 @@ final class MedicalMeasurementCalculator
         return round($number, 2);
     }
 
+    /** @param array<string, mixed>|null $threshold */
     private function state(mixed $value, ?array $threshold): string
     {
         if (! is_numeric($value) || $threshold === null) {

@@ -152,7 +152,6 @@ final readonly class StartPostureAnalysis
             if (! $link instanceof MedicalSessionAttachment
                 || $link->gallery !== $gallery
                 || $link->plane !== MedicalSessionAttachmentPlane::from($role)
-                || ! $link->attachment instanceof MedicalAttachment
                 || (int) $link->attachment->organization_id !== (int) $organization->getKey()
                 || (int) $link->attachment->client_id !== (int) $client->getKey()
                 || $link->attachment->attachment_type !== AttachmentType::PosturePhoto
@@ -188,7 +187,10 @@ final readonly class StartPostureAnalysis
         ));
     }
 
-    /** @param array<string, int> $attachmentIds @return array<string, int> */
+    /**
+     * @param array<string, int> $attachmentIds
+     * @return array<string, int>
+     */
     private function normalizedIds(array $attachmentIds): array
     {
         $normalizedIds = [];

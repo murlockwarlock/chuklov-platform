@@ -187,6 +187,7 @@ final class AnalyticsPurchaseGroupSettings extends LocalizedPage
             ->send();
     }
 
+    /** @param array<string, mixed> $state */
     private static function groupItemLabel(array $state): string
     {
         $label = trim((string) ($state['label'] ?? ''));

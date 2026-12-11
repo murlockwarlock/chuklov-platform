@@ -164,6 +164,7 @@ final class FinanceMovementSettings extends LocalizedPage
         }
     }
 
+    /** @param array<string, mixed> $state */
     private static function accountItemLabel(array $state, FinanceMovementConfiguration $configuration): string
     {
         $name = trim((string) ($state['name'] ?? ''));
@@ -175,6 +176,7 @@ final class FinanceMovementSettings extends LocalizedPage
         return $name.($details !== '' ? ' · '.$details : '');
     }
 
+    /** @param array<string, mixed> $state */
     private static function categoryItemLabel(array $state): string
     {
         $name = trim((string) ($state['name'] ?? ''));
@@ -182,7 +184,10 @@ final class FinanceMovementSettings extends LocalizedPage
         return ($name !== '' ? $name : __('Новая категория')).' · '.(($state['is_active'] ?? true) ? __('Активна') : __('Отключена'));
     }
 
-    /** @param list<mixed> $rows @return list<mixed> */
+    /**
+     * @param array<int|string, mixed> $rows
+     * @return list<mixed>
+     */
     private static function withOrder(array $rows): array
     {
         return array_map(static function (mixed $row, int $index): mixed {

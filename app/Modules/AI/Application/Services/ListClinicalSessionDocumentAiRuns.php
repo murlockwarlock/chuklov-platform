@@ -96,12 +96,15 @@ final readonly class ListClinicalSessionDocumentAiRuns
     /** @return list<int> */
     private function documentReferenceIds(AiRun $run): array
     {
-        return collect((array) $run->input_references)
+        $ids = collect((array) $run->input_references)
             ->filter(static fn (mixed $reference): bool => is_array($reference) && ($reference['type'] ?? null) === 'medical_attachment')
             ->map(static fn (array $reference): int => (int) ($reference['id'] ?? 0))
             ->filter(static fn (int $id): bool => $id > 0)
             ->unique()
             ->values()
             ->all();
+
+        /** @var list<int> $ids */
+        return $ids;
     }
 }

@@ -397,7 +397,10 @@ final class SurveyDefinitionScoringFormMapper
             if (! $isBounded || ! array_key_exists($metricKey, $maxValues)) {
                 continue;
             }
-            $maxValues[$metricKey] = self::number($maxValues[$metricKey]);
+            $number = self::number($maxValues[$metricKey]);
+            if ($number !== null) {
+                $maxValues[$metricKey] = $number;
+            }
         }
 
         return array_intersect_key($maxValues, array_filter($bounded));
@@ -426,7 +429,10 @@ final class SurveyDefinitionScoringFormMapper
                     continue;
                 }
                 if (! isset($conflicts[$value])) {
-                    $scale[$value] = self::number($points);
+                    $number = self::number($points);
+                    if ($number !== null) {
+                        $scale[$value] = $number;
+                    }
                 }
             }
         }
@@ -437,7 +443,10 @@ final class SurveyDefinitionScoringFormMapper
         return $scale === [] ? null : $scale;
     }
 
-    /** @param array<string, mixed> $data @return array<string, string|null> */
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, string|null>
+     */
     private static function selectedMetricContent(array $data): array
     {
         $content = [];
@@ -471,7 +480,7 @@ final class SurveyDefinitionScoringFormMapper
     /**
      * @param list<string> $ruItems
      * @param list<string> $enItems
-     * @return list<string|array{ru: string, en: string}>
+     * @return list<string|array{ru?: string, en?: string}>
      */
     private static function localizedList(array $ruItems, array $enItems): array
     {
@@ -483,7 +492,10 @@ final class SurveyDefinitionScoringFormMapper
             if ($ru === null && $en === null) {
                 continue;
             }
-            $items[] = self::localized($ru, $en);
+            $localized = self::localized($ru, $en);
+            if ($localized !== null) {
+                $items[] = $localized;
+            }
         }
 
         return $items;

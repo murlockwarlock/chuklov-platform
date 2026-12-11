@@ -355,6 +355,7 @@ final class AnalyticsMetricSettings extends LocalizedPage
         }
     }
 
+    /** @param array<string, mixed> $state */
     private static function metricItemLabel(array $state): string
     {
         $name = trim((string) ($state['name'] ?? ''));

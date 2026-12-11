@@ -201,9 +201,9 @@ final class SessionInfolist
                             ->state(fn (MedicalSession $record, RepeatableEntry $entry): array => array_map(
                                 static fn (array $step): array => [
                                     ...$step,
-                                    'step' => ((int) ($step['step_order'] ?? 0)) + 1,
+                                    'step' => ((int) $step['step_order']) + 1,
                                 ],
-                                self::sessionData($record, $entry)?->protocolSteps ?? [],
+                                ($data = self::sessionData($record, $entry)) === null ? [] : $data->protocolSteps,
                             ))
                             ->columnSpanFull(),
                         TextEntry::make('root_cause_hypothesis')
@@ -523,7 +523,7 @@ final class SessionInfolist
             $resolved += count(array_diff_key($beforeKeys, $afterKeys));
             $new += count(array_diff_key($afterKeys, $beforeKeys));
             foreach ($test->causes as $cause) {
-                $causeIds[(int) ($cause['id'] ?? 0)] = true;
+                $causeIds[(int) $cause['id']] = true;
             }
         }
 

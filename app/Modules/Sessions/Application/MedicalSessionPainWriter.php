@@ -104,7 +104,7 @@ final readonly class MedicalSessionPainWriter
                 'time_of_day' => $input->timeOfDay,
                 'before_score' => $input->beforeScore,
                 'after_score' => $input->afterScore,
-                'needs_confirmation' => $this->needsConfirmation($existingPain, $input, (int) $session->organization_id),
+                'needs_confirmation' => $this->needsConfirmation($pain, $input, (int) $session->organization_id),
                 'state' => $input->state,
                 'sort_order' => $sortOrder,
                 'encryption_key_version' => $keyVersion,
@@ -151,7 +151,7 @@ final readonly class MedicalSessionPainWriter
             && $existing->frequency_mode === $input->frequencyMode
             && $existing->frequency_count === $input->frequencyCount
             && $existing->frequency_period_unit === $input->frequencyPeriodUnit
-            && array_values((array) $existing->time_of_day) === $input->timeOfDay
+            && (array) $existing->time_of_day === $input->timeOfDay
             && $existing->before_score === $input->beforeScore
             && $existing->after_score === $input->afterScore;
     }

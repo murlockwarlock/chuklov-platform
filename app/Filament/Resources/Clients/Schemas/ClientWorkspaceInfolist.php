@@ -96,7 +96,9 @@ final class ClientWorkspaceInfolist
                                     };
 
                                     return [
-                                        'occurred_at' => $recommendation->occurredAt?->setTimezone(app(OrganizationContext::class)->defaultTimezone())->format('d.m.Y H:i') ?? __('Дата не указана'),
+                                        'occurred_at' => $recommendation->occurredAt === null
+                                            ? __('Дата не указана')
+                                            : CarbonImmutable::instance($recommendation->occurredAt)->setTimezone(app(OrganizationContext::class)->defaultTimezone())->format('d.m.Y H:i'),
                                         'status' => $status,
                                         'draft' => $recommendation->draft,
                                     ];
@@ -713,8 +715,8 @@ final class ClientWorkspaceInfolist
         }
 
         return array_map(static fn ($entry): array => [
-            'type' => $entry->type === 'operation' ? __('Операция') : __('Травма'),
-            'year' => $entry->year,
+            'type' => (string) ($entry->type === 'operation' ? __('Операция') : __('Травма')),
+            'year' => (int) $entry->year,
             'description' => $entry->description,
         ], $profile->historyEntries);
     }

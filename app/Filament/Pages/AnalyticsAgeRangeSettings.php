@@ -182,6 +182,7 @@ final class AnalyticsAgeRangeSettings extends LocalizedPage
             ->send();
     }
 
+    /** @param array<string, mixed> $state */
     private static function rangeItemLabel(array $state): string
     {
         $label = trim((string) ($state['label'] ?? ''));

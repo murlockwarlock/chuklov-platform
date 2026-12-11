@@ -46,6 +46,7 @@ final readonly class MedicalSessionTestWriter
             ->unique()
             ->values()
             ->all();
+        /** @var list<int> $preservedCauseIds */
         $previousSnapshots = $this->previousTestSnapshots($session);
         $normalizedTests = $this->normalizeTests($organizationId, $tests, $preservedTestIds, $preservedValueIds, $preservedCauseIds);
         $normalizedTests = $this->annotateHistory($normalizedTests, $previousSnapshots);
@@ -240,7 +241,7 @@ final readonly class MedicalSessionTestWriter
     /** @return list<int> */
     private function activeCauseIds(int $organizationId): array
     {
-        return MedicalCauseDefinition::query()
+        $ids = MedicalCauseDefinition::query()
             ->where('organization_id', $organizationId)
             ->where('is_active', true)
             ->where('moderation_status', MedicalCauseDefinition::MODERATION_ACTIVE)
@@ -249,6 +250,9 @@ final readonly class MedicalSessionTestWriter
             ->map(static fn (mixed $id): int => (int) $id)
             ->values()
             ->all();
+
+        /** @var list<int> $ids */
+        return $ids;
     }
 
     /** @return array<int, array{after_count:int,cause_ids:list<int>,session_id:int}> */
@@ -466,8 +470,9 @@ final readonly class MedicalSessionTestWriter
         return $phase;
     }
 
-    /** @param array<string, mixed> $input
-     * @return array<string, int>|null
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, int|null>|null
      */
     private function generalIndexes(array $input): ?array
     {
@@ -489,7 +494,7 @@ final readonly class MedicalSessionTestWriter
      * @param  array<string, mixed>|null  $before
      * @param  array<string, mixed>|null  $after
      * @param  array<string, int>|null  $existing
-     * @return array<string, int>|null
+     * @return array<string, int|null>|null
      */
     private function autoGeneralIndexesFromTone(array $configuration, ?array $before, ?array $after, ?array $existing): ?array
     {
@@ -635,6 +640,10 @@ final readonly class MedicalSessionTestWriter
         return array_values(array_unique(array_filter(array_map('intval', $value), static fn (int $id): bool => $id > 0)));
     }
 
+    /**
+     * @param array<string, mixed>|null $before
+     * @param array<string, mixed>|null $after
+     */
     private function validateCauseLimits(MedicalTestDefinition $definition, ?array $before, ?array $after): void
     {
         foreach ([['phase' => $before, 'name' => 'before'], ['phase' => $after, 'name' => 'after']] as $item) {
@@ -693,6 +702,33 @@ final readonly class MedicalSessionTestWriter
         return $rows;
     }
 
+    /**
+     * @param array<string, mixed>|null $phase
+     * @return list<array<string, mixed>>
+     */
+    private function findingRows(?array $phase): array
+    {
+        if ($phase === null) {
+            return [];
+        }
+
+        $rows = is_array($phase['rows'] ?? null)
+            ? array_values(array_filter($phase['rows'], 'is_array'))
+            : [];
+        foreach (is_array($phase['subtests'] ?? null) ? $phase['subtests'] : [] as $subtest) {
+            if (! is_array($subtest) || ($subtest['enabled'] ?? true) === false) {
+                continue;
+            }
+            foreach (['rows', 'provoking_points'] as $key) {
+                if (is_array($subtest[$key] ?? null)) {
+                    $rows = [...$rows, ...array_values(array_filter($subtest[$key], 'is_array'))];
+                }
+            }
+        }
+
+        return $rows;
+    }
+
     /** @param array<string, mixed>|null $before
      * @param  array<string, mixed>|null  $after
      * @return list<string>
@@ -710,14 +746,6 @@ final readonly class MedicalSessionTestWriter
         }
 
         return array_keys($keys);
-    }
-
-    /** @param array<string, mixed>|null $before
-     * @param  array<string, mixed>|null  $after
-     */
-    private function complexCase(?array $before, ?array $after): bool
-    {
-        return $this->complexCaseKeys($before, $after) !== [];
     }
 
     /** @param array<string, mixed> $row */

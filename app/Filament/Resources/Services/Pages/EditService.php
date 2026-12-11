@@ -64,7 +64,7 @@ class EditService extends LocalizedEditRecord
                 ->fillForm(fn (): array => ScheduleImpactPreview::stateFromImpact(
                     app(ScheduleMutationImpactCalculator::class)->forServiceChange($record, ['is_active' => true]),
                 ))
-                ->action(function (Action $action, array $data, Schema $schema): void {
+                ->action(function (Action $action, array $data, Schema $schema) use ($record): void {
                     $actor = auth()->user();
                     abort_unless($actor instanceof User, 403);
 
@@ -105,7 +105,7 @@ class EditService extends LocalizedEditRecord
             ->fillForm(fn (): array => ScheduleImpactPreview::stateFromImpact(
                 app(ScheduleMutationImpactCalculator::class)->forServiceChange($record, ['is_active' => false]),
             ))
-            ->action(function (Action $action, array $data, Schema $schema): void {
+            ->action(function (Action $action, array $data, Schema $schema) use ($record): void {
                 $actor = auth()->user();
                 abort_unless($actor instanceof User, 403);
 
@@ -233,21 +233,27 @@ class EditService extends LocalizedEditRecord
         $primary = $mappings->first(fn (PaymentProviderOfferMapping $mapping): bool => $mapping->currency->value === (string) $service->price_currency)
             ?? $mappings->first();
 
+        $offers = $mappings
+            ->reject(fn (PaymentProviderOfferMapping $mapping): bool => $primary !== null && $mapping->getKey() === $primary->getKey())
+            ->map(fn (PaymentProviderOfferMapping $mapping): array => [
+                'currency' => $mapping->currency->value,
+                'offer_id' => (string) $mapping->external_offer_id,
+            ])
+            ->values()
+            ->all();
+        /** @var list<array{currency: string, offer_id: string}> $offers */
+
         return [
             'enabled' => $primary !== null,
             'offer_id' => $primary?->external_offer_id,
-            'offers' => $mappings
-                ->reject(fn (PaymentProviderOfferMapping $mapping): bool => $primary !== null && $mapping->getKey() === $primary->getKey())
-                ->map(fn (PaymentProviderOfferMapping $mapping): array => [
-                    'currency' => $mapping->currency->value,
-                    'offer_id' => (string) $mapping->external_offer_id,
-                ])
-                ->values()
-                ->all(),
+            'offers' => $offers,
         ];
     }
 
-    /** @param array<string, mixed> $data @return array{enabled: bool, mappings: list<array{currency: mixed, offer_id: mixed}>} */
+    /**
+     * @param array<string, mixed> $data
+     * @return array{enabled: bool, mappings: list<array{currency: string, offer_id: string}>}
+     */
     private function mappingData(array $data): array
     {
         $enabled = (bool) ($data['lava_enabled'] ?? false);
@@ -255,13 +261,16 @@ class EditService extends LocalizedEditRecord
 
         if ($enabled) {
             $mappings[] = [
-                'currency' => $data['price_currency'] ?? null,
-                'offer_id' => $data['lava_offer_id'] ?? null,
+                'currency' => (string) ($data['price_currency'] ?? ''),
+                'offer_id' => (string) ($data['lava_offer_id'] ?? ''),
             ];
 
             foreach ((array) ($data['lava_offers'] ?? []) as $mapping) {
                 if (is_array($mapping)) {
-                    $mappings[] = $mapping;
+                    $mappings[] = [
+                        'currency' => (string) ($mapping['currency'] ?? ''),
+                        'offer_id' => (string) ($mapping['offer_id'] ?? ''),
+                    ];
                 }
             }
         }

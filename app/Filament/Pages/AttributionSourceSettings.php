@@ -172,6 +172,7 @@ final class AttributionSourceSettings extends LocalizedPage
         Notification::make()->success()->title(__('Источники сохранены'))->send();
     }
 
+    /** @param array<string, mixed> $state */
     private static function sourceItemLabel(array $state): string
     {
         $label = trim((string) ($state['label'] ?? ''));

@@ -75,6 +75,7 @@ final readonly class MedicalClientRootCauseSynchronizer
         });
     }
 
+    /** @param array<string, mixed> $root */
     private function identityKey(array $root): string
     {
         $causeId = (int) ($root['cause_id'] ?? 0);

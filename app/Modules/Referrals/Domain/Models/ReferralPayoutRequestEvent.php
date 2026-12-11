@@ -8,7 +8,12 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LogicException;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property Carbon $occurred_at
+ * @property-read User|null $actor
+ */
 #[Fillable([])]
 class ReferralPayoutRequestEvent extends Model
 {

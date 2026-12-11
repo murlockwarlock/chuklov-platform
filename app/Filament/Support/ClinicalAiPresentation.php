@@ -275,6 +275,7 @@ final class ClinicalAiPresentation
         };
     }
 
+    /** @param array<string, mixed>|null $payload */
     public static function result(AiCapability|string $capability, ?array $payload, ?string $text, ?string $workflowKey = null): string
     {
         $safeText = self::safeText($text);
@@ -299,6 +300,7 @@ final class ClinicalAiPresentation
         } ?? __('Результат получен, но не может быть отображён в текущем формате.');
     }
 
+    /** @param array<string, mixed>|null $payload */
     public static function postureObservationResult(?array $payload, ?string $text): string
     {
         if ($payload === null && filled($text)) {
@@ -316,6 +318,7 @@ final class ClinicalAiPresentation
         return self::safeText($text) ?? __('Результат получен, но структурированные наблюдения недоступны.');
     }
 
+    /** @param array<string, mixed>|null $payload */
     public static function preview(AiCapability|string $capability, ?array $payload, ?string $text, ?string $workflowKey = null): string
     {
         $result = trim(self::result($capability, $payload, $text, $workflowKey));
@@ -381,14 +384,16 @@ final class ClinicalAiPresentation
 
     public static function specialistVersion(AiRun $run): string
     {
-        $review = $run->humanReviews->last();
+        $review = $run->humanReviews()->orderByDesc('review_step')->first();
         if ($review === null) {
             return __('Не создана: решение специалиста ещё не сохранено.');
         }
 
+        $reviewer = $review->reviewer;
+
         return __('Решение :step · :author · :date', [
             'step' => (int) $review->review_step,
-            'author' => $review->reviewer?->name ?? __('специалист'),
+            'author' => $reviewer === null ? __('специалист') : $reviewer->name,
             'date' => $review->reviewed_at?->format('d.m.Y H:i') ?? '—',
         ]);
     }
@@ -408,6 +413,7 @@ final class ClinicalAiPresentation
         return $text;
     }
 
+    /** @param array<string, mixed> $payload */
     private static function documentResult(array $payload): ?string
     {
         return self::joinSections([
@@ -420,6 +426,7 @@ final class ClinicalAiPresentation
         ]);
     }
 
+    /** @param array<string, mixed> $payload */
     private static function postureResult(array $payload): ?string
     {
         return self::joinSections([
@@ -430,6 +437,7 @@ final class ClinicalAiPresentation
         ]);
     }
 
+    /** @param array<string, mixed> $payload */
     private static function synthesizerResult(array $payload): ?string
     {
         return self::joinSections([
@@ -444,6 +452,7 @@ final class ClinicalAiPresentation
         ]);
     }
 
+    /** @param array<string, mixed> $payload */
     private static function sessionPreparationResult(array $payload): ?string
     {
         return self::joinSections([
@@ -455,6 +464,7 @@ final class ClinicalAiPresentation
         ]);
     }
 
+    /** @param array<string, mixed> $payload */
     private static function courseReportResult(array $payload): ?string
     {
         return self::joinSections([
@@ -587,6 +597,7 @@ final class ClinicalAiPresentation
         return $items === [] ? null : __('Гипотезы:')."\n- ".implode("\n- ", $items);
     }
 
+    /** @return list<string> */
     private static function scalarList(mixed $value): array
     {
         if (! is_array($value)) {
@@ -627,6 +638,7 @@ final class ClinicalAiPresentation
         return null;
     }
 
+    /** @param list<string|null> $sections */
     private static function joinSections(array $sections): ?string
     {
         $sections = array_values(array_filter(

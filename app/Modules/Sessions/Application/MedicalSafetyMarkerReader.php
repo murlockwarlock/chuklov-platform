@@ -30,7 +30,9 @@ final readonly class MedicalSafetyMarkerReader
             $query->where('is_active', true);
         }
 
-        return $query->get()->map(fn (MedicalClientSafetyMarker $marker): array => $this->clientMarker($marker))->values()->all();
+        $markers = $query->get()->map(fn (MedicalClientSafetyMarker $marker): array => $this->clientMarker($marker))->values()->all();
+        /** @var list<array<string, mixed>> $markers */
+        return $markers;
     }
 
     /** @return list<array<string, mixed>> */
@@ -50,7 +52,7 @@ final readonly class MedicalSafetyMarkerReader
             ->orderBy('id')
             ->get();
         if ($markers->isNotEmpty()) {
-            return $markers->map(fn (MedicalSessionSafetyMarker $marker): array => [
+            $items = $markers->map(fn (MedicalSessionSafetyMarker $marker): array => [
                 'id' => (int) $marker->getKey(),
                 'marker_key' => (string) $marker->marker_key,
                 'marker_text' => (string) $this->encryptor->decryptField(
@@ -60,6 +62,8 @@ final readonly class MedicalSafetyMarkerReader
                 ),
                 'source_session_id' => (int) $marker->medical_session_id,
             ])->values()->all();
+            /** @var list<array<string, mixed>> $items */
+            return $items;
         }
 
         $clientMarker = MedicalClientSafetyMarker::query()
