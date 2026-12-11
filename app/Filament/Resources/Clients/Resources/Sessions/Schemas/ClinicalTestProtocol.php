@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Clients\Resources\Sessions\Schemas;
 
 use App\Filament\Pages\MedicalClinicalCatalogConfiguration;
+use App\Filament\Resources\Clients\Resources\Sessions\Pages\EditMedicalSession;
 use App\Models\User;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Sessions\Application\ApplyMedicalCauseToTests;
@@ -87,15 +88,14 @@ final class ClinicalTestProtocol
             ]);
         }
         $results = $currentById->values()->all();
+        /** @var list<array<string, mixed>> $results */
         $selected = collect($results)
-            ->filter(static fn (mixed $result): bool => is_array($result))
             ->map(static fn (array $result): int => (int) ($result['test_id'] ?? 0))
             ->filter(static fn (int $id): bool => $id > 0)
             ->unique()
             ->values()
             ->all();
         $existing = collect($results)
-            ->filter(static fn (mixed $result): bool => is_array($result))
             ->keyBy(static fn (array $result): int => (int) ($result['test_id'] ?? 0));
 
         return array_values(app(MedicalClinicalCatalog::class)
@@ -127,7 +127,7 @@ final class ClinicalTestProtocol
                     'before_value_id' => $result['before_value_id'] ?? null,
                     'after_value_id' => $result['after_value_id'] ?? null,
                     'structured' => $structured,
-                    'review_again' => (bool) ($structured['review_again'] ?? false),
+                    'review_again' => (bool) $structured['review_again'],
                     'previous_after' => $result['previous_after'] ?? null,
                     'cause_ids' => is_array($result['cause_ids'] ?? null) ? array_values($result['cause_ids']) : [],
                     'priority' => (bool) ($result['priority'] ?? false),
@@ -210,6 +210,10 @@ final class ClinicalTestProtocol
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
             ->action(function (array $data, array $arguments, Component $livewire): void {
+                if (! $livewire instanceof EditMedicalSession) {
+                    return;
+                }
+
                 $data = self::normalizeLivewireState($data);
                 $testResults = self::normalizeLivewireState($livewire->data['test_results'] ?? []);
                 if (! is_array($testResults)) {
@@ -256,7 +260,7 @@ final class ClinicalTestProtocol
             });
     }
 
-    /** @return array<string, mixed> */
+    /** @param array<string, mixed> $arguments @return array<string, mixed> */
     private static function itemState(Repeater $component, array $arguments): array
     {
         $itemKey = (string) ($arguments['item'] ?? '');
@@ -295,9 +299,7 @@ final class ClinicalTestProtocol
                 $results = $get('/data.test_results');
                 $results = is_array($results) ? $results : [];
                 $catalog = app(MedicalClinicalCatalog::class);
-                $counts = method_exists($catalog, 'sessionCounters')
-                    ? $catalog->sessionCounters(app(OrganizationContext::class)->id(), $results)
-                    : [...$catalog->abnormalCounts(app(OrganizationContext::class)->id(), $results), 'resolved' => 0, 'new' => 0, 'unique_causes' => 0];
+                $counts = $catalog->sessionCounters(app(OrganizationContext::class)->id(), $results);
 
                 return __('До: :before · После: :after · Устранено: :resolved · Новых: :new · Причин: :unique_causes · Стабилизировано: :stabilized · Сложных случаев: :complex', $counts);
             })
@@ -522,6 +524,7 @@ final class ClinicalTestProtocol
             ->columnSpanFull();
     }
 
+    /** @param array<string, mixed> $configuration */
     private static function sequenceField(array $configuration): Repeater
     {
         $hasSequence = collect(is_array($configuration['rows'] ?? null) ? $configuration['rows'] : [])
@@ -799,7 +802,7 @@ final class ClinicalTestProtocol
                     return;
                 }
                 $itemKey = (string) ($arguments['item'] ?? '');
-                $keys = array_values(array_map('strval', array_keys($state)));
+                $keys = array_map('strval', array_keys($state));
                 $index = array_search($itemKey, $keys, true);
                 if ($index === false || $index < 1 || ! is_array($state[$itemKey] ?? null)) {
                     Notification::make()->warning()->title(__('Для первой строки нет предыдущих причин'))->send();
@@ -880,7 +883,7 @@ final class ClinicalTestProtocol
                 ->visible(fn (Get $get): bool => $get('input_mode') === 'visual')
                 ->live(),
             TextInput::make('angle')->label(__('Угол, °'))->numeric()->minValue(fn (Get $get): int|float => is_numeric($get('angle_min')) ? (float) $get('angle_min') : 0)->maxValue(fn (Get $get): int|float => is_numeric($get('angle_max')) ? (float) $get('angle_max') : 180)->visible(fn (Get $get): bool => $get('input_mode') === 'mobility' && (bool) ($get('angle_enabled') ?? true)),
-            TextInput::make('measurement')->label(__('Замер'))->numeric()->minValue(fn (Get $get): int|float|null => is_numeric($get('measurement_min')) ? (float) $get('measurement_min') : null)->maxValue(fn (Get $get): int|float|null => is_numeric($get('measurement_max')) ? (float) $get('measurement_max') : null)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
+            TextInput::make('measurement')->label(__('Замер'))->numeric()->minValue(fn (Get $get): float|null => is_numeric($get('measurement_min')) ? (float) $get('measurement_min') : null)->maxValue(fn (Get $get): float|null => is_numeric($get('measurement_max')) ? (float) $get('measurement_max') : null)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
             Select::make('unit')->label(__('Единица'))->options(fn (Get $get): array => self::simpleOptions($get('unit_options')))->nullable()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
             Select::make('movement_phase')
                 ->label(__('Фаза движения'))
@@ -1010,7 +1013,7 @@ final class ClinicalTestProtocol
         ];
     }
 
-    /** @return array<string, mixed> */
+    /** @param array<string, mixed> $configuration @return array<string, mixed> */
     private static function blankPhase(array $configuration, ?MedicalTestType $type): array
     {
         $rows = [];
@@ -1042,7 +1045,7 @@ final class ClinicalTestProtocol
             $subtests[] = [
                 'key' => (string) ($subtest['key'] ?? ''),
                 'label' => (string) ($subtest['label'] ?? ''),
-                'type' => (string) ($subtest['type'] ?? $type?->value ?? ''),
+                'type' => (string) ($subtest['type'] ?? ($type === null ? '' : $type->value)),
                 'enabled' => $defaultSubtests === [] || in_array((string) ($subtest['key'] ?? ''), $defaultSubtests, true),
                 'index' => null,
                 'allowed_cause_ids' => is_array($subtest['cause_ids'] ?? null) ? array_values($subtest['cause_ids']) : [],
@@ -1097,7 +1100,9 @@ final class ClinicalTestProtocol
         ];
     }
 
-    /** @param array<string, mixed> $row
+    /**
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $configuration
      * @return array<string, mixed>
      */
     private static function blankRow(array $row, ?MedicalTestType $type, array $configuration = []): array
@@ -1199,6 +1204,7 @@ final class ClinicalTestProtocol
             ->first();
     }
 
+    /** @param array<string, mixed> $state */
     private static function itemLabel(array $state): string
     {
         $label = trim((string) ($state['test_label'] ?? __('Тест')));
@@ -1278,7 +1284,7 @@ final class ClinicalTestProtocol
         return implode(' ', $parts);
     }
 
-    /** @return array<string, string> */
+    /** @param array<string, mixed> $configuration @return array<string, string> */
     private static function sequenceOptions(array $configuration): array
     {
         $choices = [];
@@ -1308,7 +1314,7 @@ final class ClinicalTestProtocol
             if (is_array($value)) {
                 $optionValue = trim((string) ($value['value'] ?? $value['key'] ?? ''));
                 $label = trim((string) ($value['label'] ?? $optionValue));
-            } elseif (is_string($key) && ! is_int($key)) {
+            } elseif (is_string($key)) {
                 $optionValue = trim($key);
                 $label = trim((string) $value);
             } else {

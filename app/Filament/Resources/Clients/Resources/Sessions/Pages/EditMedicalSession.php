@@ -77,6 +77,7 @@ use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalSessionPain;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Support\Images\SupportedImageTypes;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\FileUpload;
@@ -386,7 +387,7 @@ class EditMedicalSession extends LocalizedEditRecord
                 Select::make('reason_code')
                     ->label(__('Причина'))
                     ->options(collect(HumanReviewReasonCode::cases())->mapWithKeys(
-                        static fn (HumanReviewReasonCode $code): array => [$code->value => CrmLabel::enum($code)],
+                        static fn (HumanReviewReasonCode $code): array => [$code->value => CrmLabel::enum($code) ?? ''],
                     )->all())
                     ->default(HumanReviewReasonCode::IncorrectContent->value)
                     ->native(false)
@@ -613,7 +614,7 @@ class EditMedicalSession extends LocalizedEditRecord
                 Select::make('reason_code')
                     ->label(__('Причина'))
                     ->options(collect(HumanReviewReasonCode::cases())->mapWithKeys(
-                        static fn (HumanReviewReasonCode $code): array => [$code->value => CrmLabel::enum($code)],
+                        static fn (HumanReviewReasonCode $code): array => [$code->value => CrmLabel::enum($code) ?? ''],
                     )->all())
                     ->default(HumanReviewReasonCode::IncorrectContent->value)
                     ->native(false)
@@ -818,7 +819,7 @@ class EditMedicalSession extends LocalizedEditRecord
                 Select::make('reason_code')
                     ->label(__('Причина'))
                     ->options(collect(HumanReviewReasonCode::cases())->mapWithKeys(
-                        static fn (HumanReviewReasonCode $code): array => [$code->value => CrmLabel::enum($code)],
+                        static fn (HumanReviewReasonCode $code): array => [$code->value => CrmLabel::enum($code) ?? ''],
                     )->all())
                     ->default(HumanReviewReasonCode::IncorrectContent->value)
                     ->native(false)
@@ -859,6 +860,7 @@ class EditMedicalSession extends LocalizedEditRecord
             });
     }
 
+    /** @return array<string, mixed> */
     public function postureAiPanelData(): array
     {
         if (! $this->canUsePostureAi()) {
@@ -1056,7 +1058,7 @@ class EditMedicalSession extends LocalizedEditRecord
 
                 return [
                     'role' => (string) ($reference['role'] ?? ''),
-                    'filename' => $attachment?->filename ?? __('Фото из истории сеанса'),
+                    'filename' => $attachment === null ? (string) __('Фото из истории сеанса') : $attachment->filename,
                     'preview_url' => $attachment?->previewUrl,
                 ];
             })
@@ -1096,7 +1098,7 @@ class EditMedicalSession extends LocalizedEditRecord
     /** @return array<string, string|null> */
     private function postureAiHistoryRow(AiRun $run): array
     {
-        $review = $run->humanReviews->last();
+        $review = $run->humanReviews()->get()->last();
 
         return [
             'date' => $run->created_at?->format('d.m.Y H:i'),
@@ -1134,8 +1136,8 @@ class EditMedicalSession extends LocalizedEditRecord
 
         return [
             'name' => $test->testName,
-            'before' => $before ?? ($beforeIndex === null ? null : __('Индекс: :value', ['value' => $beforeIndex])),
-            'after' => $after ?? ($afterIndex === null ? null : __('Индекс: :value', ['value' => $afterIndex])),
+            'before' => $before ?? ($beforeIndex === null ? null : (string) __('Индекс: :value', ['value' => $beforeIndex])),
+            'after' => $after ?? ($afterIndex === null ? null : (string) __('Индекс: :value', ['value' => $afterIndex])),
         ];
     }
 
@@ -1171,11 +1173,13 @@ class EditMedicalSession extends LocalizedEditRecord
             );
         }
 
+        $attachmentProvenance = $result === null ? [] : $result->attachmentProvenance;
+
         return [
             'status' => $this->clinicalDocumentAiStatus($run),
             'document' => $run instanceof AiRun ? $this->clinicalDocumentLabelForRun($run) : null,
             'sources' => $run instanceof AiRun
-                ? $this->clinicalDocumentAiSourcesForRun($run, $result?->attachmentProvenance ?? [])
+                ? $this->clinicalDocumentAiSourcesForRun($run, $attachmentProvenance)
                 : null,
             'result' => $result === null ? null : ClinicalAiPresentation::result(
                 $run->capability,
@@ -1326,11 +1330,11 @@ class EditMedicalSession extends LocalizedEditRecord
             ->map(fn (MedicalSession $session): string => (int) $session->getKey() === (int) $this->session()->getKey()
                 ? __('текущий сеанс #:id · :date', [
                     'id' => $session->getKey(),
-                    'date' => $session->occurred_at?->format('d.m.Y H:i') ?? '—',
+                    'date' => $session->occurred_at->format('d.m.Y H:i'),
                 ])
                 : __('сеанс #:id · :date', [
                     'id' => $session->getKey(),
-                    'date' => $session->occurred_at?->format('d.m.Y H:i') ?? '—',
+                    'date' => $session->occurred_at->format('d.m.Y H:i'),
                 ]))
             ->all();
         $surveyCount = $references->filter(static fn (mixed $reference): bool => is_array($reference) && ($reference['type'] ?? null) === 'survey_attempt')->count();
@@ -1415,7 +1419,7 @@ class EditMedicalSession extends LocalizedEditRecord
         }
 
         return $runs->map(function (AiRun $run): string {
-            $review = $run->humanReviews->last();
+            $review = $run->humanReviews()->get()->last();
             $target = $review?->target_field === null
                 ? null
                 : ClinicalSessionAiDraftTarget::tryFrom((string) $review->target_field)?->label();
@@ -1479,7 +1483,7 @@ class EditMedicalSession extends LocalizedEditRecord
         return implode(' · ', array_filter([
             $attachment->presentationName,
             $format,
-            $attachment->created_at?->format('d.m.Y H:i'),
+            $attachment->created_at->format('d.m.Y H:i'),
         ]));
     }
 
@@ -1660,7 +1664,7 @@ class EditMedicalSession extends LocalizedEditRecord
                     ->first();
 
                 return $attachment instanceof MedicalAttachment
-                    ? __('Документ: :name', ['name' => $this->clinicalDocumentLabel($attachment)])
+                    ? (string) __('Документ: :name', ['name' => $this->clinicalDocumentLabel($attachment)])
                     : null;
             })
             ->filter()
@@ -1676,8 +1680,8 @@ class EditMedicalSession extends LocalizedEditRecord
     {
         return match (strtolower((string) $mimeType)) {
             'application/pdf' => 'PDF',
-            'text/plain' => __('Текст'),
-            'image/jpeg', 'image/png', 'image/webp' => __('Изображение'),
+            'text/plain' => (string) __('Текст'),
+            'image/jpeg', 'image/png', 'image/webp' => (string) __('Изображение'),
             default => null,
         };
     }
@@ -1685,7 +1689,7 @@ class EditMedicalSession extends LocalizedEditRecord
     /** @return array<string, string|null> */
     private function clinicalDocumentAiHistoryRow(AiRun $run): array
     {
-        $review = $run->humanReviews->last();
+        $review = $run->humanReviews()->get()->last();
 
         return [
             'date' => $run->created_at?->format('d.m.Y H:i'),
@@ -1852,7 +1856,11 @@ class EditMedicalSession extends LocalizedEditRecord
 
         $date = $delivery->deliveredAt ?? $delivery->failedAt ?? $delivery->claimedAt;
 
-        return $this->recommendationDeliveryLabel($delivery->status, $date?->setTimezone(app(OrganizationContext::class)->defaultTimezone())->format('d.m.Y H:i'));
+        $formattedDate = $date === null
+            ? null
+            : CarbonImmutable::instance($date)->setTimezone(app(OrganizationContext::class)->defaultTimezone())->format('d.m.Y H:i');
+
+        return $this->recommendationDeliveryLabel($delivery->status, $formattedDate);
     }
 
     private function recommendationDeliveryLabel(string $status, ?string $date = null): string
@@ -2375,13 +2383,15 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->persistClinicalTestResults($key, $value);
     }
 
+    /** @param array<string, mixed>|null $formData */
     public function persistClinicalTestResults(?string $changedKey = null, mixed $changedValue = null, ?array $formData = null): void
     {
         if (! $this->autosaveReady || $this->autosaveInProgress) {
             return;
         }
 
-        $this->data = SessionForm::withStableLineageKeys($formData ?? $this->data);
+        $state = $formData ?? $this->data;
+        $this->data = SessionForm::withStableLineageKeys(is_array($state) ? $state : []);
         $this->autosaveInProgress = true;
         try {
             if ($formData === null) {
@@ -2674,8 +2684,8 @@ class EditMedicalSession extends LocalizedEditRecord
         foreach ($options as $causeId => $label) {
             $summaryItem = $summaryByCause->get((int) $causeId);
             if (is_array($summaryItem)) {
-                $label .= __(' · в тестах: :count', ['count' => (int) ($summaryItem['test_count'] ?? 0)]);
-                if (($summaryItem['is_primary'] ?? false) === true) {
+                $label .= __(' · в тестах: :count', ['count' => $summaryItem['test_count']]);
+                if ($summaryItem['is_primary'] === true) {
                     $label .= __(' · главная в тесте');
                 }
                 $options[$causeId] = $label;
@@ -2969,14 +2979,6 @@ class EditMedicalSession extends LocalizedEditRecord
         abort_unless($session instanceof MedicalSession, 404);
 
         return $session;
-    }
-
-    /** @return array<string, mixed> */
-    private function draftForResult(): array
-    {
-        $state = $this->form->getState();
-
-        return $state;
     }
 
     private static function scoreDisplay(mixed $value): string

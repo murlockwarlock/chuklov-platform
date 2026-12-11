@@ -87,7 +87,7 @@ final readonly class SaveMedicalClinicalCatalog
                         MedicalCauseDirectory::normalizeIdentityValue((string) $existing->name),
                         ...array_map(
                             static fn (string $synonym): string => MedicalCauseDirectory::normalizeIdentityValue($synonym),
-                            is_array($existing->synonyms) ? $existing->synonyms : [],
+                            $existing->synonyms ?? [],
                         ),
                     ];
 
@@ -279,9 +279,6 @@ final readonly class SaveMedicalClinicalCatalog
 
             $stage = $this->normalizeStageConfiguration($raw);
             $rawValues = $raw['values'] ?? [];
-            if ($rawValues === null) {
-                $rawValues = [];
-            }
             if (! is_array($rawValues)) {
                 throw ValidationException::withMessages(['tests' => 'Проверьте значения теста.']);
             }
@@ -341,7 +338,10 @@ final readonly class SaveMedicalClinicalCatalog
         return $normalized;
     }
 
-    /** @return array{configured:bool,type:?MedicalTestType,catalog_set:?string,default_in_session:bool,configuration:array<string,mixed>,cause_links:list<array{cause_id:int,scope_key:?string}>} */
+    /**
+     * @param array<string,mixed> $raw
+     * @return array{configured:bool,type:?MedicalTestType,catalog_set:?string,default_in_session:bool,configuration:array<string,mixed>,cause_links:list<array{cause_id:int,scope_key:?string}>}
+     */
     private function normalizeStageConfiguration(array $raw): array
     {
         $typeRaw = array_key_exists('test_type', $raw) ? $raw['test_type'] : ($raw['type'] ?? null);
@@ -441,6 +441,7 @@ final readonly class SaveMedicalClinicalCatalog
         ];
     }
 
+    /** @param array<string,mixed> $configuration */
     private function configurationIsMeaningful(array $configuration): bool
     {
         foreach (['rows', 'subtests', 'default_subtests'] as $field) {
@@ -464,7 +465,10 @@ final readonly class SaveMedicalClinicalCatalog
         return array_key_exists('version', $configuration) && $configuration['version'] !== null;
     }
 
-    /** @return array{configuration:array<string,mixed>,cause_links:list<array{cause_id:int,scope_key:?string}>} */
+    /**
+     * @param array<string,mixed> $configuration
+     * @return array{configuration:array<string,mixed>,cause_links:list<array{cause_id:int,scope_key:?string}>}
+     */
     private function normalizeCatalogConfiguration(array $configuration, MedicalTestType $type): array
     {
         $version = $configuration['version'] ?? 1;
@@ -477,32 +481,23 @@ final readonly class SaveMedicalClinicalCatalog
         }
 
         $rawRows = $configuration['rows'] ?? [];
-        if ($rawRows === null) {
-            $rawRows = [];
-        }
         if (! is_array($rawRows)) {
             throw ValidationException::withMessages(['tests' => 'Строки теста должны быть списком.']);
         }
         [$rows, $rowLinks] = $this->normalizeCatalogRows($rawRows, 'row');
 
         $rawFeelings = $configuration['feelings'] ?? [];
-        if ($rawFeelings === null) {
-            $rawFeelings = [];
-        }
         if (! is_array($rawFeelings)) {
             throw ValidationException::withMessages(['tests' => 'Чувства теста должны быть списком.']);
         }
         [$feelings, $feelingLinks] = $this->normalizeCatalogRows($rawFeelings, 'feeling');
 
         $rawSubtests = $configuration['subtests'] ?? [];
-        if ($rawSubtests === null) {
-            $rawSubtests = [];
-        }
         if (! is_array($rawSubtests)) {
             throw ValidationException::withMessages(['tests' => 'Подтесты должны быть списком.']);
         }
         [$subtests, $subtestLinks] = $this->normalizeCatalogSubtests($rawSubtests, $type);
-        $subtestKeys = array_values(array_filter(array_map(static fn (mixed $subtest): string => is_array($subtest) ? (string) ($subtest['key'] ?? '') : '', $subtests)));
+        $subtestKeys = array_values(array_filter(array_map(static fn (array $subtest): string => (string) ($subtest['key'] ?? ''), $subtests)));
 
         $defaultSubtests = $configuration['default_subtests'] ?? null;
         if ($defaultSubtests !== null) {
@@ -516,9 +511,6 @@ final readonly class SaveMedicalClinicalCatalog
         }
 
         $rules = $configuration['rules'] ?? [];
-        if ($rules === null) {
-            $rules = [];
-        }
         if (! is_array($rules)) {
             throw ValidationException::withMessages(['tests' => 'Правила нарушения должны быть структурированными.']);
         }
@@ -548,7 +540,10 @@ final readonly class SaveMedicalClinicalCatalog
         ];
     }
 
-    /** @return array{0:list<array<string,mixed>>,1:list<array{cause_id:int,scope_key:?string}>} */
+    /**
+     * @param array<int|string,mixed> $rows
+     * @return array{0:list<array<string,mixed>>,1:list<array{cause_id:int,scope_key:?string}>}
+     */
     private function normalizeCatalogRows(array $rows, string $prefix): array
     {
         $normalized = [];
@@ -588,7 +583,10 @@ final readonly class SaveMedicalClinicalCatalog
         return [$normalized, $links];
     }
 
-    /** @return array{0:list<array<string,mixed>>,1:list<array{cause_id:int,scope_key:?string}>} */
+    /**
+     * @param array<int|string,mixed> $subtests
+     * @return array{0:list<array<string,mixed>>,1:list<array{cause_id:int,scope_key:?string}>}
+     */
     private function normalizeCatalogSubtests(array $subtests, MedicalTestType $parentType): array
     {
         $normalized = [];
@@ -628,9 +626,6 @@ final readonly class SaveMedicalClinicalCatalog
             $subtest['label'] = $label;
             $subtest['sort_order'] = $this->normalizeInteger($raw['sort_order'] ?? $index, $index);
             $rawRows = $raw['rows'] ?? [];
-            if ($rawRows === null) {
-                $rawRows = [];
-            }
             if (! is_array($rawRows)) {
                 throw ValidationException::withMessages(['tests' => 'Строки подтеста должны быть списком.']);
             }
@@ -657,7 +652,10 @@ final readonly class SaveMedicalClinicalCatalog
         return [$normalized, $links];
     }
 
-    /** @return array<string,mixed> */
+    /**
+     * @param array<string,mixed> $rules
+     * @return array<string,mixed>
+     */
     private function normalizeRules(array $rules): array
     {
         if (array_key_exists('index_violation', $rules) && $rules['index_violation'] !== null) {
@@ -699,9 +697,6 @@ final readonly class SaveMedicalClinicalCatalog
         if (is_array($value)) {
             $normalized = [];
             foreach ($value as $key => $child) {
-                if (! is_int($key) && ! is_string($key)) {
-                    throw ValidationException::withMessages(['tests' => 'Настройка теста содержит некорректный ключ.']);
-                }
                 $normalized[$key] = $this->normalizeConfigValue($child, $depth + 1);
             }
 
@@ -886,7 +881,11 @@ final readonly class SaveMedicalClinicalCatalog
         }
     }
 
-    /** @return array<string,mixed> */
+    /**
+     * @param array<string,mixed> $existing
+     * @param array<string,mixed> $incoming
+     * @return array<string,mixed>
+     */
     private function mergeConfiguration(array $existing, array $incoming): array
     {
         foreach ($incoming as $key => $value) {

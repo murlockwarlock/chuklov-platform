@@ -32,7 +32,7 @@ final class Dashboard extends LocalizedDashboard
         return 1;
     }
 
-    public function getSubheading(): ?string
+    public function getSubheading(): string
     {
         try {
             $organization = app(OrganizationContext::class)->organization();

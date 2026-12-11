@@ -204,7 +204,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     ->reorderableWithButtons()
                     ->collapsible()
                     ->collapsed()
-                    ->itemLabel(fn (array $state): ?string => self::catalogItemLabel($state['name'] ?? null, $state['is_active'] ?? true))
+                    ->itemLabel(fn (array $state): string => self::catalogItemLabel($state['name'] ?? null, $state['is_active'] ?? true))
                     ->addActionLabel(__('Добавить тест'))
                     ->columnSpanFull(),
                 Select::make('selected_test_key')
@@ -373,7 +373,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                         ->reorderableWithButtons()
                         ->collapsible()
                         ->collapsed()
-                        ->itemLabel(fn (array $state): ?string => self::catalogItemLabel($state['label'] ?? null, true))
+                        ->itemLabel(fn (array $state): string => self::catalogItemLabel($state['label'] ?? null, true))
                         ->addActionLabel(__('Добавить строку'))
                         ->columnSpanFull(),
                 ])
@@ -416,7 +416,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                         ->reorderableWithButtons()
                         ->collapsible()
                         ->collapsed()
-                        ->itemLabel(fn (array $state): ?string => self::catalogItemLabel($state['label'] ?? $state['key'] ?? null, true))
+                        ->itemLabel(fn (array $state): string => self::catalogItemLabel($state['label'] ?? $state['key'] ?? null, true))
                         ->addActionLabel(__('Добавить подтест'))
                         ->columnSpanFull(),
                     Select::make($path('default_subtests'))
@@ -485,7 +485,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 ->reorderableWithButtons()
                 ->collapsible()
                 ->collapsed()
-                ->itemLabel(fn (array $state): ?string => self::catalogItemLabel($state['label'] ?? null, $state['is_active'] ?? true))
+                ->itemLabel(fn (array $state): string => self::catalogItemLabel($state['label'] ?? null, $state['is_active'] ?? true))
                 ->addActionLabel(__('Добавить значение'))
                 ->columnSpanFull(),
         ];
@@ -638,7 +638,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     $currentTests = $this->testsForSave($state, $this->selectedTestKey);
                     $currentByKey = [];
                     foreach ($currentTests as $test) {
-                        if (is_array($test) && filled($test['key'] ?? null)) {
+                        if (filled($test['key'] ?? null)) {
                             $currentByKey[(string) $test['key']] = $test;
                         }
                     }
@@ -1038,7 +1038,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
 
     private static function withTestOrder(array $rows): array
     {
-        return array_values(array_map(static function (mixed $row, int $index): mixed {
+        return array_map(static function (mixed $row, int $index): mixed {
             if (! is_array($row)) {
                 return $row;
             }
@@ -1048,7 +1048,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             $row['rows'] = self::withOrder(is_array($row['rows'] ?? null) ? $row['rows'] : []);
             $row['feelings'] = self::withOrder(is_array($row['feelings'] ?? null) ? $row['feelings'] : []);
             $subtests = is_array($row['subtests'] ?? null) ? array_values($row['subtests']) : [];
-            $row['subtests'] = array_values(array_map(static function (mixed $subtest, int $subtestIndex): mixed {
+            $row['subtests'] = array_map(static function (mixed $subtest, int $subtestIndex): mixed {
                 if (! is_array($subtest)) {
                     return $subtest;
                 }
@@ -1059,20 +1059,20 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 $subtest['feelings'] = self::withOrder(is_array($subtest['feelings'] ?? null) ? $subtest['feelings'] : []);
 
                 return $subtest;
-            }, $subtests, array_keys($subtests)));
+            }, $subtests, array_keys($subtests));
 
             return $row;
-        }, array_values($rows), array_keys(array_values($rows))));
+        }, $rows, array_keys($rows));
     }
 
     private static function withOrder(array $rows): array
     {
-        return array_values(array_map(static function (mixed $row, int $index): mixed {
+        return array_map(static function (mixed $row, int $index): mixed {
             if (is_array($row)) {
                 $row['sort_order'] = $index;
             }
 
             return $row;
-        }, array_values($rows), array_keys(array_values($rows))));
+        }, $rows, array_keys($rows));
     }
 }

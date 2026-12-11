@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable(['organization_id', 'name', 'group_name', 'synonyms', 'tooltip', 'moderation_status', 'merged_into_id', 'is_active', 'sort_order'])]
+/** @property array<string>|null $synonyms */
 class MedicalCauseDefinition extends Model
 {
     public const MODERATION_ACTIVE = 'active';

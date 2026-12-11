@@ -20,6 +20,7 @@ use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
 use PhpOffice\PhpSpreadsheet\Reader\Xls as LegacyXlsReader;
 use PhpOffice\PhpSpreadsheet\RichText\RichText;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PrinsFrank\PdfParser\PdfParser;
 use Throwable;
 use ZipArchive;
@@ -207,12 +208,12 @@ final class KnowledgeDocumentParser
         }
 
         foreach ($worksheetInfo as $info) {
-            if ((int) ($info['totalRows'] ?? 0) > $this->maximumRows()
-                || (int) ($info['totalColumns'] ?? 0) > $this->maximumColumns()) {
+            if ($info['totalRows'] > $this->maximumRows()
+                || $info['totalColumns'] > $this->maximumColumns()) {
                 return $this->suspicious($mimeType, $originalChecksum, 'xls', 'sheet_dimension_limit_exceeded', [
-                    'sheet' => (string) ($info['worksheetName'] ?? ''),
-                    'rows' => (int) ($info['totalRows'] ?? 0),
-                    'columns' => (int) ($info['totalColumns'] ?? 0),
+                    'sheet' => $info['worksheetName'],
+                    'rows' => $info['totalRows'],
+                    'columns' => $info['totalColumns'],
                 ]);
             }
         }
@@ -241,7 +242,7 @@ final class KnowledgeDocumentParser
         $totalCells = 0;
         $worksheetInfoByName = [];
         foreach ($worksheetInfo as $info) {
-            $worksheetInfoByName[(string) ($info['worksheetName'] ?? '')] = $info;
+            $worksheetInfoByName[$info['worksheetName']] = $info;
         }
         try {
             $sheets = [];
@@ -251,8 +252,8 @@ final class KnowledgeDocumentParser
                     $worksheet,
                     $startedAt,
                     $totalCells,
-                    max(1, min($this->maximumRows(), (int) ($info['totalRows'] ?? 1))),
-                    max(1, min($this->maximumColumns(), (int) ($info['totalColumns'] ?? 1))),
+                    max(1, min($this->maximumRows(), $info['totalRows'])),
+                    max(1, min($this->maximumColumns(), $info['totalColumns'])),
                 );
             }
         } finally {
@@ -263,6 +264,7 @@ final class KnowledgeDocumentParser
         return $this->buildSpreadsheetResult($mimeType, $originalChecksum, 'xls', $sheets);
     }
 
+    /** @return ReaderInterface<Row> */
     private function openOpenSpoutReader(string $format): ReaderInterface
     {
         return match ($format) {
@@ -277,7 +279,10 @@ final class KnowledgeDocumentParser
         };
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @param SheetInterface<Row> $sheet
+     * @return array<string, mixed>
+     */
     private function readOpenSpoutSheet(SheetInterface $sheet, string $originalFilename, string $format, int $startedAt, int &$totalCells): array
     {
         $rows = [];
@@ -286,9 +291,6 @@ final class KnowledgeDocumentParser
             $sourceRowNumber = (int) $sourceRowNumber;
             if ($sourceRowNumber < 1 || $sourceRowNumber > $this->maximumRows()) {
                 throw new \RuntimeException('sheet_row_limit_exceeded');
-            }
-            if (! $row instanceof Row) {
-                continue;
             }
             $cells = $this->readOpenSpoutCells($row, $startedAt, $totalCells);
             if ($cells !== []) {
@@ -328,7 +330,7 @@ final class KnowledgeDocumentParser
     }
 
     /** @return array<string, mixed> */
-    private function readLegacySheet(object $worksheet, int $startedAt, int &$totalCells, int $maximumRows, int $maximumColumns): array
+    private function readLegacySheet(Worksheet $worksheet, int $startedAt, int &$totalCells, int $maximumRows, int $maximumColumns): array
     {
         $rows = [];
         $lastColumn = Coordinate::stringFromColumnIndex($maximumColumns);
@@ -379,11 +381,13 @@ final class KnowledgeDocumentParser
         foreach ($sheets as $sheet) {
             $rows = is_array($sheet['rows'] ?? null) ? $sheet['rows'] : [];
             $header = $rows[0]['cells'] ?? [];
-            $maximumColumn = max(array_keys($header ?: [1 => 1]));
+            $headerKeys = array_map(static fn (int|string $key): int => (int) $key, array_keys($header));
+            $maximumColumn = max($headerKeys === [] ? [1] : $headerKeys);
             foreach ($rows as $row) {
                 $cells = is_array($row['cells'] ?? null) ? $row['cells'] : [];
                 if ($cells !== []) {
-                    $maximumColumn = max($maximumColumn, max(array_keys($cells)));
+                    $cellKeys = array_map(static fn (int|string $key): int => (int) $key, array_keys($cells));
+                    $maximumColumn = max($maximumColumn, max($cellKeys));
                 }
             }
             $headerNames = [];
@@ -510,20 +514,20 @@ final class KnowledgeDocumentParser
                 if (! is_array($stat)) {
                     return ['code' => 'archive_entry_unreadable', 'details' => ['index' => $index]];
                 }
-                $name = str_replace('\\', '/', (string) ($stat['name'] ?? ''));
+                $name = str_replace('\\', '/', $stat['name']);
                 $lowerName = strtolower($name);
                 if ($name === '' || str_starts_with($name, '/') || str_contains($name, '../') || str_contains($lowerName, 'vbaproject') || str_contains($lowerName, 'external-links') || str_contains($lowerName, 'externallinks') || str_contains($lowerName, 'embeddings/') || str_contains($lowerName, 'macros') || str_contains($lowerName, 'basic/') || str_contains($lowerName, 'scripts/') || str_contains($lowerName, 'activex') || preg_match('/\.(exe|dll|bat|cmd|ps1|jar|class)$/i', $name) === 1) {
                     return ['code' => 'archive_contains_unsafe_content', 'details' => ['entry' => basename($name)]];
                 }
-                $size = (int) ($stat['size'] ?? 0);
-                $compressedSize = (int) ($stat['comp_size'] ?? 0);
+                $size = $stat['size'];
+                $compressedSize = $stat['comp_size'];
                 if ($size < 0 || $size > (int) config('rag.uploads.parsing.maximum_archive_entry_bytes')) {
                     return ['code' => 'archive_entry_size_limit_exceeded', 'details' => ['entry' => basename($name), 'size' => $size]];
                 }
                 if ($compressedSize > 0 && $size > ($compressedSize * (int) config('rag.uploads.parsing.maximum_compression_ratio'))) {
                     return ['code' => 'archive_compression_ratio_exceeded', 'details' => ['entry' => basename($name)]];
                 }
-                if (isset($stat['encryption_method']) && (int) $stat['encryption_method'] !== 0) {
+                if ($stat['encryption_method'] !== 0) {
                     return ['code' => 'encrypted_archive_not_supported', 'details' => ['entry' => basename($name)]];
                 }
                 $totalBytes += $size;

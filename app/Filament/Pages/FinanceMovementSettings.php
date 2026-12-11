@@ -96,7 +96,7 @@ final class FinanceMovementSettings extends LocalizedPage
                         ->collapsed()
                         ->reorderable()
                         ->reorderableWithButtons()
-                        ->itemLabel(fn (array $state): ?string => self::accountItemLabel($state, $configuration))
+                        ->itemLabel(fn (array $state): string => self::accountItemLabel($state, $configuration))
                         ->addActionLabel(__('Добавить счёт или кассу')),
                 ])
                 ->columnSpanFull(),
@@ -126,7 +126,7 @@ final class FinanceMovementSettings extends LocalizedPage
                         ->collapsed()
                         ->reorderable()
                         ->reorderableWithButtons()
-                        ->itemLabel(fn (array $state): ?string => self::categoryItemLabel($state))
+                        ->itemLabel(fn (array $state): string => self::categoryItemLabel($state))
                         ->addActionLabel(__('Добавить категорию')),
                 ])
                 ->columnSpanFull(),
@@ -182,14 +182,15 @@ final class FinanceMovementSettings extends LocalizedPage
         return ($name !== '' ? $name : __('Новая категория')).' · '.(($state['is_active'] ?? true) ? __('Активна') : __('Отключена'));
     }
 
+    /** @param list<mixed> $rows @return list<mixed> */
     private static function withOrder(array $rows): array
     {
-        return array_values(array_map(static function (mixed $row, int $index): mixed {
+        return array_map(static function (mixed $row, int $index): mixed {
             if (is_array($row)) {
                 $row['sort_order'] = $index;
             }
 
             return $row;
-        }, array_values($rows), array_keys(array_values($rows))));
+        }, $rows, array_keys($rows));
     }
 }

@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'is_active',
     'sort_order',
 ])]
+/** @property array<string>|null $synonyms */
 class MedicalComplaintDefinition extends Model
 {
     /** @return BelongsTo<Organization, $this> */
