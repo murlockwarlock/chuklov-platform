@@ -143,10 +143,15 @@ final readonly class MedicalTest18AiSafety
             return 'AI result was blocked because it did not satisfy the factual session preparation contract.';
         }
 
+        if ($contract['mode'] === 'factual_session_preparation'
+            && ! $this->factualOutputUsesOnlySourceFacts($run, $output)) {
+            return 'AI result was blocked because factual Test 18 output was not limited to text present in the existing source material.';
+        }
+
         return null;
     }
 
-    public function assertAcceptanceAllowed(AiRun $run, ?string $editedOutput = null): void
+    public function assertAcceptanceAllowed(AiRun $run): void
     {
         if (! $this->covers($run->capability) || $run->client_id === null) {
             return;
@@ -163,14 +168,7 @@ final readonly class MedicalTest18AiSafety
             return;
         }
 
-        $contract = $this->contractForRun($run);
-        if ($editedOutput !== null
-            && trim($editedOutput) !== ''
-            && ($contract['mode'] ?? null) === 'factual_session_preparation') {
-            return;
-        }
-
-        $output = $editedOutput ?? $this->decryptedOutput($run);
+        $output = $this->decryptedOutput($run);
         if ($output === null || trim($output) === '') {
             throw ValidationException::withMessages([
                 'review' => 'Результат AI не содержит доступного текста для проверки ограничения Test 18.',
@@ -368,5 +366,61 @@ final readonly class MedicalTest18AiSafety
         );
 
         return is_string($output) ? $output : null;
+    }
+
+    private function factualOutputUsesOnlySourceFacts(AiRun $run, string $output): bool
+    {
+        $sourceText = $this->decryptedUserPrompt($run);
+        if ($sourceText === null || trim($sourceText) === '') {
+            return false;
+        }
+
+        $decoded = json_decode($output, true);
+        if (! is_array($decoded)) {
+            return false;
+        }
+
+        return $this->textValuesAreSourceBacked($decoded, $sourceText);
+    }
+
+    private function textValuesAreSourceBacked(mixed $value, string $sourceText): bool
+    {
+        if (is_string($value)) {
+            $value = trim($value);
+
+            return $value === '' || str_contains($sourceText, $value);
+        }
+
+        if (is_array($value)) {
+            foreach ($value as $child) {
+                if (! $this->textValuesAreSourceBacked($child, $sourceText)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return $value === null;
+    }
+
+    private function decryptedUserPrompt(AiRun $run): ?string
+    {
+        $payload = $run->payload()->first();
+        if ($payload === null || $payload->encrypted_user_prompt === null) {
+            return null;
+        }
+
+        try {
+            $sourceText = $this->encryptor->decryptField(
+                (int) $run->organization_id,
+                $payload->encrypted_user_prompt,
+                (int) $payload->encryption_key_version,
+            );
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return is_string($sourceText) ? $sourceText : null;
     }
 }

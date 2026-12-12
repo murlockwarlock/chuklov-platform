@@ -127,7 +127,7 @@ class ReviewAiRun
         }
 
         if ($decision !== HumanReviewDecision::Rejected) {
-            $this->medicalTest18AiSafety->assertAcceptanceAllowed($lockedRun, $editedOutput);
+            $this->medicalTest18AiSafety->assertAcceptanceAllowed($lockedRun);
         }
 
         $latestStep = AiRunHumanReview::query()
