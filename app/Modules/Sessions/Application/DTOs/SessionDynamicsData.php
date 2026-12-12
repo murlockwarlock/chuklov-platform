@@ -115,6 +115,10 @@ final readonly class SessionDynamicsData
             );
 
             if ($series !== null) {
+                /** @var array{before:list<array<string,mixed>>,after:list<array<string,mixed>>} $points */
+                $points = $series['points'];
+                $series['source'] = $definition['source'];
+                $series['factual_summary'] = $this->factualSummary($points, $definition['unit']);
                 $metrics[] = $series;
             }
         }
@@ -249,6 +253,89 @@ final readonly class SessionDynamicsData
                 'after' => self::segments($points['after']),
             ],
         ];
+    }
+
+    /**
+     * @param  array{before:list<array<string,mixed>>,after:list<array<string,mixed>>}  $points
+     * @return array{scope:string,interpretation_allowed:false,unit:string,session_count:int,difference_method:string,before:array<string,mixed>,after:array<string,mixed>}
+     */
+    private function factualSummary(array $points, string $unit): array
+    {
+        $sessionCount = count($points['before']);
+
+        return [
+            'scope' => 'saved_vital_values',
+            'interpretation_allowed' => false,
+            'unit' => $unit,
+            'session_count' => $sessionCount,
+            'difference_method' => 'last_minus_first',
+            'before' => self::phaseSummary($points['before'], $sessionCount),
+            'after' => self::phaseSummary($points['after'], $sessionCount),
+        ];
+    }
+
+    /**
+     * @param  list<array<string,mixed>>  $points
+     * @return array{observed_count:int,missing_count:int,first:array<string,mixed>|null,last:array<string,mixed>|null,difference:int|float|null,difference_label:string|null}
+     */
+    private static function phaseSummary(array $points, int $sessionCount): array
+    {
+        $observed = [];
+        foreach ($points as $point) {
+            if (self::numericValue($point['value'] ?? null) !== null) {
+                $observed[] = $point;
+            }
+        }
+
+        $first = self::summaryPoint($observed[0] ?? null);
+        $last = self::summaryPoint($observed[count($observed) - 1] ?? null);
+        $difference = null;
+        if (count($observed) >= 2) {
+            $lastValue = self::numericValue($observed[count($observed) - 1]['value'] ?? null);
+            $firstValue = self::numericValue($observed[0]['value'] ?? null);
+            if ($lastValue !== null && $firstValue !== null) {
+                $difference = self::difference($lastValue, $firstValue);
+            }
+        }
+
+        return [
+            'observed_count' => count($observed),
+            'missing_count' => max(0, $sessionCount - count($observed)),
+            'first' => $first,
+            'last' => $last,
+            'difference' => $difference,
+            'difference_label' => $difference === null ? null : self::valueLabel($difference),
+        ];
+    }
+
+    /** @param array<string,mixed>|null $point */
+    private static function summaryPoint(?array $point): ?array
+    {
+        if ($point === null) {
+            return null;
+        }
+
+        $value = self::numericValue($point['value'] ?? null);
+        if ($value === null) {
+            return null;
+        }
+
+        return [
+            'session_id' => (int) $point['session_id'],
+            'date' => (string) $point['date'],
+            'full_date' => (string) $point['full_date'],
+            'value' => $value,
+            'value_label' => self::valueLabel($value),
+        ];
+    }
+
+    private static function difference(int|float $last, int|float $first): int|float
+    {
+        $difference = $last - $first;
+
+        return is_float($last) || is_float($first)
+            ? round($difference, 2)
+            : $difference;
     }
 
     /**

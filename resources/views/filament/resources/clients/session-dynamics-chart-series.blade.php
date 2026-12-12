@@ -5,6 +5,7 @@
     $xForIndex = static fn (int $index): float => $sessionCount <= 1
         ? 320.0
         : 28.0 + ($index * (584.0 / ($sessionCount - 1)));
+    $factualSummary = is_array($series['factual_summary'] ?? null) ? $series['factual_summary'] : null;
 @endphp
 
 <article class="min-w-0 rounded-xl border border-gray-200 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-white/5 sm:p-4">
@@ -97,4 +98,65 @@
         <span>{{ __('Даты сеансов указаны в часовом поясе организации.') }}</span>
         <span>{{ __('Пропуск означает, что значение не сохранено.') }}</span>
     </div>
+
+    @if ($factualSummary !== null)
+        <section class="mt-3 rounded-lg border border-gray-200 p-3 dark:border-white/10" aria-label="{{ __('Фактическая сводка') }}">
+            <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <h5 class="text-xs font-semibold text-gray-950 dark:text-white">{{ __('Фактическая сводка') }}</h5>
+                <span class="text-xs text-gray-500 dark:text-gray-400">
+                    {{ __('Сохранённых сеансов: :count', ['count' => $factualSummary['session_count']]) }}
+                </span>
+            </div>
+            <div class="mt-2 grid min-w-0 grid-cols-1 gap-2 md:grid-cols-2">
+                @foreach (['before' => __('До'), 'after' => __('После')] as $phase => $phaseLabel)
+                    @php($phaseSummary = $factualSummary[$phase])
+                    <div class="min-w-0 rounded-md bg-gray-50 p-3 dark:bg-white/5">
+                        <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                            <h6 class="text-xs font-medium text-gray-700 dark:text-gray-200">{{ $phaseLabel }}</h6>
+                            <span class="text-xs text-gray-500 dark:text-gray-400">
+                                {{ __('Наблюдений: :observed из :total', ['observed' => $phaseSummary['observed_count'], 'total' => $factualSummary['session_count']]) }}
+                            </span>
+                        </div>
+                        <dl class="mt-2 grid min-w-0 grid-cols-1 gap-1 text-xs sm:grid-cols-3 sm:gap-2">
+                            <div class="min-w-0">
+                                <dt class="text-gray-500 dark:text-gray-400">{{ __('Первое') }}</dt>
+                                <dd class="break-words font-medium text-gray-950 dark:text-white">
+                                    @if (is_array($phaseSummary['first']))
+                                        {{ $phaseSummary['first']['value_label'] }} {{ $factualSummary['unit'] }}
+                                        <span class="font-normal text-gray-500 dark:text-gray-400">({{ $phaseSummary['first']['date'] }})</span>
+                                    @else
+                                        {{ __('Нет значения') }}
+                                    @endif
+                                </dd>
+                            </div>
+                            <div class="min-w-0">
+                                <dt class="text-gray-500 dark:text-gray-400">{{ __('Последнее') }}</dt>
+                                <dd class="break-words font-medium text-gray-950 dark:text-white">
+                                    @if (is_array($phaseSummary['last']))
+                                        {{ $phaseSummary['last']['value_label'] }} {{ $factualSummary['unit'] }}
+                                        <span class="font-normal text-gray-500 dark:text-gray-400">({{ $phaseSummary['last']['date'] }})</span>
+                                    @else
+                                        {{ __('Нет значения') }}
+                                    @endif
+                                </dd>
+                            </div>
+                            <div class="min-w-0">
+                                <dt class="text-gray-500 dark:text-gray-400">{{ __('Разница: последнее минус первое') }}</dt>
+                                <dd class="break-words font-medium text-gray-950 dark:text-white">
+                                    @if ($phaseSummary['difference_label'] !== null)
+                                        {{ $phaseSummary['difference_label'] }} {{ $factualSummary['unit'] }}
+                                    @else
+                                        {{ __('Нет двух значений') }}
+                                    @endif
+                                </dd>
+                            </div>
+                        </dl>
+                    </div>
+                @endforeach
+            </div>
+            <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">
+                {{ __('Сводка использует только сохранённые числовые значения в указанной единице и не формирует медицинских выводов.') }}
+            </p>
+        </section>
+    @endif
 </article>

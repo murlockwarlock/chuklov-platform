@@ -1539,7 +1539,7 @@ Requirements in this section remain the Stage 2 ledger. The statuses below recor
 - Source section: `Этап 2`, paragraph 34
 - Type: `ADD`
 - Requirement: Analyze before/after vital patterns.
-- Acceptance: Partially implemented; the session card displays saved configured vital values as separate «До» and «После» series, preserving missing values as gaps. Pattern analysis, clinical evaluation, thresholds, indices, and «лучше/хуже» conclusions remain deferred.
+- Acceptance: Partially implemented; the session card displays saved configured vital values as separate «До» and «После» series and adds a server-calculated factual summary for each series with observed and missing counts, first and last saved values, and the last-minus-first difference in the existing unit. Clinical evaluation, thresholds, indices, and «лучше/хуже» conclusions remain deferred.
 - Dependencies: Stage 1C vitals.
 - Delivery package: `2`
 - Status: `PARTIALLY IMPLEMENTED`
@@ -1550,7 +1550,7 @@ Requirements in this section remain the Stage 2 ledger. The statuses below recor
 - Source section: `Этап 2`, paragraph 34
 - Type: `ADD`
 - Requirement: Analyze vital trends over 5-10 visits using the approved source definitions.
-- Acceptance: Partially implemented; the session card shows the current session and up to nine previous sessions in the organization timezone, with factual gaps and only same-test groups supported by saved definition, type, version, and unit evidence. Trend analysis and interpretation remain deferred.
+- Acceptance: Partially implemented; the session card shows the current session and up to nine previous sessions in the organization timezone, with factual gaps and only same-test groups supported by saved definition, type, version, and unit evidence. The bounded server summary uses the chronological saved values and the existing metric units without joining incompatible methods. Clinical trend analysis and interpretation remain deferred.
 - Dependencies: `REQ-MED-2-AI-011`; historical vitals.
 - Delivery package: `2`
 - Status: `PARTIALLY IMPLEMENTED`

@@ -478,7 +478,10 @@ final class SessionCockpitTest extends TestCase
             ->assertSee('Показатели до сеанса')
             ->assertSee('Показатели после сеанса')
             ->assertSee('SYS: 120')
-            ->assertSee('SYS: 118');
+            ->assertSee('SYS: 118')
+            ->assertSee('Фактическая сводка')
+            ->assertSee('Разница: последнее минус первое')
+            ->assertSee('Сводка использует только сохранённые числовые значения в указанной единице и не формирует медицинских выводов.');
     }
 
     public function test_filament_detail_page_renders_normalized_pain_rows_with_scores_and_frequency(): void
