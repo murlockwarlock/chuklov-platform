@@ -342,6 +342,7 @@ final class ClinicalAiPresentation
                 AiErrorCategory::OutputSchemaValidationFailed => __('Ответ AI не прошёл проверку структуры.'),
                 AiErrorCategory::ExecutionTimedOut => __('AI не успел завершить анализ. Повторите запуск.'),
                 AiErrorCategory::SafetyKillSwitchActive => __('AI отключён политикой безопасности организации.'),
+                AiErrorCategory::MedicalSafetyRestriction => __('Результат AI заблокирован ограничением Test 18. Запустите новый черновик после проверки маркера.'),
                 default => CrmLabel::enum($category) ?? __('Неизвестная ошибка AI.'),
             };
         }

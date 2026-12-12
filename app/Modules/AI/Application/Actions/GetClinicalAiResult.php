@@ -4,6 +4,7 @@ namespace App\Modules\AI\Application\Actions;
 
 use App\Models\User;
 use App\Modules\AI\Application\Data\ClinicalAiResultData;
+use App\Modules\AI\Application\Services\MedicalTest18AiSafety;
 use App\Modules\AI\Domain\Enums\AiCapability;
 use App\Modules\AI\Domain\Enums\AiRunStatus;
 use App\Modules\AI\Domain\Models\AiRun;
@@ -21,6 +22,7 @@ final class GetClinicalAiResult
         private readonly OrganizationContext $context,
         private readonly OrganizationAuthorizer $authorizer,
         private readonly MedicalEncryptorInterface $medicalEncryptor,
+        private readonly MedicalTest18AiSafety $medicalTest18AiSafety,
     ) {}
 
     public function handle(User $actor, int $runId, ?int $clientId = null): ClinicalAiResultData
@@ -46,6 +48,8 @@ final class GetClinicalAiResult
         if ($run->status !== AiRunStatus::Succeeded) {
             throw new AuthorizationException('Clinical AI result is not available before the run succeeds.');
         }
+
+        $this->medicalTest18AiSafety->assertResultViewAllowed($run);
 
         $payload = AiRunPayload::query()
             ->where('organization_id', $organization->getKey())

@@ -3,6 +3,7 @@
 namespace App\Modules\Sessions\Application;
 
 use App\Models\User;
+use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\MedicalProfiles\Domain\Contracts\MedicalEncryptorInterface;
 use App\Modules\MedicalProfiles\Domain\Contracts\MedicalKeyResolverInterface;
 use App\Modules\Security\Application\RecordAuditEvent;
@@ -42,6 +43,12 @@ final readonly class MedicalTest18SafetyMarker
         $keyVersion = $this->keyResolver->getCurrentKeyVersion($organizationId);
 
         return DB::transaction(function () use ($actor, $organization, $organizationId, $session, $markerText, $keyVersion): MedicalClientSafetyMarker {
+            Client::query()
+                ->where('organization_id', $organizationId)
+                ->whereKey($session->client_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
             $clientMarker = MedicalClientSafetyMarker::query()
                 ->where('organization_id', $organizationId)
                 ->where('client_id', $session->client_id)

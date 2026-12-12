@@ -5,6 +5,7 @@ namespace App\Filament\Support;
 use App\Models\User;
 use App\Modules\AI\Application\Actions\GetClinicalAiResult;
 use App\Modules\AI\Application\Actions\ReviewAiRun;
+use App\Modules\AI\Application\Services\MedicalTest18AiSafety;
 use App\Modules\AI\Domain\Enums\AiCapability;
 use App\Modules\AI\Domain\Enums\AiRunStatus;
 use App\Modules\AI\Domain\Enums\ClinicalSynthesizerWorkflow;
@@ -31,6 +32,11 @@ use LogicException;
 
 final class ClinicalAiResultAction
 {
+    public static function canView(AiRun $run): bool
+    {
+        return app(MedicalTest18AiSafety::class)->resultViewAllowed($run);
+    }
+
     public static function make(string $name, User $actor, Client $client, Closure $resolveRun): Action
     {
         $canViewTrace = self::canViewTrace($actor);
@@ -115,9 +121,9 @@ final class ClinicalAiResultAction
                 ->modalSubmitActionLabel(__('Подтвердить результат'))
                 ->modalCancelActionLabel(__('Отмена'))
                 ->cancelParentActions()
-                ->visible(fn (Model $record): bool => self::reviewableRun($record, $resolveRun) instanceof AiRun)
+                ->visible(fn (Model $record): bool => self::reviewableRun($record, $resolveRun, true) instanceof AiRun)
                 ->action(function (Model $record, Component $livewire) use ($actor, $resolveRun): void {
-                    $run = self::reviewableRun($record, $resolveRun);
+                    $run = self::reviewableRun($record, $resolveRun, true);
                     abort_unless($run instanceof AiRun, 404);
 
                     app(ReviewAiRun::class)->handle(
@@ -153,9 +159,9 @@ final class ClinicalAiResultAction
                         ->label(__('Заметка специалиста'))
                         ->rows(3),
                 ])
-                ->visible(fn (Model $record): bool => self::reviewableRun($record, $resolveRun) instanceof AiRun)
+                ->visible(fn (Model $record): bool => self::reviewableRun($record, $resolveRun, false) instanceof AiRun)
                 ->action(function (Model $record, array $data, Component $livewire) use ($actor, $resolveRun): void {
-                    $run = self::reviewableRun($record, $resolveRun);
+                    $run = self::reviewableRun($record, $resolveRun, false);
                     abort_unless($run instanceof AiRun, 404);
 
                     app(ReviewAiRun::class)->handle(
@@ -175,13 +181,14 @@ final class ClinicalAiResultAction
         ];
     }
 
-    private static function reviewableRun(Model $record, Closure $resolveRun): ?AiRun
+    private static function reviewableRun(Model $record, Closure $resolveRun, bool $requireView): ?AiRun
     {
         $run = $resolveRun($record);
 
         return $run instanceof AiRun
             && $run->status === AiRunStatus::Succeeded
             && $run->human_review_status === HumanReviewStatus::PendingReview
+            && (! $requireView || self::canView($run))
             ? $run
             : null;
     }

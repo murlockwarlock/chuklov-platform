@@ -4,6 +4,7 @@ namespace App\Modules\AI\Application\Actions;
 
 use App\Models\User;
 use App\Modules\AI\Application\Data\AiRunProtectedTraceData;
+use App\Modules\AI\Application\Services\MedicalTest18AiSafety;
 use App\Modules\AI\Domain\Enums\AiModelModality;
 use App\Modules\AI\Domain\Models\AiModelConfiguration;
 use App\Modules\AI\Domain\Models\AiModelRelease;
@@ -22,6 +23,7 @@ final class GetAiRunProtectedTrace
         private readonly OrganizationContext $context,
         private readonly OrganizationAuthorizer $authorizer,
         private readonly MedicalEncryptorInterface $medicalEncryptor,
+        private readonly MedicalTest18AiSafety $medicalTest18AiSafety,
     ) {}
 
     public function handle(User $actor, int $runId): AiRunProtectedTraceData
@@ -45,6 +47,8 @@ final class GetAiRunProtectedTrace
         if ($run === null) {
             throw new NotFoundHttpException('AI run not found in current organization.');
         }
+
+        $this->medicalTest18AiSafety->assertResultViewAllowed($run);
 
         $payload = AiRunPayload::query()
             ->where('organization_id', $organization->getKey())

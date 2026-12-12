@@ -1572,10 +1572,10 @@ Requirements in this section remain the Stage 2 ledger. The statuses below recor
 - Source section: `Этап 2`, paragraph 35
 - Type: `EXCLUDE`
 - Requirement: Stage 2 AI must not suggest hard manipulations when Test 18 safety evidence applies.
-- Acceptance: Deferred; Stage 1 stores the persistent safety marker but does not run an AI agent.
+- Acceptance: Implemented for the existing Clinical Synthesizer and posture AI workflows. When the active Test 18 marker applies, the protected prompt carries the marker policy, the run stores only a safe marker snapshot, and the run is rechecked before provider execution and before finalization. Recommendation workflows fail closed at the server boundary when no explicit approved safe-action contract exists; factual document extraction and factual session preparation remain available under their factual contract. Blocked results are unavailable through ordinary viewing and acceptance, including after reload. Authorized human acceptance rechecks the current marker and the original or edited output; activation, clearing, or text changes during execution or before acceptance require a new run and cannot promote data into confirmed medical fields.
 - Dependencies: `REQ-MED-1B-SPECIAL-004`.
 - Delivery package: `2`
-- Status: `OUT OF STAGE 1`
+- Status: `IMPLEMENTED`
 
 ### REQ-MED-2-AI-015 - Total-hypotonia express route
 

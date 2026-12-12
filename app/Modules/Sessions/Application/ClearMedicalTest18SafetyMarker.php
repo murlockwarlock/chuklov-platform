@@ -43,6 +43,12 @@ final readonly class ClearMedicalTest18SafetyMarker
         $keyVersion = $this->keyResolver->getCurrentKeyVersion($organizationId);
 
         return DB::transaction(function () use ($actor, $client, $organization, $organizationId, $clearedAt, $reason, $keyVersion): MedicalClientSafetyMarker {
+            Client::query()
+                ->where('organization_id', $organizationId)
+                ->whereKey($client->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
             $marker = MedicalClientSafetyMarker::query()
                 ->where('organization_id', $organizationId)
                 ->where('client_id', $client->getKey())

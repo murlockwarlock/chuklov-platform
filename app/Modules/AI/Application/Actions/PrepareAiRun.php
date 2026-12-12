@@ -4,9 +4,11 @@ namespace App\Modules\AI\Application\Actions;
 
 use App\Modules\AI\Application\Data\AiRunRequest;
 use App\Modules\AI\Application\Data\ContextAssemblyResult;
+use App\Modules\AI\Application\Services\MedicalTest18AiSafety;
 use App\Modules\AI\Domain\Contracts\AiOutputValidatorInterface;
 use App\Modules\AI\Domain\Contracts\AiSafetyBudgetManagerInterface;
 use App\Modules\AI\Domain\Enums\AiCapability;
+use App\Modules\AI\Domain\Enums\AiErrorCategory;
 use App\Modules\AI\Domain\Enums\AiExecutionMode;
 use App\Modules\AI\Domain\Enums\AiRunStatus;
 use App\Modules\AI\Domain\Enums\ClinicalSynthesizerWorkflow;
@@ -37,10 +39,11 @@ final class PrepareAiRun
         private readonly MedicalEncryptorInterface $medicalEncryptor,
         private readonly ResolveAiExecutionCandidates $candidateResolver,
         private readonly AiOutputValidatorInterface $outputValidator,
+        private readonly MedicalTest18AiSafety $medicalTest18AiSafety,
     ) {}
 
     /**
-     * @return array{run: AiRun, created: bool, worker_lease_token: string}
+     * @return array{run: AiRun, created: bool, worker_lease_token: string, test_18_safety_snapshot: array<string, mixed>|null}
      */
     public function claim(
         int $organizationId,
@@ -53,6 +56,19 @@ final class PrepareAiRun
         ?int $initiatedByUserId = null,
     ): array {
         $this->validatePromptContract($request, $promptVersion);
+
+        $test18SafetySnapshot = $this->medicalTest18AiSafety->snapshotForRequest(
+            organizationId: $organizationId,
+            clientId: $request->clientId,
+            capability: $request->capability,
+        );
+        if (is_array($test18SafetySnapshot) && ($test18SafetySnapshot['active'] ?? false) === true) {
+            $this->medicalTest18AiSafety->assertGenerationAllowed(
+                organizationId: $organizationId,
+                request: $request,
+                snapshot: $test18SafetySnapshot,
+            );
+        }
 
         $workerLeaseToken = (string) Str::uuid();
         $effectiveExecutionMode = $executionMode ?? $request->executionMode;
@@ -78,6 +94,18 @@ final class PrepareAiRun
         }
         $retrievalReservation = $this->retrievalReservation($request, $contextPolicy, $maxToolCalls);
         $primaryCandidate = $candidateSnapshot[0] ?? [];
+        $contextProvenance = [
+            'retrieval_embedding' => [
+                'reserved_query_count' => $retrievalReservation['query_count'],
+                'maximum_cost_minor_units' => $retrievalReservation['maximum_cost_minor_units'],
+                'estimated_cost_minor_units' => 0,
+                'configuration_snapshot' => $retrievalReservation['configuration_snapshot'],
+                'pricing_snapshot' => $retrievalReservation['pricing_snapshot'],
+            ],
+        ];
+        if ($test18SafetySnapshot !== null) {
+            $contextProvenance['test_18_safety'] = $this->medicalTest18AiSafety->provenanceSnapshot($test18SafetySnapshot);
+        }
         $keyVersion = (int) Config::get('medical.key_version', 1);
         $created = false;
 
@@ -95,6 +123,7 @@ final class PrepareAiRun
                 $effectiveExecutionMode,
                 $initiatedByUserId,
                 $executionPolicySnapshot,
+                $contextProvenance,
             ): AiRun {
                 if ($request->idempotencyKey !== null) {
                     $existing = AiRun::query()
@@ -132,15 +161,7 @@ final class PrepareAiRun
                     'input_references' => array_map(static fn ($reference): array => $reference->toArray(), $request->inputReferences),
                     'execution_candidate_snapshot' => $candidateSnapshot,
                     'execution_policy_snapshot' => $executionPolicySnapshot,
-                    'context_provenance' => [
-                        'retrieval_embedding' => [
-                            'reserved_query_count' => $retrievalReservation['query_count'],
-                            'maximum_cost_minor_units' => $retrievalReservation['maximum_cost_minor_units'],
-                            'estimated_cost_minor_units' => 0,
-                            'configuration_snapshot' => $retrievalReservation['configuration_snapshot'],
-                            'pricing_snapshot' => $retrievalReservation['pricing_snapshot'],
-                        ],
-                    ],
+                    'context_provenance' => $contextProvenance,
                     'structured_output_schema_version' => $promptVersion->output_schema ? 'v1' : null,
                     'structured_output_valid' => true,
                     'token_usage' => (new AiTokenUsage)->toArray(),
@@ -175,6 +196,7 @@ final class PrepareAiRun
             'run' => $run,
             'created' => $created,
             'worker_lease_token' => $workerLeaseToken,
+            'test_18_safety_snapshot' => $test18SafetySnapshot,
         ];
     }
 
@@ -248,6 +270,19 @@ final class PrepareAiRun
                 return false;
             }
 
+            if ($this->medicalTest18AiSafety->snapshotChanged($lockedRun)) {
+                $this->budgetManager->chargeRetrievalEmbeddingConservatively($lockedRun);
+                $lockedRun->update([
+                    'status' => AiRunStatus::Failed,
+                    'error_category' => AiErrorCategory::MedicalSafetyRestriction,
+                    'error_message_sanitized' => 'Test 18 safety evidence changed during AI preparation. Start a new run.',
+                    'finished_at' => Carbon::now(),
+                    'worker_lease_expires_at' => Carbon::now(),
+                ]);
+
+                return false;
+            }
+
             $payload = new AiRunPayload([
                 'organization_id' => $lockedRun->organization_id,
                 'ai_run_id' => $lockedRun->id,
@@ -293,6 +328,9 @@ final class PrepareAiRun
             $sessionPreparationMode = $contextAssembly->variables['session_preparation_mode'] ?? null;
             if (in_array($sessionPreparationMode, ['client_summary', 'factual_session_preparation'], true)) {
                 $assembledProvenance['session_preparation_mode'] = $sessionPreparationMode;
+            }
+            if (is_array($preparationProvenance['test_18_safety'] ?? null)) {
+                $assembledProvenance['test_18_safety'] = $preparationProvenance['test_18_safety'];
             }
 
             $status = $lockedRun->execution_mode === AiExecutionMode::Async

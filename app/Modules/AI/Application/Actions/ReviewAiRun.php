@@ -3,6 +3,7 @@
 namespace App\Modules\AI\Application\Actions;
 
 use App\Models\User;
+use App\Modules\AI\Application\Services\MedicalTest18AiSafety;
 use App\Modules\AI\Domain\Enums\AiRunStatus;
 use App\Modules\AI\Domain\Enums\HumanReviewDecision;
 use App\Modules\AI\Domain\Enums\HumanReviewReasonCode;
@@ -29,6 +30,7 @@ class ReviewAiRun
         private readonly OrganizationAuthorizer $authorizer,
         private readonly RecordAuditEvent $audit,
         private readonly MedicalEncryptorInterface $medicalEncryptor,
+        private readonly MedicalTest18AiSafety $medicalTest18AiSafety,
     ) {}
 
     public function authorize(User $actor): Organization
@@ -122,6 +124,10 @@ class ReviewAiRun
             throw ValidationException::withMessages([
                 'review' => 'Этот результат AI уже оценён специалистом.',
             ]);
+        }
+
+        if ($decision !== HumanReviewDecision::Rejected) {
+            $this->medicalTest18AiSafety->assertAcceptanceAllowed($lockedRun);
         }
 
         $latestStep = AiRunHumanReview::query()
