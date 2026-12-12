@@ -60,7 +60,10 @@ final readonly class MedicalTest18AiSafety
         return $this->currentSnapshot($organizationId, $clientId, $lockClient);
     }
 
-    /** @param array<string, mixed> $snapshot @return array<string, mixed> */
+    /**
+     * @param array<string, mixed> $snapshot
+     * @return array<string, mixed>
+     */
     public function provenanceSnapshot(array $snapshot): array
     {
         return [
@@ -131,7 +134,7 @@ final readonly class MedicalTest18AiSafety
             return 'AI result was blocked because the active Test 18 marker has no approved safe action contract for this workflow.';
         }
 
-        if (($contract['mode'] ?? null) === 'factual_session_preparation'
+        if ($contract['mode'] === 'factual_session_preparation'
             && ! $this->outputValidator->validate(
                 $output,
                 null,
@@ -216,7 +219,10 @@ final readonly class MedicalTest18AiSafety
         }
     }
 
-    /** @return array{mode: string, allowed_actions: list<string>}|null */
+    /**
+     * @param array<string, mixed> $context
+     * @return array{mode: string, allowed_actions: list<string>}|null
+     */
     public function safeRecommendationContract(
         AiCapability $capability,
         string $workflowKey,
@@ -249,7 +255,10 @@ final readonly class MedicalTest18AiSafety
         ], true);
     }
 
-    /** @param array<string, mixed> $context @param array<string, mixed> $snapshot */
+    /**
+     * @param array<string, mixed> $context
+     * @param array<string, mixed> $snapshot
+     */
     private function assertActiveSnapshotAllowsGeneration(
         AiCapability $capability,
         string $workflowKey,
