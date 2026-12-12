@@ -307,6 +307,20 @@ final class MedicalSessionTest extends TestCase
         self::assertSame(120, $before[$current->id]['value']);
         self::assertSame(118, $after[$current->id]['value']);
         self::assertGreaterThanOrEqual(2, count($sys['segments']['before']));
+
+        self::assertSame('vitals', $sys['source']);
+        self::assertSame('мм рт. ст.', $sys['unit']);
+        self::assertSame('saved_vital_values', $sys['factual_summary']['scope']);
+        self::assertFalse($sys['factual_summary']['interpretation_allowed']);
+        self::assertSame(10, $sys['factual_summary']['session_count']);
+        self::assertSame(9, $sys['factual_summary']['before']['observed_count']);
+        self::assertSame(1, $sys['factual_summary']['before']['missing_count']);
+        self::assertSame(0, $sys['factual_summary']['before']['first']['value']);
+        self::assertSame($sessions[2]->id, $sys['factual_summary']['before']['first']['session_id']);
+        self::assertSame(120, $sys['factual_summary']['before']['last']['value']);
+        self::assertSame(120, $sys['factual_summary']['before']['difference']);
+        self::assertSame(1, $sys['factual_summary']['after']['observed_count']);
+        self::assertNull($sys['factual_summary']['after']['difference']);
     }
 
     public function test_session_dynamics_chart_data_does_not_merge_unproven_test_versions_or_identities(): void
