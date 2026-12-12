@@ -1924,6 +1924,16 @@ class EditMedicalSession extends LocalizedEditRecord
 
     public function form(Schema $schema): Schema
     {
+        $selectedProblemTagIds = $this->session()->pains()
+            ->with('problemTags')
+            ->get()
+            ->flatMap(static fn ($pain): array => $pain->problemTags->modelKeys())
+            ->all();
+        $problemTagOptions = app(MedicalProblemTagCatalog::class)->optionsForSelection(
+            app(OrganizationContext::class)->id(),
+            $selectedProblemTagIds,
+        );
+
         return $schema
             ->statePath('data')
             ->model($this->getRecord())
@@ -2165,7 +2175,7 @@ class EditMedicalSession extends LocalizedEditRecord
                                 ])->columnSpanFull(),
                                 Select::make('tag_ids')
                                     ->label(__('Категория проблемы'))
-                                    ->options(fn (Get $get): array => app(MedicalProblemTagCatalog::class)->optionsForSelection(app(OrganizationContext::class)->id(), (array) $get('tag_ids')))
+                                    ->options($problemTagOptions)
                                     ->multiple()
                                     ->searchable()
                                     ->preload()
