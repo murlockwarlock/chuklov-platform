@@ -491,7 +491,7 @@ final class ClinicalAiWorkflowTest extends TestCase
         );
     }
 
-    public function test_active_test18_marker_blocks_recommendations_but_keeps_factual_workflows_available(): void
+    public function test_active_test18_marker_blocks_free_clinical_generation_but_keeps_document_fact_extraction_available(): void
     {
         Queue::fake();
         $specialist = Specialist::factory()->forOrganization($this->organization)->create();
@@ -510,9 +510,12 @@ final class ClinicalAiWorkflowTest extends TestCase
             'Демонстрационное ограничение Test 18.',
         );
 
-        $sessionDraft = app(StartClinicalSynthesis::class)->handleSession($this->staff, $this->client, $session);
-        self::assertSame(ClinicalSynthesizerWorkflow::SessionDraft->value, $sessionDraft->workflow_key);
-        self::assertSame(AiRunStatus::Queued, $sessionDraft->status);
+        try {
+            app(StartClinicalSynthesis::class)->handleSession($this->staff, $this->client, $session);
+            self::fail('Free clinical generation must be unavailable under an active Test 18 marker.');
+        } catch (ValidationException $exception) {
+            self::assertStringContainsString('контракт допустимых действий отсутствует', (string) $exception->errors()['ai'][0]);
+        }
 
         $document = $this->attachment($this->client, AttachmentType::MedicalReport, 'factual-report.pdf', 'application/pdf');
         $documentRun = app(StartClinicalDocumentAnalysis::class)->handle($this->staff, $document);
@@ -525,12 +528,7 @@ final class ClinicalAiWorkflowTest extends TestCase
             self::assertStringContainsString('контракт допустимых действий отсутствует', (string) $exception->errors()['ai'][0]);
         }
 
-        self::assertDatabaseCount('ai_runs', 2);
-        self::assertDatabaseHas('ai_runs', [
-            'id' => $sessionDraft->getKey(),
-            'workflow_key' => ClinicalSynthesizerWorkflow::SessionDraft->value,
-            'status' => AiRunStatus::Queued->value,
-        ]);
+        self::assertDatabaseCount('ai_runs', 1);
         self::assertDatabaseHas('ai_runs', [
             'id' => $documentRun->getKey(),
             'capability' => AiCapability::ClinicalDocumentExtraction->value,

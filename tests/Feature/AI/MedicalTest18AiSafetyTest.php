@@ -39,7 +39,6 @@ use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Domain\Enums\OrganizationRole;
 use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Sessions\Application\MedicalTest18SafetyMarker;
-use App\Modules\Sessions\Application\UpdateMedicalTest18SafetyMarkerText;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionStatus;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Specialists\Domain\Models\Specialist;
@@ -68,44 +67,46 @@ final class MedicalTest18AiSafetyTest extends TestCase
         app(OrganizationContext::class)->set($this->organization);
     }
 
-    public function test_active_test18_marker_is_added_to_protected_prompt_but_not_provenance_text(): void
+    public function test_active_test18_marker_preserves_provenance_but_blocks_uncontracted_generation(): void
     {
         [$client, $session] = $this->clientAndSession();
         $markerText = 'Тест 18: жёсткие манипуляции запрещены.';
         app(MedicalTest18SafetyMarker::class)->handle($this->admin, $session, true, $markerText);
-        $promptVersion = $this->factualPromptVersion();
-        Queue::fake();
-
-        $run = app(DispatchAsyncAiRun::class)->handle($this->admin, new AiRunRequest(
+        $safety = app(MedicalTest18AiSafety::class);
+        $snapshot = $safety->snapshotForRequest(
+            organizationId: $this->organization->getKey(),
+            clientId: $client->getKey(),
             capability: AiCapability::ClinicalSynthesizer,
-            workflowKey: ClinicalSynthesizerWorkflow::SessionDraft->value,
-            executionMode: AiExecutionMode::Async,
-            clientId: (int) $client->getKey(),
-            promptVersionId: (int) $promptVersion->getKey(),
-            inputVariables: ['session_preparation_mode' => 'factual_session_preparation'],
-            actor: $this->admin,
-        ));
-
-        $payload = AiRunPayload::query()->where('ai_run_id', $run->getKey())->firstOrFail();
-        $systemPrompt = app(MedicalEncryptorInterface::class)->decryptField(
-            $this->organization->getKey(),
-            $payload->encrypted_system_prompt,
-            $payload->encryption_key_version,
         );
+        self::assertIsArray($snapshot);
+
+        $systemPrompt = $safety->appendSystemInstruction('Base clinical instructions.', $snapshot);
+        $provenance = $safety->provenanceSnapshot($snapshot);
 
         self::assertStringContainsString('[CURRENT TEST 18 MEDICAL SAFETY POLICY]', $systemPrompt);
         self::assertStringContainsString($markerText, $systemPrompt);
-        self::assertArrayHasKey('test_18_safety', $run->context_provenance);
-        self::assertTrue($run->context_provenance['test_18_safety']['active']);
-        self::assertArrayNotHasKey('restriction_text', $run->context_provenance['test_18_safety']);
-        self::assertStringNotContainsString($markerText, json_encode($run->context_provenance, JSON_UNESCAPED_UNICODE));
-        Queue::assertPushed(ProcessAiRunJob::class);
+        self::assertTrue($provenance['active']);
+        self::assertArrayNotHasKey('restriction_text', $provenance);
+        self::assertStringNotContainsString($markerText, json_encode($provenance, JSON_UNESCAPED_UNICODE));
+
+        try {
+            $safety->assertGenerationAllowed($this->organization->getKey(), new AiRunRequest(
+                capability: AiCapability::ClinicalSynthesizer,
+                workflowKey: ClinicalSynthesizerWorkflow::SessionDraft->value,
+                executionMode: AiExecutionMode::Async,
+                clientId: (int) $client->getKey(),
+                inputVariables: ['session_preparation_mode' => 'factual_session_preparation'],
+                actor: $this->admin,
+            ));
+            self::fail('Uncontracted clinical generation must be unavailable under an active Test 18 marker.');
+        } catch (ValidationException $exception) {
+            self::assertStringContainsString('контракт допустимых действий отсутствует', (string) $exception->errors()['ai'][0]);
+        }
     }
 
     public function test_marker_change_while_run_is_queued_blocks_provider_execution(): void
     {
         [$client, $session] = $this->clientAndSession();
-        app(MedicalTest18SafetyMarker::class)->handle($this->admin, $session, true, 'Исходный текст ограничения.');
         $promptVersion = $this->factualPromptVersion();
         Queue::fake();
 
@@ -118,11 +119,7 @@ final class MedicalTest18AiSafetyTest extends TestCase
             inputVariables: ['session_preparation_mode' => 'factual_session_preparation'],
             actor: $this->admin,
         ));
-        app(UpdateMedicalTest18SafetyMarkerText::class)->handle(
-            $this->admin,
-            $client,
-            'Изменённый текст ограничения.',
-        );
+        app(MedicalTest18SafetyMarker::class)->handle($this->admin, $session, true, 'Изменённый текст ограничения.');
 
         (new ProcessAiRunJob(
             organizationId: $this->organization->getKey(),
@@ -172,14 +169,14 @@ final class MedicalTest18AiSafetyTest extends TestCase
     public function test_marker_change_during_provider_execution_invalidates_result(): void
     {
         [$client, $session] = $this->clientAndSession();
-        app(MedicalTest18SafetyMarker::class)->handle($this->admin, $session, true, 'Исходный текст ограничения.');
         $promptVersion = $this->factualPromptVersion();
         $this->configuredModel();
         $admin = $this->admin;
-        DynamicWorkflowAgent::fake(function () use ($admin, $client): string {
-            app(UpdateMedicalTest18SafetyMarkerText::class)->handle(
+        DynamicWorkflowAgent::fake(function () use ($admin, $session): string {
+            app(MedicalTest18SafetyMarker::class)->handle(
                 $admin,
-                $client,
+                $session,
+                true,
                 'Обновлённый текст ограничения.',
             );
 
@@ -267,7 +264,9 @@ final class MedicalTest18AiSafetyTest extends TestCase
             app(ReviewAiRun::class)->handle(
                 actor: $this->admin,
                 runId: $run->getKey(),
-                decision: HumanReviewDecision::Accepted,
+                decision: HumanReviewDecision::EditedAndAccepted,
+                safeReasonCode: HumanReviewReasonCode::SpecialistEdited->value,
+                editedOutput: 'Безопасная редакция специалиста.',
             );
             self::fail('An unsafe Test 18 AI result must not be accepted.');
         } catch (ValidationException) {
@@ -276,92 +275,6 @@ final class MedicalTest18AiSafetyTest extends TestCase
 
         self::assertSame(HumanReviewStatus::PendingReview, $run->fresh()->human_review_status);
         self::assertDatabaseCount('ai_run_human_reviews', 0);
-    }
-
-    public function test_factual_output_must_be_limited_to_existing_source_text_under_active_marker(): void
-    {
-        [$client, $session] = $this->clientAndSession();
-        app(MedicalTest18SafetyMarker::class)->handle($this->admin, $session, true, 'Жёсткие манипуляции запрещены.');
-        $snapshot = app(MedicalTest18AiSafety::class)->snapshotForRequest(
-            organizationId: $this->organization->getKey(),
-            clientId: $client->getKey(),
-            capability: AiCapability::ClinicalSynthesizer,
-        );
-        self::assertIsArray($snapshot);
-
-        $output = $this->factualOutput([
-            'client_summary' => 'Рекомендуется жёсткая манипуляция шеи.',
-        ]);
-        $run = $this->factualRun(
-            client: $client,
-            snapshot: $snapshot,
-            sourcePrompt: 'Жалоба: боль при движении.',
-            output: $output,
-        );
-
-        $violation = app(MedicalTest18AiSafety::class)->generationViolation($run, $output);
-
-        self::assertNotNull($violation);
-        self::assertStringContainsString('existing source material', $violation);
-
-        try {
-            app(ReviewAiRun::class)->handle(
-                actor: $this->admin,
-                runId: $run->getKey(),
-                decision: HumanReviewDecision::EditedAndAccepted,
-                safeReasonCode: HumanReviewReasonCode::SpecialistEdited->value,
-                editedOutput: 'Безопасная редакция специалиста.',
-            );
-            self::fail('Specialist editing must not bypass validation of the original AI result.');
-        } catch (ValidationException) {
-            self::assertTrue(true);
-        }
-
-        self::assertDatabaseCount('ai_run_human_reviews', 0);
-    }
-
-    public function test_source_backed_original_is_checked_before_specialist_edit_is_stored_with_authorship(): void
-    {
-        [$client, $session] = $this->clientAndSession();
-        app(MedicalTest18SafetyMarker::class)->handle($this->admin, $session, true, 'Жёсткие манипуляции запрещены.');
-        $snapshot = app(MedicalTest18AiSafety::class)->snapshotForRequest(
-            organizationId: $this->organization->getKey(),
-            clientId: $client->getKey(),
-            capability: AiCapability::ClinicalSynthesizer,
-        );
-        self::assertIsArray($snapshot);
-
-        $sourceFact = 'Жалоба: боль при движении.';
-        $output = $this->factualOutput(['source_facts' => [$sourceFact]]);
-        $run = $this->factualRun(
-            client: $client,
-            snapshot: $snapshot,
-            sourcePrompt: $sourceFact,
-            output: $output,
-        );
-        $editedOutput = 'Специалистская редакция с явным авторством.';
-
-        $review = app(ReviewAiRun::class)->handle(
-            actor: $this->admin,
-            runId: $run->getKey(),
-            decision: HumanReviewDecision::EditedAndAccepted,
-            safeReasonCode: HumanReviewReasonCode::SpecialistEdited->value,
-            editedOutput: $editedOutput,
-        );
-
-        self::assertSame($this->admin->getKey(), $review->reviewer_user_id);
-        self::assertSame(HumanReviewDecision::EditedAndAccepted, $review->decision);
-        $payload = AiRunPayload::query()->where('ai_run_id', $run->getKey())->firstOrFail();
-        self::assertSame($output, app(MedicalEncryptorInterface::class)->decryptField(
-            $this->organization->getKey(),
-            $payload->encrypted_output_text,
-            $payload->encryption_key_version,
-        ));
-        self::assertSame($editedOutput, app(MedicalEncryptorInterface::class)->decryptField(
-            $this->organization->getKey(),
-            $payload->encrypted_human_edited_output,
-            $payload->encryption_key_version,
-        ));
     }
 
     /** @param array<string, mixed>|null $outputSchema */
@@ -423,65 +336,6 @@ final class MedicalTest18AiSafetyTest extends TestCase
         $prompt->update(['active_version_id' => $version->getKey()]);
 
         return $version;
-    }
-
-    /** @param array<string, mixed> $overrides */
-    private function factualOutput(array $overrides = []): string
-    {
-        $output = array_replace([
-            'client_summary' => null,
-            'main_request' => null,
-            'source_facts' => [],
-            'hypotheses' => [],
-            'critical_limitations_risks' => [],
-            'blind_spots_questions' => [],
-            'recommended_first_session_focus' => [],
-            'missing_information' => [],
-        ], $overrides);
-        $encoded = json_encode($output, JSON_UNESCAPED_UNICODE);
-        if (! is_string($encoded)) {
-            throw new \LogicException('Factual test output must be JSON.');
-        }
-
-        return $encoded;
-    }
-
-    /** @param array<string, mixed> $snapshot */
-    private function factualRun(Client $client, array $snapshot, string $sourcePrompt, string $output): AiRun
-    {
-        $run = AiRun::create([
-            'organization_id' => $this->organization->getKey(),
-            'capability' => AiCapability::ClinicalSynthesizer,
-            'workflow_key' => ClinicalSynthesizerWorkflow::SessionDraft->value,
-            'origin' => AiRunOrigin::User,
-            'execution_mode' => AiExecutionMode::Async,
-            'client_id' => $client->getKey(),
-            'status' => AiRunStatus::Succeeded,
-            'human_review_status' => HumanReviewStatus::PendingReview,
-            'input_references' => [],
-            'context_provenance' => [
-                'session_preparation_mode' => 'factual_session_preparation',
-                'test_18_safety' => app(MedicalTest18AiSafety::class)->provenanceSnapshot($snapshot),
-            ],
-            'token_usage' => [],
-        ]);
-        AiRunPayload::create([
-            'organization_id' => $this->organization->getKey(),
-            'ai_run_id' => $run->getKey(),
-            'encryption_key_version' => 1,
-            'encrypted_user_prompt' => app(MedicalEncryptorInterface::class)->encryptField(
-                $this->organization->getKey(),
-                $sourcePrompt,
-                1,
-            ),
-            'encrypted_output_text' => app(MedicalEncryptorInterface::class)->encryptField(
-                $this->organization->getKey(),
-                $output,
-                1,
-            ),
-        ]);
-
-        return $run->fresh();
     }
 
     private function configuredModel(): AiModelConfiguration
