@@ -9,6 +9,7 @@ use App\Modules\AI\Application\Attachments\AiAttachmentResolver;
 use App\Modules\AI\Application\Data\AiRunRequest;
 use App\Modules\AI\Application\Data\AiRunResult;
 use App\Modules\AI\Application\Services\BoundedAiPromptContext;
+use App\Modules\AI\Application\Services\MedicalTest18AiSafety;
 use App\Modules\AI\Application\Validation\AiInputReferenceValidator;
 use App\Modules\AI\Domain\Contracts\AiContextAssemblerInterface;
 use App\Modules\AI\Domain\Contracts\AiOutputValidatorInterface;
@@ -87,6 +88,7 @@ class LaravelAiWorkflowEngine implements AiWorkflowEngine
         private readonly PrepareAiRun $prepareAiRun,
         private readonly ResolveAiExecutionCandidates $candidateResolver,
         private readonly AiAttachmentResolver $attachmentResolver,
+        private readonly MedicalTest18AiSafety $medicalTest18AiSafety,
     ) {}
 
     public function run(int $organizationId, AiRunRequest $request): AiRunResult
@@ -284,8 +286,16 @@ class LaravelAiWorkflowEngine implements AiWorkflowEngine
                 contextPolicy: $contextPolicy,
             );
             $contextAssembly = $boundedPrompt['contextAssembly'];
-            $renderedSystemPrompt = $boundedPrompt['systemPrompt'];
+            $renderedSystemPrompt = $this->medicalTest18AiSafety->appendSystemInstruction(
+                systemPrompt: $boundedPrompt['systemPrompt'],
+                snapshot: $claim['test_18_safety_snapshot'],
+            );
             $renderedUserPrompt = $boundedPrompt['userPrompt'];
+            AiRuntimeLimits::assertRenderedPromptWithinLimit(
+                $renderedSystemPrompt,
+                $renderedUserPrompt,
+                $capabilityDef,
+            );
             $renderedPromptDigest = hash('sha256', $renderedSystemPrompt."\n---\n".$renderedUserPrompt);
             if (! $this->prepareAiRun->complete(
                 run: $run,
@@ -461,6 +471,26 @@ class LaravelAiWorkflowEngine implements AiWorkflowEngine
                 status: AiRunStatus::Failed,
                 errorCategory: AiErrorCategory::InternalError,
                 errorMessageSanitized: 'Immutable prompt version or protected prompt payload is unavailable.',
+            );
+        }
+
+        if ($this->medicalTest18AiSafety->snapshotChanged($run)) {
+            $fenced = $this->fencedTerminalRunTransition(
+                $organizationId,
+                $runId,
+                $workerLeaseToken,
+                AiRunStatus::Failed,
+                AiErrorCategory::MedicalSafetyRestriction,
+                'Test 18 safety evidence changed before provider execution. Start a new run.',
+            );
+
+            return new AiRunResult(
+                runId: $run->id,
+                status: AiRunStatus::Failed,
+                errorCategory: $fenced ? AiErrorCategory::MedicalSafetyRestriction : AiErrorCategory::InternalError,
+                errorMessageSanitized: $fenced
+                    ? 'Test 18 safety evidence changed before provider execution. Start a new run.'
+                    : 'Stale worker lease lost while enforcing Test 18 safety evidence.',
             );
         }
 
@@ -1103,6 +1133,10 @@ class LaravelAiWorkflowEngine implements AiWorkflowEngine
 
                 $validationError = ! $isValid ? $this->outputValidator->getValidationError() : null;
                 $runStatus = $isValid ? AiRunStatus::Succeeded : AiRunStatus::InvalidOutput;
+                $safetyFailure = null;
+                $attemptStatus = 'succeeded';
+                $attemptErrorCategory = null;
+                $attemptErrorMessage = null;
 
                 $staleLoss = false;
                 $accountedCost = $settledCost;
@@ -1122,13 +1156,17 @@ class LaravelAiWorkflowEngine implements AiWorkflowEngine
                     $outputText,
                     $encodedPayload,
                     $keyVersion,
-                    $runStatus,
                     $release,
                     $actualProvider,
                     $actualModel,
-                    $humanReviewStatus,
-                    $validationError,
-                    $isValid,
+                    &$humanReviewStatus,
+                    &$validationError,
+                    &$isValid,
+                    &$runStatus,
+                    &$safetyFailure,
+                    &$attemptStatus,
+                    &$attemptErrorCategory,
+                    &$attemptErrorMessage,
                 ) {
                     /** @var AiRun|null $lockedRun */
                     $lockedRun = AiRun::query()
@@ -1146,6 +1184,21 @@ class LaravelAiWorkflowEngine implements AiWorkflowEngine
                         return;
                     }
 
+                    if ($this->medicalTest18AiSafety->snapshotChanged($lockedRun, true)) {
+                        $safetyFailure = 'Test 18 safety evidence changed during provider execution. Start a new run.';
+                    } else {
+                        $safetyFailure = $this->medicalTest18AiSafety->generationViolation($lockedRun, $outputText);
+                    }
+                    if ($safetyFailure !== null) {
+                        $isValid = false;
+                        $runStatus = AiRunStatus::InvalidOutput;
+                        $humanReviewStatus = HumanReviewStatus::NotRequired;
+                        $validationError = $safetyFailure;
+                        $attemptStatus = 'failed';
+                        $attemptErrorCategory = AiErrorCategory::MedicalSafetyRestriction;
+                        $attemptErrorMessage = $safetyFailure;
+                    }
+
                     $accountedCost = $this->budgetManager->settleAttemptBudget($attempt, $settledCost);
                     $accountedCost += $this->budgetManager->settleRetrievalEmbeddingBudget(
                         $lockedRun,
@@ -1153,9 +1206,11 @@ class LaravelAiWorkflowEngine implements AiWorkflowEngine
                     );
 
                     $attempt->update([
-                        'status' => 'succeeded',
+                        'status' => $attemptStatus,
                         'latency_ms' => $elapsedMs,
                         'token_usage' => $tokenUsage->toArray(),
+                        'error_category' => $attemptErrorCategory,
+                        'error_message_sanitized' => $attemptErrorMessage,
                         'finished_at' => Carbon::now(),
                     ]);
 
@@ -1176,7 +1231,9 @@ class LaravelAiWorkflowEngine implements AiWorkflowEngine
                         'token_usage' => $tokenUsage->toArray(),
                         'human_review_status' => $humanReviewStatus,
                         'structured_output_valid' => $isValid,
-                        'error_category' => ! $isValid ? AiErrorCategory::OutputSchemaValidationFailed : null,
+                        'error_category' => $safetyFailure !== null
+                            ? AiErrorCategory::MedicalSafetyRestriction
+                            : (! $isValid ? AiErrorCategory::OutputSchemaValidationFailed : null),
                         'error_message_sanitized' => $validationError,
                         'finished_at' => Carbon::now(),
                     ]);
@@ -1194,12 +1251,14 @@ class LaravelAiWorkflowEngine implements AiWorkflowEngine
                 return new AiRunResult(
                     runId: $run->id,
                     status: $runStatus,
-                    outputText: $outputText,
-                    outputPayload: $outputPayload,
+                    outputText: $safetyFailure === null ? $outputText : null,
+                    outputPayload: $safetyFailure === null ? $outputPayload : null,
                     tokenUsage: $tokenUsage,
                     settledEstimatedCostMinorUnits: $accountedCost,
                     latencyMs: $elapsedMs,
-                    errorCategory: ! $isValid ? AiErrorCategory::OutputSchemaValidationFailed : null,
+                    errorCategory: $safetyFailure !== null
+                        ? AiErrorCategory::MedicalSafetyRestriction
+                        : (! $isValid ? AiErrorCategory::OutputSchemaValidationFailed : null),
                     errorMessageSanitized: $validationError,
                 );
             } catch (Throwable $e) {

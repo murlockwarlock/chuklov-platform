@@ -1,0 +1,350 @@
+<?php
+
+namespace Tests\Feature\AI;
+
+use App\Models\User;
+use App\Modules\AI\Application\Actions\DispatchAsyncAiRun;
+use App\Modules\AI\Application\Actions\ReconcileExpiredAiRun;
+use App\Modules\AI\Application\Actions\ReviewAiRun;
+use App\Modules\AI\Application\Data\AiRunRequest;
+use App\Modules\AI\Application\Services\MedicalTest18AiSafety;
+use App\Modules\AI\Domain\Contracts\AiWorkflowEngine;
+use App\Modules\AI\Domain\Enums\AiCapability;
+use App\Modules\AI\Domain\Enums\AiErrorCategory;
+use App\Modules\AI\Domain\Enums\AiExecutionMode;
+use App\Modules\AI\Domain\Enums\AiRunOrigin;
+use App\Modules\AI\Domain\Enums\AiRunStatus;
+use App\Modules\AI\Domain\Enums\HumanReviewDecision;
+use App\Modules\AI\Domain\Enums\HumanReviewStatus;
+use App\Modules\AI\Domain\Enums\ProviderHealthStatus;
+use App\Modules\AI\Domain\Models\AiPrompt;
+use App\Modules\AI\Domain\Models\AiPromptVersion;
+use App\Modules\AI\Domain\Models\AiModelConfiguration;
+use App\Modules\AI\Domain\Models\AiModelRelease;
+use App\Modules\AI\Domain\Models\AiProviderConfiguration;
+use App\Modules\AI\Domain\Models\AiRun;
+use App\Modules\AI\Domain\Models\AiRunPayload;
+use App\Modules\AI\Domain\ValueObjects\AiInputReference;
+use App\Modules\AI\Domain\ValueObjects\AiPricingSnapshot;
+use App\Modules\AI\Infrastructure\Engine\DynamicWorkflowAgent;
+use App\Modules\AI\Infrastructure\Providers\AiProviderExecutionConfiguration;
+use App\Modules\AI\Infrastructure\Jobs\ProcessAiRunJob;
+use App\Modules\Identity\Domain\Models\Client;
+use App\Modules\MedicalProfiles\Domain\Contracts\MedicalEncryptorInterface;
+use App\Modules\Organizations\Application\OrganizationContext;
+use App\Modules\Organizations\Domain\Enums\OrganizationRole;
+use App\Modules\Organizations\Domain\Models\Organization;
+use App\Modules\Sessions\Application\MedicalTest18SafetyMarker;
+use App\Modules\Sessions\Application\UpdateMedicalTest18SafetyMarkerText;
+use App\Modules\Sessions\Domain\Enums\MedicalSessionStatus;
+use App\Modules\Sessions\Domain\Models\MedicalSession;
+use App\Modules\Specialists\Domain\Models\Specialist;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Validation\ValidationException;
+use Tests\TestCase;
+
+final class MedicalTest18AiSafetyTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Organization $organization;
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->organization = Organization::factory()->create();
+        $this->admin = User::factory()->forOrganization($this->organization, OrganizationRole::Administrator)->create();
+        config()->set('tenancy.default_organization_id', $this->organization->id);
+        app(OrganizationContext::class)->set($this->organization);
+    }
+
+    public function test_active_test18_marker_is_added_to_protected_prompt_but_not_provenance_text(): void
+    {
+        [$client, $session] = $this->clientAndSession();
+        $markerText = 'Тест 18: жёсткие манипуляции запрещены.';
+        app(MedicalTest18SafetyMarker::class)->handle($this->admin, $session, true, $markerText);
+        $promptVersion = $this->promptVersion();
+        Queue::fake();
+
+        $run = app(DispatchAsyncAiRun::class)->handle($this->admin, new AiRunRequest(
+            capability: AiCapability::ClinicalSynthesizer,
+            workflowKey: 'clinical_synthesizer',
+            executionMode: AiExecutionMode::Async,
+            clientId: (int) $client->getKey(),
+            promptVersionId: (int) $promptVersion->getKey(),
+            actor: $this->admin,
+        ));
+
+        $payload = AiRunPayload::query()->where('ai_run_id', $run->getKey())->firstOrFail();
+        $systemPrompt = app(MedicalEncryptorInterface::class)->decryptField(
+            $this->organization->getKey(),
+            $payload->encrypted_system_prompt,
+            $payload->encryption_key_version,
+        );
+
+        self::assertStringContainsString('[CURRENT TEST 18 MEDICAL SAFETY POLICY]', $systemPrompt);
+        self::assertStringContainsString($markerText, $systemPrompt);
+        self::assertArrayHasKey('test_18_safety', $run->context_provenance);
+        self::assertTrue($run->context_provenance['test_18_safety']['active']);
+        self::assertArrayNotHasKey('restriction_text', $run->context_provenance['test_18_safety']);
+        self::assertStringNotContainsString($markerText, json_encode($run->context_provenance, JSON_UNESCAPED_UNICODE));
+        Queue::assertPushed(ProcessAiRunJob::class);
+    }
+
+    public function test_marker_change_while_run_is_queued_blocks_provider_execution(): void
+    {
+        [$client, $session] = $this->clientAndSession();
+        app(MedicalTest18SafetyMarker::class)->handle($this->admin, $session, true, 'Исходный текст ограничения.');
+        $promptVersion = $this->promptVersion();
+        Queue::fake();
+
+        $run = app(DispatchAsyncAiRun::class)->handle($this->admin, new AiRunRequest(
+            capability: AiCapability::ClinicalSynthesizer,
+            workflowKey: 'clinical_synthesizer',
+            executionMode: AiExecutionMode::Async,
+            clientId: (int) $client->getKey(),
+            promptVersionId: (int) $promptVersion->getKey(),
+            actor: $this->admin,
+        ));
+        app(UpdateMedicalTest18SafetyMarkerText::class)->handle(
+            $this->admin,
+            $client,
+            'Изменённый текст ограничения.',
+        );
+
+        (new ProcessAiRunJob(
+            organizationId: $this->organization->getKey(),
+            runId: $run->getKey(),
+        ))->handle(app(AiWorkflowEngine::class), app(ReconcileExpiredAiRun::class));
+
+        $run->refresh();
+        self::assertSame(AiRunStatus::Failed, $run->status);
+        self::assertSame(AiErrorCategory::MedicalSafetyRestriction, $run->error_category);
+    }
+
+    public function test_generation_rejects_hard_manipulation_before_human_review(): void
+    {
+        [$client, $session] = $this->clientAndSession();
+        app(MedicalTest18SafetyMarker::class)->handle($this->admin, $session, true, 'Жёсткие манипуляции запрещены.');
+        $promptVersion = $this->promptVersion([
+            'type' => 'object',
+            'properties' => [
+                'recommended_first_session_focus' => [
+                    'type' => 'array',
+                    'items' => ['type' => 'string'],
+                ],
+            ],
+            'required' => ['recommended_first_session_focus'],
+        ]);
+        $this->configuredModel();
+        DynamicWorkflowAgent::fake([
+            json_encode([
+                'recommended_first_session_focus' => ['Рекомендуется жёсткая манипуляция шеи'],
+            ], JSON_UNESCAPED_UNICODE),
+        ]);
+
+        $result = app(AiWorkflowEngine::class)->run($this->organization->getKey(), new AiRunRequest(
+            capability: AiCapability::ClinicalSynthesizer,
+            workflowKey: 'clinical_synthesizer',
+            origin: AiRunOrigin::User,
+            executionMode: AiExecutionMode::Sync,
+            clientId: $client->getKey(),
+            promptVersionId: $promptVersion->getKey(),
+            inputReferences: [new AiInputReference('client', $client->getKey())],
+            actor: $this->admin,
+        ));
+
+        self::assertSame(AiRunStatus::InvalidOutput, $result->status);
+        self::assertSame(AiErrorCategory::MedicalSafetyRestriction, $result->errorCategory);
+        self::assertNull($result->outputText);
+        self::assertSame(HumanReviewStatus::NotRequired, AiRun::query()->findOrFail($result->runId)->human_review_status);
+    }
+
+    public function test_marker_change_during_provider_execution_invalidates_result(): void
+    {
+        [$client, $session] = $this->clientAndSession();
+        app(MedicalTest18SafetyMarker::class)->handle($this->admin, $session, true, 'Исходный текст ограничения.');
+        $promptVersion = $this->promptVersion([
+            'type' => 'object',
+            'properties' => [
+                'recommended_first_session_focus' => [
+                    'type' => 'array',
+                    'items' => ['type' => 'string'],
+                ],
+            ],
+            'required' => ['recommended_first_session_focus'],
+        ]);
+        $this->configuredModel();
+        $admin = $this->admin;
+        DynamicWorkflowAgent::fake(function () use ($admin, $client): string {
+            app(UpdateMedicalTest18SafetyMarkerText::class)->handle(
+                $admin,
+                $client,
+                'Обновлённый текст ограничения.',
+            );
+
+            return json_encode([
+                'recommended_first_session_focus' => ['Продолжить проверку явно записанных фактов.'],
+            ], JSON_UNESCAPED_UNICODE);
+        });
+
+        $result = app(AiWorkflowEngine::class)->run($this->organization->getKey(), new AiRunRequest(
+            capability: AiCapability::ClinicalSynthesizer,
+            workflowKey: 'clinical_synthesizer',
+            origin: AiRunOrigin::User,
+            executionMode: AiExecutionMode::Sync,
+            clientId: $client->getKey(),
+            promptVersionId: $promptVersion->getKey(),
+            inputReferences: [new AiInputReference('client', $client->getKey())],
+            actor: $this->admin,
+        ));
+
+        self::assertSame(AiRunStatus::InvalidOutput, $result->status);
+        self::assertSame(AiErrorCategory::MedicalSafetyRestriction, $result->errorCategory);
+        self::assertStringContainsString('changed during provider execution', (string) $result->errorMessageSanitized);
+    }
+
+    public function test_human_acceptance_blocks_hard_manipulation_recommendation(): void
+    {
+        [$client, $session] = $this->clientAndSession();
+        app(MedicalTest18SafetyMarker::class)->handle($this->admin, $session, true, 'Жёсткие манипуляции запрещены.');
+        $snapshot = app(MedicalTest18AiSafety::class)->snapshotForRequest(
+            organizationId: $this->organization->getKey(),
+            clientId: $client->getKey(),
+            capability: AiCapability::ClinicalSynthesizer,
+        );
+        $run = AiRun::create([
+            'organization_id' => $this->organization->getKey(),
+            'capability' => AiCapability::ClinicalSynthesizer,
+            'workflow_key' => 'clinical_synthesizer',
+            'origin' => AiRunOrigin::User,
+            'execution_mode' => AiExecutionMode::Async,
+            'client_id' => $client->getKey(),
+            'status' => AiRunStatus::Succeeded,
+            'human_review_status' => HumanReviewStatus::PendingReview,
+            'input_references' => [],
+            'context_provenance' => [
+                'test_18_safety' => app(MedicalTest18AiSafety::class)->provenanceSnapshot($snapshot),
+            ],
+            'token_usage' => [],
+        ]);
+        AiRunPayload::create([
+            'organization_id' => $this->organization->getKey(),
+            'ai_run_id' => $run->getKey(),
+            'encryption_key_version' => 1,
+            'encrypted_output_text' => app(MedicalEncryptorInterface::class)->encryptField(
+                $this->organization->getKey(),
+                json_encode(['recommended_first_session_focus' => ['Рекомендуется жёсткая манипуляция шеи']], JSON_UNESCAPED_UNICODE),
+                1,
+            ),
+        ]);
+
+        try {
+            app(ReviewAiRun::class)->handle(
+                actor: $this->admin,
+                runId: $run->getKey(),
+                decision: HumanReviewDecision::Accepted,
+            );
+            self::fail('An unsafe Test 18 AI result must not be accepted.');
+        } catch (ValidationException) {
+            self::assertTrue(true);
+        }
+
+        self::assertSame(HumanReviewStatus::PendingReview, $run->fresh()->human_review_status);
+        self::assertDatabaseCount('ai_run_human_reviews', 0);
+    }
+
+    /** @param array<string, mixed>|null $outputSchema */
+    private function promptVersion(?array $outputSchema = null): AiPromptVersion
+    {
+        $prompt = AiPrompt::create([
+            'organization_id' => $this->organization->getKey(),
+            'key' => 'test_clinical_synthesizer',
+            'name' => 'Test clinical synthesizer',
+            'capability' => AiCapability::ClinicalSynthesizer,
+        ]);
+        $version = AiPromptVersion::create([
+            'organization_id' => $this->organization->getKey(),
+            'prompt_id' => $prompt->getKey(),
+            'version' => 1,
+            'status' => 'active',
+            'system_prompt' => 'Base clinical instructions.',
+            'user_prompt_template' => 'Prepare the draft.',
+            'context_policy' => [],
+            'output_schema' => $outputSchema,
+            'allowed_tools' => [],
+            'activated_at' => now(),
+        ]);
+        $prompt->update(['active_version_id' => $version->getKey()]);
+
+        return $version;
+    }
+
+    private function configuredModel(): AiModelConfiguration
+    {
+        $providerOptions = ['base_url' => 'http://ollama.example'];
+        $provider = AiProviderConfiguration::create([
+            'organization_id' => $this->organization->getKey(),
+            'provider_name' => 'ollama',
+            'display_name' => 'Ollama',
+            'is_enabled' => true,
+            'health_status' => ProviderHealthStatus::Healthy,
+            'options' => $providerOptions,
+            'tested_credential_revision' => null,
+            'tested_configuration_digest' => AiProviderExecutionConfiguration::digest('ollama', $providerOptions),
+        ]);
+        $pricing = new AiPricingSnapshot(
+            currency: 'USD',
+            inputCostPerMillionMinorUnits: 15,
+            outputCostPerMillionMinorUnits: 60,
+        );
+        $model = AiModelConfiguration::create([
+            'organization_id' => $this->organization->getKey(),
+            'provider_config_id' => $provider->getKey(),
+            'model_name' => 'credentialless-ollama-test',
+            'display_name' => 'Credentialless Ollama Test',
+            'is_enabled' => true,
+            'lifecycle_status' => 'active',
+            'capabilities' => [AiCapability::ClinicalSynthesizer->value],
+            'pricing_snapshot' => $pricing->toArray(),
+            'failover_priority' => 1,
+        ]);
+        $release = AiModelRelease::create([
+            'organization_id' => $this->organization->getKey(),
+            'model_config_id' => $model->getKey(),
+            'release_number' => 1,
+            'status' => 'active',
+            'provider_name' => 'ollama',
+            'model_name' => 'credentialless-ollama-test',
+            'capabilities' => [AiCapability::ClinicalSynthesizer->value],
+            'pricing_snapshot' => $pricing->toArray(),
+            'activated_at' => Carbon::now(),
+        ]);
+        $model->update(['active_release_id' => $release->getKey()]);
+
+        return $model;
+    }
+
+    /** @return array{0: Client, 1: MedicalSession} */
+    private function clientAndSession(): array
+    {
+        $client = Client::factory()->forOrganization($this->organization)->create();
+        $specialist = Specialist::factory()->forOrganization($this->organization)->create();
+        $session = new MedicalSession;
+        $session->forceFill([
+            'organization_id' => $this->organization->getKey(),
+            'client_id' => $client->getKey(),
+            'specialist_id' => $specialist->getKey(),
+            'status' => MedicalSessionStatus::Draft,
+            'encryption_key_version' => 1,
+            'occurred_at' => now(),
+        ])->save();
+
+        return [$client, $session];
+    }
+}

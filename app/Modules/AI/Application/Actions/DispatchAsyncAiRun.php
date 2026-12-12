@@ -5,6 +5,7 @@ namespace App\Modules\AI\Application\Actions;
 use App\Models\User;
 use App\Modules\AI\Application\Data\AiRunRequest;
 use App\Modules\AI\Application\Services\BoundedAiPromptContext;
+use App\Modules\AI\Application\Services\MedicalTest18AiSafety;
 use App\Modules\AI\Application\Validation\AiInputReferenceValidator;
 use App\Modules\AI\Domain\Contracts\AiContextAssemblerInterface;
 use App\Modules\AI\Domain\Enums\AiExecutionMode;
@@ -30,6 +31,7 @@ class DispatchAsyncAiRun
         private readonly OrganizationAuthorizer $authorizer,
         private readonly AiContextAssemblerInterface $contextAssembler,
         private readonly BoundedAiPromptContext $boundedPromptContext,
+        private readonly MedicalTest18AiSafety $medicalTest18AiSafety,
         private readonly AiInputReferenceValidator $inputReferenceValidator,
         private readonly PrepareAiRun $prepareAiRun,
     ) {}
@@ -153,8 +155,16 @@ class DispatchAsyncAiRun
                 contextPolicy: $contextPolicy,
             );
             $contextAssembly = $boundedPrompt['contextAssembly'];
-            $renderedSystemPrompt = $boundedPrompt['systemPrompt'];
+            $renderedSystemPrompt = $this->medicalTest18AiSafety->appendSystemInstruction(
+                systemPrompt: $boundedPrompt['systemPrompt'],
+                snapshot: $claim['test_18_safety_snapshot'],
+            );
             $renderedUserPrompt = $boundedPrompt['userPrompt'];
+            AiRuntimeLimits::assertRenderedPromptWithinLimit(
+                $renderedSystemPrompt,
+                $renderedUserPrompt,
+                $capabilityDef,
+            );
             $renderedPromptDigest = hash('sha256', $renderedSystemPrompt."\n---\n".$renderedUserPrompt);
             $completed = $this->prepareAiRun->complete(
                 run: $run,

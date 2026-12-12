@@ -16,6 +16,7 @@ enum AiErrorCategory: string
     case ExecutionTimedOut = 'execution_timed_out';
     case ToolExecutionFailed = 'tool_execution_failed';
     case SafetyKillSwitchActive = 'safety_kill_switch_active';
+    case MedicalSafetyRestriction = 'medical_safety_restriction';
     case InternalError = 'internal_error';
 
     public function label(): string
@@ -33,6 +34,7 @@ enum AiErrorCategory: string
             self::ExecutionTimedOut => 'Превышено время ожидания ответа провайдера',
             self::ToolExecutionFailed => 'Ошибка при выполнении вызова инструмента',
             self::SafetyKillSwitchActive => 'AI функционал отключен политикой безопасности (Kill-Switch)',
+            self::MedicalSafetyRestriction => 'Результат заблокирован медицинским ограничением Test 18',
             self::InternalError => 'Внутренняя системная ошибка',
         };
     }
