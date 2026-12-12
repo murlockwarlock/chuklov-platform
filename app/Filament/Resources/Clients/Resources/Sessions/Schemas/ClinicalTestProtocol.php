@@ -243,7 +243,10 @@ final class ClinicalTestProtocol
         ])->columnSpanFull();
     }
 
-    /** @param array<int, mixed>|null $current */
+    /**
+     * @param  array<int, mixed>|null  $current
+     * @return list<array<string, mixed>>|null
+     */
     private static function stateWithAddedTest(mixed $current, int $testId): ?array
     {
         $current = is_array($current) ? array_values($current) : [];

@@ -732,7 +732,7 @@ final readonly class SaveMedicalClinicalCatalog
         }
 
         $sourceKeys = $value['hypotonia_source_test_keys'] ?? [];
-        if ($sourceKeys === null || $sourceKeys === '') {
+        if ($sourceKeys === '') {
             $sourceKeys = [];
         }
         if (! is_array($sourceKeys)) {
@@ -750,7 +750,7 @@ final readonly class SaveMedicalClinicalCatalog
         )));
 
         $requiredRowKeys = $value['hypotonia_required_row_keys'] ?? [];
-        if ($requiredRowKeys === null || $requiredRowKeys === '') {
+        if ($requiredRowKeys === '') {
             $requiredRowKeys = [];
         }
         if (! is_array($requiredRowKeys)) {
@@ -822,6 +822,7 @@ final readonly class SaveMedicalClinicalCatalog
             ->lockForUpdate()
             ->get()
             ->keyBy('key');
+        /** @var array<string, array{type: MedicalTestType|null, is_active: bool, configuration: array<string, mixed>}> $resolved */
         $resolved = [];
         foreach ($existing as $key => $definition) {
             $resolved[(string) $key] = [
@@ -839,7 +840,7 @@ final readonly class SaveMedicalClinicalCatalog
             $current = $resolved[$key] ?? null;
             if (is_array($current) && $current['type'] === $type) {
                 $configuration = $this->mergeConfiguration(
-                    is_array($current['configuration'] ?? null) ? $current['configuration'] : [],
+                    $current['configuration'],
                     $configuration,
                 );
             }
@@ -866,7 +867,7 @@ final readonly class SaveMedicalClinicalCatalog
                 ]);
             }
             $target = $resolved[$key] ?? null;
-            if (! is_array($target) || $target['type'] !== MedicalTestType::T11 || ($target['is_active'] ?? false) !== true) {
+            if (! is_array($target) || $target['type'] !== MedicalTestType::T11 || $target['is_active'] !== true) {
                 throw ValidationException::withMessages([
                     $errorPrefix.'enabled' => 'Выбранный тест 30 должен быть активным специализированным тестом.',
                 ]);
@@ -881,7 +882,7 @@ final readonly class SaveMedicalClinicalCatalog
                 ]);
             }
             $energy = $resolved[$energyKey] ?? null;
-            if (! is_array($energy) || $energy['type'] !== MedicalTestType::T12 || ($energy['is_active'] ?? false) !== true) {
+            if (! is_array($energy) || $energy['type'] !== MedicalTestType::T12 || $energy['is_active'] !== true) {
                 throw ValidationException::withMessages([
                     $errorPrefix.'energy_source_test_key' => 'Источник низкого энергопотенциала должен быть активным тестом с соответствующей формой.',
                 ]);
@@ -916,13 +917,13 @@ final readonly class SaveMedicalClinicalCatalog
                 $source = $resolved[$sourceKey] ?? null;
                 if (! is_array($source)
                     || ! in_array($source['type'] ?? null, [MedicalTestType::T1, MedicalTestType::T8], true)
-                    || ($source['is_active'] ?? false) !== true
+                    || $source['is_active'] !== true
                 ) {
                     throw ValidationException::withMessages([
                         $errorPrefix.'hypotonia_source_test_keys' => 'Каждый источник гипотонуса должен быть активным тестом поддерживаемого типа.',
                     ]);
                 }
-                $toneValues = $this->configuredToneViolations($source['configuration'] ?? []);
+                $toneValues = $this->configuredToneViolations($source['configuration']);
                 if ($toneValues === []) {
                     throw ValidationException::withMessages([
                         $errorPrefix.'hypotonia_source_test_keys' => 'Для выбранного источника не задано подтверждённое условие гипотонуса.',
@@ -934,13 +935,13 @@ final readonly class SaveMedicalClinicalCatalog
                         $errorPrefix.'hypotonia_required_row_keys' => 'Укажите все обязательные области для каждого источника гипотонуса.',
                     ]);
                 }
-                $availableRows = $this->catalogRowIdentifiers($source['configuration'] ?? []);
+                $availableRows = $this->catalogRowIdentifiers($source['configuration']);
                 if (array_diff($requiredRows, array_keys($availableRows)) !== []) {
                     throw ValidationException::withMessages([
                         $errorPrefix.'hypotonia_required_row_keys' => 'В списке обязательных областей есть строка, которой нет в выбранной методике.',
                     ]);
                 }
-                if (! is_int($this->catalogVersion($source['configuration'] ?? null))) {
+                if (! is_int($this->catalogVersion($source['configuration']))) {
                     throw ValidationException::withMessages([
                         $errorPrefix.'hypotonia_source_test_keys' => 'Для выбранного источника не подтверждена совместимая версия методики.',
                     ]);

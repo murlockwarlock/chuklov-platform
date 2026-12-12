@@ -133,7 +133,7 @@ final readonly class SuggestSpecializedTest
         $energyPhaseData = $this->phase($energyResult->structuredPayload, $energyPhase);
         $energyValue = $this->singleEnergyValue($energyPhaseData);
         $energyType = $energyDefinition->type();
-        if ($energyValue === null || $energyType !== MedicalTestType::T12) {
+        if ($energyValue === null) {
             return null;
         }
         $energyConfiguration = $energyDefinition->catalogConfiguration();
@@ -178,7 +178,7 @@ final readonly class SuggestSpecializedTest
         }
 
         if (! collect($session->pains)->contains(
-            static fn (mixed $pain): bool => $pain instanceof MedicalPainData && in_array($problemTagId, $pain->tagIds, true),
+            static fn (MedicalPainData $pain): bool => in_array($problemTagId, $pain->tagIds, true),
         )) {
             return null;
         }
@@ -196,7 +196,10 @@ final readonly class SuggestSpecializedTest
         );
     }
 
-    /** @param array<string, mixed>|null $structured */
+    /**
+     * @param  array<string, mixed>|null  $structured
+     * @return array<string, mixed>|null
+     */
     private function phase(?array $structured, string $phase): ?array
     {
         $value = is_array($structured) ? ($structured[$phase] ?? null) : null;
@@ -220,7 +223,7 @@ final readonly class SuggestSpecializedTest
 
         $values = [];
         foreach ($sources as $source) {
-            if (is_numeric($source['energy'] ?? null) && ($source['energy'] ?? '') !== '') {
+            if (array_key_exists('energy', $source) && is_numeric($source['energy'])) {
                 $values[] = (float) $source['energy'];
             }
         }

@@ -1147,7 +1147,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             }
         }
         foreach ($sourceKeys as $sourceKey) {
-            if (! is_string($sourceKey) || ($required[$sourceKey] ?? []) === []) {
+            if (($required[$sourceKey] ?? []) === []) {
                 $missing[] = 'все обязательные области гипотонуса';
                 break;
             }
