@@ -492,6 +492,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     Select::make($path('specialized_test_suggestion.energy_phase'))
                         ->label(__('Когда учитывать энергопотенциал'))
                         ->options(['before' => __('До сеанса'), 'after' => __('После сеанса')])
+                        ->live()
                         ->nullable(),
                     TextInput::make($path('specialized_test_suggestion.energy_threshold'))
                         ->label(__('Порог низкого энергопотенциала'))
@@ -516,11 +517,13 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     Select::make($path('specialized_test_suggestion.hypotonia_phase'))
                         ->label(__('Когда учитывать данные о гипотонусе'))
                         ->options(['before' => __('До сеанса'), 'after' => __('После сеанса')])
+                        ->live()
                         ->nullable(),
                     Select::make($path('specialized_test_suggestion.problem_tag_id'))
                         ->label(__('Категория жалобы'))
                         ->options(fn (): array => self::suggestionProblemTagOptions())
                         ->searchable()
+                        ->live()
                         ->nullable()
                         ->helperText(__('Выберите существующую активную категорию из справочника.')),
                 ])
@@ -583,7 +586,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
     public function selectTest(?string $key): void
     {
         $state = $this->form->getState();
-        $tests = $this->testsForSave($state, $this->selectedTestKey);
+        $tests = $this->testsForSave($state, $this->editorKey($state));
         $selected = collect($tests)->first(fn (array $test): bool => ($test['key'] ?? null) === $key);
         $this->selectedTestKey = $key;
         $this->form->fill([
@@ -592,6 +595,17 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             'selected_test_key' => $key,
             'selected_test' => $selected,
         ]);
+    }
+
+    /** @param array<string, mixed> $state */
+    private function editorKey(array $state): ?string
+    {
+        $selected = $state['selected_test'] ?? null;
+        if (is_array($selected) && filled($selected['key'] ?? null)) {
+            return (string) $selected['key'];
+        }
+
+        return $this->selectedTestKey;
     }
 
     /** @param array<string, mixed> $state
@@ -840,7 +854,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
         try {
             app(SaveMedicalClinicalCatalog::class)->handle(
                 $actor,
-                self::withTestOrder($this->testsForSave($state, $this->selectedTestKey)),
+                self::withTestOrder($this->testsForSave($state, $this->editorKey($state))),
                 self::withOrder(is_array($state['causes'] ?? null) ? $state['causes'] : []),
                 self::withOrder(is_array($state['problem_tags'] ?? null) ? $state['problem_tags'] : []),
                 self::withOrder(is_array($state['complaints'] ?? null) ? $state['complaints'] : []),

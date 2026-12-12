@@ -85,6 +85,69 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertSame('Синтетическая категория', $problemTags[0]['name'] ?? null);
     }
 
+    public function test_selected_test_suggestion_is_saved_when_catalog_form_is_submitted(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        $tag = MedicalProblemTag::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Тонкий план',
+            'group_name' => 'Специализированные',
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        app(SaveMedicalClinicalCatalog::class)->handle(
+            $admin,
+            MedicalStage1BCatalogPreset::definitions(),
+            [],
+            [['id' => $tag->getKey(), 'name' => $tag->name, 'group_name' => $tag->group_name, 'is_active' => true, 'sort_order' => 1]],
+            [],
+        );
+        $this->resolveFilamentContext($admin, $organization);
+
+        $component = Livewire::actingAs($admin)->test(MedicalClinicalCatalogConfiguration::class);
+        $state = $component->instance()->data;
+        $tests = array_values(is_array($state['tests'] ?? null) ? $state['tests'] : []);
+        $source = collect($tests)->firstWhere('key', 'medical_test_006');
+        $target = collect($tests)->firstWhere('key', 'medical_test_030');
+        self::assertIsArray($source);
+        self::assertIsArray($target);
+        $requiredRows = collect(is_array($source['rows'] ?? null) ? $source['rows'] : [])
+            ->map(static fn (array $row): string => 'medical_test_006|'.(string) ($row['key'] ?? ''))
+            ->filter(static fn (string $key): bool => ! str_ends_with($key, '|'))
+            ->values()
+            ->all();
+        $target['specialized_test_suggestion'] = [
+            'enabled' => true,
+            'energy_source_test_key' => 'medical_test_036',
+            'energy_phase' => 'before',
+            'energy_threshold' => 500,
+            'hypotonia_source_test_keys' => ['medical_test_006'],
+            'hypotonia_required_row_keys' => $requiredRows,
+            'hypotonia_phase' => 'before',
+            'problem_tag_id' => $tag->getKey(),
+        ];
+
+        $component
+            ->fillForm([
+                'tests' => $tests,
+                'selected_test_key' => 'medical_test_030',
+                'selected_test' => $target,
+                'problem_tags' => [['id' => $tag->getKey(), 'name' => $tag->name, 'group_name' => $tag->group_name, 'is_active' => true, 'sort_order' => 1]],
+            ])
+            ->call('save')
+            ->assertNotified('Каталог сохранён');
+
+        $saved = MedicalTestDefinition::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('key', 'medical_test_030')
+            ->sole();
+        self::assertSame(
+            $tag->getKey(),
+            $saved->catalogConfiguration()['specialized_test_suggestion']['problem_tag_id'] ?? null,
+        );
+        self::assertTrue((bool) ($saved->catalogConfiguration()['specialized_test_suggestion']['enabled'] ?? false));
+    }
+
     public function test_manager_can_prepare_the_stage_1b_preset_without_removing_existing_tests(): void
     {
         [$organization, $admin] = $this->fixture();
