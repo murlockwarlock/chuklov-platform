@@ -7,13 +7,14 @@ use App\Filament\Resources\Clients\Resources\Sessions\Pages\EditMedicalSession;
 use App\Models\User;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Sessions\Application\ApplyMedicalCauseToTests;
+use App\Modules\Sessions\Application\DTOs\MedicalSpecializedTestSuggestionData;
 use App\Modules\Sessions\Application\MedicalCauseDirectory;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\SaveMedicalCauseDefinition;
-use App\Modules\Sessions\Application\DTOs\MedicalSpecializedTestSuggestionData;
 use App\Modules\Sessions\Domain\Enums\MedicalTestType;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Placeholder;
@@ -31,7 +32,6 @@ use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
-use Closure;
 use Livewire\Component;
 
 final class ClinicalTestProtocol

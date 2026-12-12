@@ -7,13 +7,13 @@ use App\Modules\AI\Application\Services\MedicalTest18AiSafety;
 use App\Modules\AI\Domain\Enums\AiCapability;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\MedicalProfiles\Application\DTOs\MedicalPainData;
+use App\Modules\MedicalProfiles\Domain\Models\MedicalProblemTag;
 use App\Modules\Sessions\Application\DTOs\MedicalSessionData;
 use App\Modules\Sessions\Application\DTOs\MedicalSessionTestData;
 use App\Modules\Sessions\Application\DTOs\MedicalSpecializedTestSuggestionData;
 use App\Modules\Sessions\Domain\Enums\MedicalTestType;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
-use App\Modules\MedicalProfiles\Domain\Models\MedicalProblemTag;
 
 final readonly class SuggestSpecializedTest
 {
@@ -246,7 +246,7 @@ final readonly class SuggestSpecializedTest
     }
 
     /** @param array<string, mixed>|null $phase
-     * @param list<string> $requiredRows
+     * @param  list<string>  $requiredRows
      */
     private function isTotalHypotonia(?array $phase, MedicalTestDefinition $definition, array $requiredRows): bool
     {
