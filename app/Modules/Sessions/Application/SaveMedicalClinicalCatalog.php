@@ -116,6 +116,11 @@ final readonly class SaveMedicalClinicalCatalog
                 ->when($causeNames !== [], fn ($query) => $query->whereNotIn('name', $causeNames))
                 ->update(['is_active' => false]);
 
+            $this->validateSpecializedTestSuggestions(
+                organizationId: $organizationId,
+                tests: $normalizedTests,
+                problemTags: $normalizedProblemTags,
+            );
             $this->validateCauseLinks($organizationId, $normalizedTests);
             $testKeys = [];
             $stage1bTestCount = 0;
@@ -185,11 +190,18 @@ final readonly class SaveMedicalClinicalCatalog
             if ($normalizedProblemTags !== null) {
                 $tagNames = [];
                 foreach ($normalizedProblemTags as $tag) {
-                    $model = MedicalProblemTag::query()
-                        ->where('organization_id', $organizationId)
-                        ->where('name', $tag['name'])
-                        ->lockForUpdate()
-                        ->first() ?? new MedicalProblemTag;
+                    $tagQuery = MedicalProblemTag::query()
+                        ->where('organization_id', $organizationId);
+                    if ($tag['id'] !== null) {
+                        $tagQuery->whereKey($tag['id']);
+                    } else {
+                        $tagQuery->where('name', $tag['name']);
+                    }
+                    $model = $tagQuery->lockForUpdate()->first();
+                    if ($tag['id'] !== null && $model === null) {
+                        throw ValidationException::withMessages(['problem_tags' => 'Выбранная категория проблем не найдена в этой организации.']);
+                    }
+                    $model ??= new MedicalProblemTag;
                     $model->forceFill([
                         'organization_id' => $organizationId,
                         'name' => $tag['name'],
@@ -737,15 +749,314 @@ final readonly class SaveMedicalClinicalCatalog
             static fn (string $key): bool => $key !== '',
         )));
 
+        $requiredRowKeys = $value['hypotonia_required_row_keys'] ?? [];
+        if ($requiredRowKeys === null || $requiredRowKeys === '') {
+            $requiredRowKeys = [];
+        }
+        if (! is_array($requiredRowKeys)) {
+            throw ValidationException::withMessages(['tests.specialized_test_suggestion.hypotonia_required_row_keys' => 'Обязательные области гипотонуса должны быть выбраны из каталога.']);
+        }
+        $requiredRowKeys = array_values(array_unique(array_filter(
+            array_map(static function (mixed $key): string {
+                if (! is_string($key)) {
+                    throw ValidationException::withMessages(['tests.specialized_test_suggestion.hypotonia_required_row_keys' => 'Обязательная область гипотонуса выбрана неверно.']);
+                }
+
+                return trim($key);
+            }, $requiredRowKeys),
+            static fn (string $key): bool => $key !== '',
+        )));
+
         return $this->normalizeConfigValue([
             'enabled' => $this->normalizeBoolean($value['enabled'] ?? false, false),
             'energy_source_test_key' => $this->nullableCatalogKey($value['energy_source_test_key'] ?? null),
             'energy_phase' => $energyPhase === null || $energyPhase === '' ? null : (string) $energyPhase,
             'energy_threshold' => $threshold === null ? null : (float) $threshold,
             'hypotonia_source_test_keys' => $sourceKeys,
+            'hypotonia_required_row_keys' => $requiredRowKeys,
             'hypotonia_phase' => $hypotoniaPhase === null || $hypotoniaPhase === '' ? null : (string) $hypotoniaPhase,
             'problem_tag_id' => $this->nullablePositiveInteger($value['problem_tag_id'] ?? null),
         ]);
+    }
+
+    /**
+     * @param  list<array<string,mixed>>  $tests
+     * @param  list<array<string,mixed>>|null  $problemTags
+     */
+    private function validateSpecializedTestSuggestions(int $organizationId, array $tests, ?array $problemTags): void
+    {
+        $incomingByKey = [];
+        $definitionKeys = [];
+        foreach ($tests as $test) {
+            $key = (string) ($test['key'] ?? '');
+            if ($key === '') {
+                continue;
+            }
+            $incomingByKey[$key] = $test;
+            $definitionKeys[] = $key;
+            $configuration = is_array($test['catalog_config'] ?? null) ? $test['catalog_config'] : [];
+            $suggestion = is_array($configuration['specialized_test_suggestion'] ?? null)
+                ? $configuration['specialized_test_suggestion']
+                : [];
+            if (($suggestion['enabled'] ?? false) !== true) {
+                continue;
+            }
+            $definitionKeys[] = is_string($suggestion['energy_source_test_key'] ?? null)
+                ? trim($suggestion['energy_source_test_key'])
+                : '';
+            foreach (is_array($suggestion['hypotonia_source_test_keys'] ?? null) ? $suggestion['hypotonia_source_test_keys'] : [] as $sourceKey) {
+                if (is_string($sourceKey)) {
+                    $definitionKeys[] = trim($sourceKey);
+                }
+            }
+        }
+
+        $definitionKeys = array_values(array_unique(array_filter($definitionKeys, static fn (string $key): bool => $key !== '')));
+        if ($definitionKeys === []) {
+            return;
+        }
+
+        $existing = MedicalTestDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->whereIn('key', $definitionKeys)
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('key');
+        $resolved = [];
+        foreach ($existing as $key => $definition) {
+            $resolved[(string) $key] = [
+                'type' => $definition->type(),
+                'is_active' => (bool) $definition->is_active,
+                'configuration' => $definition->catalogConfiguration(),
+            ];
+        }
+        foreach ($incomingByKey as $key => $test) {
+            if (($test['stage_configured'] ?? false) !== true) {
+                continue;
+            }
+            $type = MedicalTestType::tryFrom((string) ($test['test_type'] ?? ''));
+            $configuration = is_array($test['catalog_config'] ?? null) ? $test['catalog_config'] : [];
+            $current = $resolved[$key] ?? null;
+            if (is_array($current) && $current['type'] === $type) {
+                $configuration = $this->mergeConfiguration(
+                    is_array($current['configuration'] ?? null) ? $current['configuration'] : [],
+                    $configuration,
+                );
+            }
+            $resolved[$key] = [
+                'type' => $type,
+                'is_active' => (bool) ($test['is_active'] ?? true),
+                'configuration' => $configuration,
+            ];
+        }
+
+        foreach ($incomingByKey as $key => $test) {
+            $configuration = is_array($test['catalog_config'] ?? null) ? $test['catalog_config'] : [];
+            $suggestion = is_array($configuration['specialized_test_suggestion'] ?? null)
+                ? $configuration['specialized_test_suggestion']
+                : [];
+            if (($suggestion['enabled'] ?? false) !== true) {
+                continue;
+            }
+
+            $errorPrefix = 'tests.specialized_test_suggestion.';
+            if ($key !== 'medical_test_030') {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'enabled' => 'Предложение можно настроить только для существующего специализированного теста 30.',
+                ]);
+            }
+            $target = $resolved[$key] ?? null;
+            if (! is_array($target) || $target['type'] !== MedicalTestType::T11 || ($target['is_active'] ?? false) !== true) {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'enabled' => 'Выбранный тест 30 должен быть активным специализированным тестом.',
+                ]);
+            }
+
+            $energyKey = is_string($suggestion['energy_source_test_key'] ?? null)
+                ? trim($suggestion['energy_source_test_key'])
+                : '';
+            if ($energyKey === '') {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'energy_source_test_key' => 'Выберите источник низкого энергопотенциала.',
+                ]);
+            }
+            $energy = $resolved[$energyKey] ?? null;
+            if (! is_array($energy) || $energy['type'] !== MedicalTestType::T12 || ($energy['is_active'] ?? false) !== true) {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'energy_source_test_key' => 'Источник низкого энергопотенциала должен быть активным тестом с соответствующей формой.',
+                ]);
+            }
+            if (! in_array($suggestion['energy_phase'] ?? null, ['before', 'after'], true)) {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'energy_phase' => 'Выберите, когда учитывать энергопотенциал.',
+                ]);
+            }
+            if (! is_numeric($suggestion['energy_threshold'] ?? null)) {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'energy_threshold' => 'Укажите подтверждённый порог низкого энергопотенциала.',
+                ]);
+            }
+
+            $sourceKeys = is_array($suggestion['hypotonia_source_test_keys'] ?? null)
+                ? array_values(array_filter(array_map('strval', $suggestion['hypotonia_source_test_keys']), static fn (string $source): bool => trim($source) !== ''))
+                : [];
+            if ($sourceKeys === []) {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'hypotonia_source_test_keys' => 'Выберите хотя бы один источник данных о гипотонусе.',
+                ]);
+            }
+            if (! in_array($suggestion['hypotonia_phase'] ?? null, ['before', 'after'], true)) {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'hypotonia_phase' => 'Выберите, когда учитывать данные о гипотонусе.',
+                ]);
+            }
+
+            $requiredRowsBySource = $this->requiredRowsBySource($suggestion['hypotonia_required_row_keys'] ?? []);
+            foreach ($sourceKeys as $sourceKey) {
+                $source = $resolved[$sourceKey] ?? null;
+                if (! is_array($source)
+                    || ! in_array($source['type'] ?? null, [MedicalTestType::T1, MedicalTestType::T8], true)
+                    || ($source['is_active'] ?? false) !== true
+                ) {
+                    throw ValidationException::withMessages([
+                        $errorPrefix.'hypotonia_source_test_keys' => 'Каждый источник гипотонуса должен быть активным тестом поддерживаемого типа.',
+                    ]);
+                }
+                $toneValues = $this->configuredToneViolations($source['configuration'] ?? []);
+                if ($toneValues === []) {
+                    throw ValidationException::withMessages([
+                        $errorPrefix.'hypotonia_source_test_keys' => 'Для выбранного источника не задано подтверждённое условие гипотонуса.',
+                    ]);
+                }
+                $requiredRows = $requiredRowsBySource[$sourceKey] ?? [];
+                if ($requiredRows === []) {
+                    throw ValidationException::withMessages([
+                        $errorPrefix.'hypotonia_required_row_keys' => 'Укажите все обязательные области для каждого источника гипотонуса.',
+                    ]);
+                }
+                $availableRows = $this->catalogRowIdentifiers($source['configuration'] ?? []);
+                if (array_diff($requiredRows, array_keys($availableRows)) !== []) {
+                    throw ValidationException::withMessages([
+                        $errorPrefix.'hypotonia_required_row_keys' => 'В списке обязательных областей есть строка, которой нет в выбранной методике.',
+                    ]);
+                }
+                if (! is_int($this->catalogVersion($source['configuration'] ?? null))) {
+                    throw ValidationException::withMessages([
+                        $errorPrefix.'hypotonia_source_test_keys' => 'Для выбранного источника не подтверждена совместимая версия методики.',
+                    ]);
+                }
+            }
+
+            $tagId = is_numeric($suggestion['problem_tag_id'] ?? null) ? (int) $suggestion['problem_tag_id'] : 0;
+            if ($tagId < 1) {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'problem_tag_id' => 'Выберите категорию жалобы.',
+                ]);
+            }
+            $pendingTag = collect($problemTags ?? [])->first(
+                static fn (array $tag): bool => (int) ($tag['id'] ?? 0) === $tagId,
+            );
+            $tagIsActive = is_array($pendingTag)
+                ? (bool) ($pendingTag['is_active'] ?? false)
+                : MedicalProblemTag::query()
+                    ->where('organization_id', $organizationId)
+                    ->whereKey($tagId)
+                    ->where('is_active', true)
+                    ->exists();
+            if (! $tagIsActive) {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'problem_tag_id' => 'Выбранная категория жалобы недоступна в этом справочнике.',
+                ]);
+            }
+        }
+    }
+
+    /** @return array<string, list<string>> */
+    private function requiredRowsBySource(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+        $result = [];
+        foreach ($value as $entry) {
+            if (! is_string($entry)) {
+                continue;
+            }
+            $parts = explode('|', trim($entry), 2);
+            if (count($parts) !== 2 || trim($parts[0]) === '' || trim($parts[1]) === '') {
+                continue;
+            }
+            $sourceKey = trim($parts[0]);
+            $rowKey = trim($parts[1]);
+            $result[$sourceKey] ??= [];
+            $result[$sourceKey][] = $rowKey;
+        }
+        foreach ($result as $sourceKey => $rows) {
+            $result[$sourceKey] = array_values(array_unique($rows));
+        }
+
+        return $result;
+    }
+
+    /** @param array<string,mixed> $configuration
+     * @return list<string>
+     */
+    private function configuredToneViolations(array $configuration): array
+    {
+        $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
+        $values = is_array($rules['tone_violation'] ?? null) ? $rules['tone_violation'] : [];
+
+        return array_values(array_unique(array_filter(
+            array_map(static fn (mixed $value): string => mb_strtolower(trim((string) $value), 'UTF-8'), $values),
+            static fn (string $value): bool => $value !== '',
+        )));
+    }
+
+    /** @param array<string,mixed> $configuration
+     * @return array<string,string>
+     */
+    private function catalogRowIdentifiers(array $configuration): array
+    {
+        $rows = [];
+        $add = static function (mixed $value, string $prefix = '') use (&$rows): void {
+            if (! is_array($value)) {
+                return;
+            }
+            foreach ($value as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $key = trim((string) ($row['key'] ?? ''));
+                if ($key === '') {
+                    continue;
+                }
+                $identifier = $prefix === '' ? $key : $prefix.'.'.$key;
+                $rows[$identifier] = trim((string) ($row['label'] ?? $row['name'] ?? $identifier));
+            }
+        };
+        $add($configuration['rows'] ?? []);
+        foreach (is_array($configuration['subtests'] ?? null) ? $configuration['subtests'] : [] as $subtest) {
+            if (! is_array($subtest)) {
+                continue;
+            }
+            $subtestKey = trim((string) ($subtest['key'] ?? ''));
+            if ($subtestKey === '') {
+                continue;
+            }
+            $add($subtest['rows'] ?? [], $subtestKey);
+            $add($subtest['provoking_points'] ?? [], $subtestKey);
+        }
+
+        return $rows;
+    }
+
+    private function catalogVersion(mixed $configuration): ?int
+    {
+        if (! is_array($configuration) || ! is_int($configuration['version'] ?? null) || $configuration['version'] < 1) {
+            return null;
+        }
+
+        return $configuration['version'];
     }
 
     private function nullableCatalogKey(mixed $value): ?string
@@ -1070,7 +1381,7 @@ final readonly class SaveMedicalClinicalCatalog
 
     /**
      * @param  array<int, mixed>  $tags
-     * @return list<array{name:string,group_name:?string,is_active:bool,sort_order:int}>
+     * @return list<array{id:int|null,name:string,group_name:?string,is_active:bool,sort_order:int}>
      */
     private function normalizeProblemTags(array $tags): array
     {
@@ -1089,6 +1400,7 @@ final readonly class SaveMedicalClinicalCatalog
             }
             $names[$name] = true;
             $normalized[] = [
+                'id' => isset($raw['id']) && is_numeric($raw['id']) ? (int) $raw['id'] : null,
                 'name' => $name,
                 'group_name' => filled($raw['group_name'] ?? null) ? trim((string) $raw['group_name']) : null,
                 'is_active' => (bool) ($raw['is_active'] ?? true),

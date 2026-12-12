@@ -59,6 +59,22 @@ Read `.ai/rules/index.md` and every matching rule before editing a path. Use a
 repo skill only when its trigger matches the task; skills add domain procedure,
 not a competing priority system.
 
+## User-scenario-first delivery
+
+Before writing code for any product change, define the affected user scenarios:
+what each role sees, wants to do, selects or enters, and receives as the
+result. Design and implement the user interaction, business behavior,
+authorization, validation, safety, and error handling as one functional
+package for ordinary users, not as a technical surface to be made usable
+later. Reuse existing components and accepted journeys; do not add an action,
+setting, page, or explanation unless the scenario requires it.
+
+Before handoff, run the complete affected scenario on staging with the
+authorized role and inspect the rendered result at the relevant responsive
+sizes. An interaction that works technically but is unclear, inconvenient, or
+visually broken remains unfinished. Apply this order automatically to later
+tasks; it does not require separate approval for each screen.
+
 ## Engineering defaults
 
 - Work at senior-team level: find and understand the existing implementation before extending it.

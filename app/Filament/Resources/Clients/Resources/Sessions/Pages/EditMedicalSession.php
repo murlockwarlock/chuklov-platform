@@ -221,7 +221,6 @@ class EditMedicalSession extends LocalizedEditRecord
                         throw $mapped;
                     }
                 }),
-            $this->suggestSpecializedTestAction(),
             $this->suggestSessionPainTagsAction(),
             $this->acceptSessionPainTagsAction(),
         ];
@@ -2197,6 +2196,11 @@ class EditMedicalSession extends LocalizedEditRecord
                                 ->visible(fn (): bool => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()) === [] && MedicalClinicalCatalogConfiguration::canAccess()),
                         ])->columnSpanFull(),
                         ClinicalTestProtocol::counters(),
+                        ClinicalTestProtocol::suggestedTest(fn () => app(SuggestSpecializedTest::class)->handle(
+                            actor: $this->actor(),
+                            session: $this->session(),
+                            client: $this->parentClient(),
+                        )),
                         ClinicalTestProtocol::addTest(),
                         ClinicalTestProtocol::field(),
                         Hidden::make('causes_manual_override')->default(false)->dehydrated(),
@@ -2800,55 +2804,6 @@ class EditMedicalSession extends LocalizedEditRecord
             ->format('d.m.Y H:i');
 
         return $service === '' ? $date : $date.' — '.$service;
-    }
-
-    private function suggestSpecializedTestAction(): Action
-    {
-        return Action::make('suggestSpecializedTest')
-            ->label(__('Проверить предложение теста 30'))
-            ->icon('heroicon-o-clipboard-document-check')
-            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()))
-            ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()))
-            ->action(function (Action $action): void {
-                try {
-                    $suggestion = app(SuggestSpecializedTest::class)->handle(
-                        actor: $this->actor(),
-                        session: $this->session(),
-                        client: $this->parentClient(),
-                    );
-                    if ($suggestion === null) {
-                        Notification::make()
-                            ->warning()
-                            ->title(__('Предложение теста 30 недоступно'))
-                            ->body(__('Правило выключено, не все утверждённые условия настроены, результаты неполны или действует ограничение Test 18. Данные сеанса не изменены.'))
-                            ->send();
-
-                        return;
-                    }
-
-                    $energyPhase = $suggestion->energyPhase === 'before' ? __('до сеанса') : __('после сеанса');
-                    $hypotoniaPhase = $suggestion->hypotoniaPhase === 'before' ? __('до сеанса') : __('после сеанса');
-                    Notification::make()
-                        ->success()
-                        ->title(__('Предложен специализированный тест: :test', ['test' => $suggestion->targetTestName]))
-                        ->body(__('Факты правила: :energy, :phase; порог :threshold; тотальный гипотонус в :hypotonia; тег «:tag». Результаты не изменены, тест добавляется специалистом вручную.', [
-                            'energy' => $suggestion->energySourceName.' = '.$suggestion->energyValue,
-                            'phase' => $energyPhase,
-                            'threshold' => $suggestion->energyThreshold,
-                            'hypotonia' => implode(', ', $suggestion->hypotoniaSourceNames).' ('.$hypotoniaPhase.')',
-                            'tag' => $suggestion->problemTagName,
-                        ]))
-                        ->send();
-                } catch (ValidationException $exception) {
-                    $mapped = FormValidationFeedback::forAction($exception, $action);
-                    FormValidationFeedback::notifyValidation($mapped, __('Предложение не сформировано.'));
-                    throw $mapped;
-                } catch (Throwable $exception) {
-                    $mapped = FormValidationFeedback::unexpectedForAction($exception, $action);
-                    FormValidationFeedback::notifyValidation($mapped);
-                    throw $mapped;
-                }
-            });
     }
 
     private function suggestSessionPainTagsAction(): Action

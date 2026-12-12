@@ -10,6 +10,7 @@ use App\Modules\Sessions\Application\ApplyMedicalCauseToTests;
 use App\Modules\Sessions\Application\MedicalCauseDirectory;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\SaveMedicalCauseDefinition;
+use App\Modules\Sessions\Application\DTOs\MedicalSpecializedTestSuggestionData;
 use App\Modules\Sessions\Domain\Enums\MedicalTestType;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
@@ -30,6 +31,7 @@ use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
+use Closure;
 use Livewire\Component;
 
 final class ClinicalTestProtocol
@@ -160,6 +162,58 @@ final class ClinicalTestProtocol
             ->columnSpanFull();
     }
 
+    public static function suggestedTest(Closure $provider): Section
+    {
+        return Section::make(__('Предложение по сохранённым условиям'))
+            ->schema([
+                Placeholder::make('specialized_test_suggestion_text')
+                    ->hiddenLabel()
+                    ->content(fn (): string => self::suggestionDescription($provider()))
+                    ->extraAttributes(['class' => 'text-gray-700'])
+                    ->columnSpanFull(),
+                Actions::make([
+                    Action::make('addSuggestedSpecializedTest')
+                        ->label(fn (): string => self::suggestionButtonLabel($provider()))
+                        ->icon('heroicon-o-plus-circle')
+                        ->requiresConfirmation()
+                        ->modalHeading(__('Добавить предложенный тест?'))
+                        ->modalDescription(__('В протокол добавится пустой тест. Специалист заполнит и подтвердит его результат отдельно.'))
+                        ->modalSubmitActionLabel(__('Добавить тест'))
+                        ->visible(fn (): bool => $provider() instanceof MedicalSpecializedTestSuggestionData)
+                        ->action(function (Get $get, Set $set, Component $livewire) use ($provider): void {
+                            $suggestion = $provider();
+                            if (! $suggestion instanceof MedicalSpecializedTestSuggestionData) {
+                                return;
+                            }
+                            $next = self::stateWithAddedTest($get('test_results'), $suggestion->targetTestId);
+                            if ($next === null) {
+                                Notification::make()
+                                    ->warning()
+                                    ->title(__('Тест уже добавлен в протокол'))
+                                    ->send();
+
+                                return;
+                            }
+                            $set('test_results', $next, false, true);
+                            if ($livewire instanceof EditMedicalSession) {
+                                $formData = is_array($livewire->data) ? $livewire->data : [];
+                                $formData['test_results'] = $next;
+                                $livewire->data = $formData;
+                                $livewire->form->fill($formData);
+                                $livewire->persistClinicalTestResults(formData: $formData);
+                            }
+                            Notification::make()
+                                ->success()
+                                ->title(__('Тест добавлен в протокол'))
+                                ->body(__('Заполните поля теста и сохраните подтверждённый результат специалиста.'))
+                                ->send();
+                        }),
+                ])->columnSpanFull(),
+            ])
+            ->visible(fn (): bool => $provider() instanceof MedicalSpecializedTestSuggestionData)
+            ->columnSpanFull();
+    }
+
     public static function addTest(): Actions
     {
         return Actions::make([
@@ -180,14 +234,52 @@ final class ClinicalTestProtocol
                     if ($testId < 1) {
                         return;
                     }
-                    $current = $get('test_results');
-                    $current = is_array($current) ? array_values($current) : [];
-                    if (collect($current)->contains(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === $testId)) {
+                    $next = self::stateWithAddedTest($get('test_results'), $testId);
+                    if ($next === null) {
                         return;
                     }
-                    $set('test_results', self::stateFor([...$current, ['test_id' => $testId]]), false, true);
+                    $set('test_results', $next, false, true);
                 }),
         ])->columnSpanFull();
+    }
+
+    /** @param array<int, mixed>|null $current */
+    private static function stateWithAddedTest(mixed $current, int $testId): ?array
+    {
+        $current = is_array($current) ? array_values($current) : [];
+        if (collect($current)->contains(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === $testId)) {
+            return null;
+        }
+
+        return self::stateFor([...$current, ['test_id' => $testId]]);
+    }
+
+    private static function suggestionButtonLabel(mixed $value): string
+    {
+        return $value instanceof MedicalSpecializedTestSuggestionData
+            ? __('Добавить :test', ['test' => $value->targetTestName])
+            : __('Добавить тест');
+    }
+
+    private static function suggestionDescription(mixed $value): string
+    {
+        if (! $value instanceof MedicalSpecializedTestSuggestionData) {
+            return '';
+        }
+
+        $energyPhase = $value->energyPhase === 'before' ? __('до сеанса') : __('после сеанса');
+        $hypotoniaPhase = $value->hypotoniaPhase === 'before' ? __('до сеанса') : __('после сеанса');
+
+        return __(':test предложен на основании сохранённых фактов: :energy = :value (:energy_phase), порог :threshold; обязательные области источника заполнены (:hypotonia, :hypotonia_phase); категория жалобы «:tag».', [
+            'test' => $value->targetTestName,
+            'energy' => $value->energySourceName,
+            'value' => $value->energyValue,
+            'energy_phase' => $energyPhase,
+            'threshold' => $value->energyThreshold,
+            'hypotonia' => implode(', ', $value->hypotoniaSourceNames),
+            'hypotonia_phase' => $hypotoniaPhase,
+            'tag' => $value->problemTagName,
+        ]);
     }
 
     private static function editTestAction(): Action

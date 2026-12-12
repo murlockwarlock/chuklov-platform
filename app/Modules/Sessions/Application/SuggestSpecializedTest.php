@@ -19,9 +19,6 @@ final readonly class SuggestSpecializedTest
 {
     private const string TargetTestKey = 'medical_test_030';
 
-    /** @var list<string> */
-    private const array HypotoniaValues = ['hypotone', 'гипотонус'];
-
     public function __construct(
         private GetSession $sessions,
         private MedicalTest18AiSafety $test18Safety,
@@ -72,6 +69,7 @@ final readonly class SuggestSpecializedTest
             : '';
         $threshold = $policy['energy_threshold'] ?? null;
         $hypotoniaKeys = $this->stringList($policy['hypotonia_source_test_keys'] ?? null);
+        $requiredRowKeys = $this->stringList($policy['hypotonia_required_row_keys'] ?? null);
         $hypotoniaPhase = is_string($policy['hypotonia_phase'] ?? null)
             ? trim($policy['hypotonia_phase'])
             : '';
@@ -83,6 +81,7 @@ final readonly class SuggestSpecializedTest
             || (float) $threshold < 0
             || (float) $threshold > 1000
             || $hypotoniaKeys === []
+            || $requiredRowKeys === []
             || ! in_array($hypotoniaPhase, ['before', 'after'], true)
             || $problemTagId < 1
         ) {
@@ -94,7 +93,7 @@ final readonly class SuggestSpecializedTest
             ->whereKey($problemTagId)
             ->where('is_active', true)
             ->first(['id', 'name']);
-        if (! $tag instanceof MedicalProblemTag || mb_strtolower(trim((string) $tag->name), 'UTF-8') !== 'тонкий план') {
+        if (! $tag instanceof MedicalProblemTag) {
             return null;
         }
 
@@ -128,6 +127,9 @@ final readonly class SuggestSpecializedTest
         if (! $energyResult instanceof MedicalSessionTestData) {
             return null;
         }
+        if (! $this->isCompatibleResult($energyResult, $energyDefinition)) {
+            return null;
+        }
         $energyPhaseData = $this->phase($energyResult->structuredPayload, $energyPhase);
         $energyValue = $this->singleEnergyValue($energyPhaseData);
         $energyType = $energyDefinition->type();
@@ -153,12 +155,24 @@ final readonly class SuggestSpecializedTest
             return null;
         }
 
-        foreach ($hypotoniaDefinitions as $definition) {
+        foreach ($hypotoniaKeys as $index => $key) {
+            $definition = $hypotoniaDefinitions[$index] ?? null;
+            if (! $definition instanceof MedicalTestDefinition) {
+                return null;
+            }
             $result = $results->get((int) $definition->getKey());
             if (! $result instanceof MedicalSessionTestData) {
                 return null;
             }
-            if (! $this->isTotalHypotonia($this->phase($result->structuredPayload, $hypotoniaPhase))) {
+            if (! $this->isCompatibleResult($result, $definition)) {
+                return null;
+            }
+            $requiredRows = $this->requiredRowsForSource($requiredRowKeys, $key);
+            if ($requiredRows === [] || ! $this->isTotalHypotonia(
+                $this->phase($result->structuredPayload, $hypotoniaPhase),
+                $definition,
+                $requiredRows,
+            )) {
                 return null;
             }
         }
@@ -217,35 +231,121 @@ final readonly class SuggestSpecializedTest
         return $this->number($values[0]);
     }
 
-    /** @param array<string, mixed>|null $phase */
-    private function isTotalHypotonia(?array $phase): bool
+    private function isCompatibleResult(MedicalSessionTestData $result, MedicalTestDefinition $definition): bool
     {
-        if ($phase === null) {
+        $configuration = $definition->catalogConfiguration();
+        $version = $configuration['version'] ?? null;
+        $payload = $result->structuredPayload;
+
+        return is_int($version)
+            && $version > 0
+            && is_array($payload)
+            && is_int($payload['version'] ?? null)
+            && $payload['version'] === $version
+            && ($payload['type'] ?? null) === $definition->type()?->value;
+    }
+
+    /** @param array<string, mixed>|null $phase
+     * @param list<string> $requiredRows
+     */
+    private function isTotalHypotonia(?array $phase, MedicalTestDefinition $definition, array $requiredRows): bool
+    {
+        if ($phase === null || $requiredRows === []) {
             return false;
         }
 
-        $rows = is_array($phase['rows'] ?? null)
-            ? array_values(array_filter($phase['rows'], 'is_array'))
-            : [];
-        foreach (is_array($phase['subtests'] ?? null) ? $phase['subtests'] : [] as $subtest) {
-            if (! is_array($subtest) || ($subtest['enabled'] ?? true) === false) {
-                continue;
-            }
-            if (is_array($subtest['rows'] ?? null)) {
-                $rows = [...$rows, ...array_values(array_filter($subtest['rows'], 'is_array'))];
-            }
-        }
-        if ($rows === []) {
+        $toneValues = $this->configuredToneViolations($definition->catalogConfiguration());
+        $rows = $this->phaseRows($phase);
+        if ($toneValues === [] || $rows === null) {
             return false;
         }
 
-        foreach ($rows as $row) {
-            if (! in_array(mb_strtolower(trim((string) ($row['tone'] ?? '')), 'UTF-8'), self::HypotoniaValues, true)) {
+        foreach ($requiredRows as $rowKey) {
+            $row = $rows[$rowKey] ?? null;
+            if (! is_array($row)
+                || ! is_string($row['tone'] ?? null)
+                || ! in_array(mb_strtolower(trim($row['tone']), 'UTF-8'), $toneValues, true)
+            ) {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /** @param array<string, mixed> $configuration
+     * @return list<string>
+     */
+    private function configuredToneViolations(array $configuration): array
+    {
+        $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
+        $values = is_array($rules['tone_violation'] ?? null) ? $rules['tone_violation'] : [];
+
+        return array_values(array_unique(array_filter(
+            array_map(static fn (mixed $value): string => mb_strtolower(trim((string) $value), 'UTF-8'), $values),
+            static fn (string $value): bool => $value !== '',
+        )));
+    }
+
+    /** @param list<string> $requiredRowKeys
+     * @return list<string>
+     */
+    private function requiredRowsForSource(array $requiredRowKeys, string $sourceKey): array
+    {
+        $rows = [];
+        foreach ($requiredRowKeys as $entry) {
+            $parts = explode('|', $entry, 2);
+            if (count($parts) !== 2 || trim($parts[0]) !== $sourceKey || trim($parts[1]) === '') {
+                continue;
+            }
+            $rows[] = trim($parts[1]);
+        }
+
+        return array_values(array_unique($rows));
+    }
+
+    /** @param array<string, mixed> $phase
+     * @return array<string, array<string, mixed>>|null
+     */
+    private function phaseRows(array $phase): ?array
+    {
+        $rows = [];
+        $valid = true;
+        $add = static function (mixed $value, string $prefix = '') use (&$rows, &$valid): void {
+            if (! is_array($value)) {
+                return;
+            }
+            foreach ($value as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $key = trim((string) ($row['key'] ?? ''));
+                if ($key === '') {
+                    continue;
+                }
+                $identifier = $prefix === '' ? $key : $prefix.'.'.$key;
+                if (array_key_exists($identifier, $rows)) {
+                    $valid = false;
+
+                    continue;
+                }
+                $rows[$identifier] = $row;
+            }
+        };
+        $add($phase['rows'] ?? []);
+        foreach (is_array($phase['subtests'] ?? null) ? $phase['subtests'] : [] as $subtest) {
+            if (! is_array($subtest) || ($subtest['enabled'] ?? true) === false) {
+                continue;
+            }
+            $subtestKey = trim((string) ($subtest['key'] ?? ''));
+            if ($subtestKey === '') {
+                continue;
+            }
+            $add($subtest['rows'] ?? [], $subtestKey);
+            $add($subtest['provoking_points'] ?? [], $subtestKey);
+        }
+
+        return $valid ? $rows : null;
     }
 
     /** @return list<string> */
