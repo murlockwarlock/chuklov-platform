@@ -360,5 +360,4 @@ final readonly class MedicalTest18AiSafety
 
         return is_string($output) ? $output : null;
     }
-
 }
