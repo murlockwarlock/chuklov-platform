@@ -522,6 +522,11 @@ final readonly class SaveMedicalClinicalCatalog
         $normalized['feelings'] = $feelings;
         $normalized['subtests'] = $subtests;
         $normalized['rules'] = $rules;
+        if (array_key_exists('specialized_test_suggestion', $normalized)) {
+            $normalized['specialized_test_suggestion'] = $this->normalizeSpecializedTestSuggestion(
+                $normalized['specialized_test_suggestion'],
+            );
+        }
         if ($defaultSubtests !== null) {
             $normalized['default_subtests'] = $defaultSubtests;
         }
@@ -688,6 +693,83 @@ final readonly class SaveMedicalClinicalCatalog
         }
 
         return $this->normalizeConfigValue($rules);
+    }
+
+    /** @return array<string, mixed> */
+    private function normalizeSpecializedTestSuggestion(mixed $value): array
+    {
+        if (! is_array($value)) {
+            throw ValidationException::withMessages(['tests' => 'Настройка предложения теста должна быть структурированной.']);
+        }
+
+        $energyPhase = $value['energy_phase'] ?? null;
+        if ($energyPhase !== null && $energyPhase !== '' && ! in_array($energyPhase, ['before', 'after'], true)) {
+            throw ValidationException::withMessages(['tests' => 'Фаза энергопотенциала выбрана неверно.']);
+        }
+        $hypotoniaPhase = $value['hypotonia_phase'] ?? null;
+        if ($hypotoniaPhase !== null && $hypotoniaPhase !== '' && ! in_array($hypotoniaPhase, ['before', 'after'], true)) {
+            throw ValidationException::withMessages(['tests' => 'Фаза гипотонуса выбрана неверно.']);
+        }
+
+        $threshold = $value['energy_threshold'] ?? null;
+        if ($threshold === '') {
+            $threshold = null;
+        }
+        if ($threshold !== null && (! is_numeric($threshold) || (float) $threshold < 0 || (float) $threshold > 1000)) {
+            throw ValidationException::withMessages(['tests' => 'Порог энергопотенциала должен быть числом от 0 до 1000.']);
+        }
+
+        $sourceKeys = $value['hypotonia_source_test_keys'] ?? [];
+        if ($sourceKeys === null || $sourceKeys === '') {
+            $sourceKeys = [];
+        }
+        if (! is_array($sourceKeys)) {
+            throw ValidationException::withMessages(['tests' => 'Источники гипотонуса должны быть списком тестов.']);
+        }
+        $sourceKeys = array_values(array_unique(array_filter(
+            array_map(static function (mixed $key): string {
+                if (! is_string($key)) {
+                    throw ValidationException::withMessages(['tests' => 'Источник гипотонуса выбран неверно.']);
+                }
+
+                return trim($key);
+            }, $sourceKeys),
+            static fn (string $key): bool => $key !== '',
+        )));
+
+        return $this->normalizeConfigValue([
+            'enabled' => $this->normalizeBoolean($value['enabled'] ?? false, false),
+            'energy_source_test_key' => $this->nullableCatalogKey($value['energy_source_test_key'] ?? null),
+            'energy_phase' => $energyPhase === null || $energyPhase === '' ? null : (string) $energyPhase,
+            'energy_threshold' => $threshold === null ? null : (float) $threshold,
+            'hypotonia_source_test_keys' => $sourceKeys,
+            'hypotonia_phase' => $hypotoniaPhase === null || $hypotoniaPhase === '' ? null : (string) $hypotoniaPhase,
+            'problem_tag_id' => $this->nullablePositiveInteger($value['problem_tag_id'] ?? null),
+        ]);
+    }
+
+    private function nullableCatalogKey(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (! is_string($value) || trim($value) === '') {
+            throw ValidationException::withMessages(['tests' => 'Источник теста выбран неверно.']);
+        }
+
+        return trim($value);
+    }
+
+    private function nullablePositiveInteger(mixed $value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (! is_numeric($value) || (float) $value !== (float) (int) $value || (int) $value < 1) {
+            throw ValidationException::withMessages(['tests' => 'Тег для предложения выбран неверно.']);
+        }
+
+        return (int) $value;
     }
 
     private function normalizeConfigValue(mixed $value, int $depth = 0): mixed

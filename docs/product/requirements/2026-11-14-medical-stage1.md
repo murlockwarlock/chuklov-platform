@@ -1605,10 +1605,10 @@ Requirements in this section remain the Stage 2 ledger. The statuses below recor
 - Source section: `Этап 2`, paragraph 35
 - Type: `ADD`
 - Requirement: A future agent may suggest which specialized tests to perform.
-- Acceptance: Deferred; Stage 1 does not make automated testing suggestions.
+- Acceptance: Partially implemented; the CRM exposes one explicit Test 30 suggestion contract with configurable source tests, phases, threshold, and problem tag. The server evaluates only the saved structured results and shows a specialist-only suggestion without adding a test or changing results. The contract is disabled until all approved values are supplied, and an active Test 18 marker suppresses the suggestion. No approved threshold or total-hypotonia rule is currently supplied, so the production rule remains inactive.
 - Dependencies: Test catalog; approved suggestion policy.
 - Delivery package: `2`
-- Status: `OUT OF STAGE 1`
+- Status: `PARTIALLY IMPLEMENTED`
 
 ### REQ-MED-2-AI-018 - Integrative effectiveness index
 

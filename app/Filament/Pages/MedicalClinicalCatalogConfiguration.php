@@ -468,6 +468,49 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 ->collapsible()
                 ->collapsed()
                 ->columnSpanFull(),
+            Section::make(__('Предложение теста 30 по утверждённому правилу'))
+                ->description(__('Правило остаётся выключенным, пока в CRM не подтверждены все условия. Оно только показывает рекомендацию специалисту и не изменяет результаты сеанса.'))
+                ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_030')
+                ->schema([
+                    Toggle::make($path('specialized_test_suggestion.enabled'))
+                        ->label(__('Разрешить предложение теста 30'))
+                        ->helperText(__('Включайте только после подтверждения владельцем источников, порога и тега «Тонкий план».')),
+                    Select::make($path('specialized_test_suggestion.energy_source_test_key'))
+                        ->label(__('Тест-источник энергопотенциала'))
+                        ->options(fn (): array => self::suggestionTestOptions([MedicalTestType::T12]))
+                        ->searchable()
+                        ->nullable(),
+                    Select::make($path('specialized_test_suggestion.energy_phase'))
+                        ->label(__('Фаза энергопотенциала'))
+                        ->options(['before' => __('До сеанса'), 'after' => __('После сеанса')])
+                        ->nullable(),
+                    TextInput::make($path('specialized_test_suggestion.energy_threshold'))
+                        ->label(__('Утверждённый порог низкого энергопотенциала'))
+                        ->numeric()
+                        ->minValue(0)
+                        ->maxValue(1000)
+                        ->nullable(),
+                    Select::make($path('specialized_test_suggestion.hypotonia_source_test_keys'))
+                        ->label(__('Тесты-источники тотального гипотонуса'))
+                        ->options(fn (): array => self::suggestionTestOptions([MedicalTestType::T1, MedicalTestType::T8]))
+                        ->multiple()
+                        ->searchable()
+                        ->nullable(),
+                    Select::make($path('specialized_test_suggestion.hypotonia_phase'))
+                        ->label(__('Фаза гипотонуса'))
+                        ->options(['before' => __('До сеанса'), 'after' => __('После сеанса')])
+                        ->nullable(),
+                    Select::make($path('specialized_test_suggestion.problem_tag_id'))
+                        ->label(__('Тег условия'))
+                        ->options(fn (): array => self::suggestionProblemTagOptions())
+                        ->searchable()
+                        ->nullable()
+                        ->helperText(__('Нужен активный тег «Тонкий план».')),
+                ])
+                ->columns(2)
+                ->collapsible()
+                ->collapsed(false)
+                ->columnSpanFull(),
             Repeater::make($path('values'))
                 ->label(__('Допустимые значения'))
                 ->helperText(__('Добавьте варианты, которые специалист сможет выбрать для этого теста.'))
@@ -932,6 +975,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             'violation_types' => is_array($configuration['violation_types'] ?? null) ? array_values($configuration['violation_types']) : [],
             'default_subtests' => is_array($configuration['default_subtests'] ?? null) ? array_values($configuration['default_subtests']) : [],
             'rules' => $rules,
+            'specialized_test_suggestion' => self::suggestionFormState($configuration['specialized_test_suggestion'] ?? null),
             'help_text' => $configuration['help_text'] ?? ($configuration['tooltip'] ?? null),
             'safety_marker_text' => $configuration['safety_marker_text'] ?? null,
             'knowledge' => [
@@ -949,6 +993,52 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 'is_active' => (bool) $value->is_active,
                 'sort_order' => $value->sort_order,
             ])->all(),
+        ];
+    }
+
+    /** @param list<MedicalTestType> $types
+     * @return array<string, string>
+     */
+    private static function suggestionTestOptions(array $types): array
+    {
+        return app(MedicalClinicalCatalog::class)->catalogRows(app(OrganizationContext::class)->id())
+            ->filter(static fn (MedicalTestDefinition $test): bool => in_array($test->type(), $types, true))
+            ->mapWithKeys(static fn (MedicalTestDefinition $test): array => [
+                (string) $test->key => filled($test->section) ? $test->section.': '.$test->name : (string) $test->name,
+            ])
+            ->all();
+    }
+
+    /** @return array<int, string> */
+    private static function suggestionProblemTagOptions(): array
+    {
+        return MedicalProblemTag::query()
+            ->where('organization_id', app(OrganizationContext::class)->id())
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'name', 'group_name'])
+            ->mapWithKeys(static fn (MedicalProblemTag $tag): array => [
+                (int) $tag->getKey() => filled($tag->group_name) ? $tag->group_name.': '.$tag->name : (string) $tag->name,
+            ])
+            ->all();
+    }
+
+    /** @return array<string, mixed> */
+    private static function suggestionFormState(mixed $value): array
+    {
+        $value = is_array($value) ? $value : [];
+
+        return [
+            'enabled' => (bool) ($value['enabled'] ?? false),
+            'energy_source_test_key' => $value['energy_source_test_key'] ?? null,
+            'energy_phase' => $value['energy_phase'] ?? null,
+            'energy_threshold' => $value['energy_threshold'] ?? null,
+            'hypotonia_source_test_keys' => is_array($value['hypotonia_source_test_keys'] ?? null)
+                ? array_values($value['hypotonia_source_test_keys'])
+                : [],
+            'hypotonia_phase' => $value['hypotonia_phase'] ?? null,
+            'problem_tag_id' => $value['problem_tag_id'] ?? null,
         ];
     }
 
