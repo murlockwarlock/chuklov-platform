@@ -69,6 +69,7 @@ use App\Modules\Sessions\Application\RejectClinicalSessionAiDraft;
 use App\Modules\Sessions\Application\ReviewSessionPostureAiDraft;
 use App\Modules\Sessions\Application\SaveSessionRecommendationDraft;
 use App\Modules\Sessions\Application\SendSessionRecommendation;
+use App\Modules\Sessions\Application\SuggestSpecializedTest;
 use App\Modules\Sessions\Application\UpdateSession;
 use App\Modules\Sessions\Application\UploadSessionPhoto;
 use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
@@ -2195,6 +2196,11 @@ class EditMedicalSession extends LocalizedEditRecord
                                 ->visible(fn (): bool => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()) === [] && MedicalClinicalCatalogConfiguration::canAccess()),
                         ])->columnSpanFull(),
                         ClinicalTestProtocol::counters(),
+                        ClinicalTestProtocol::suggestedTest(fn () => app(SuggestSpecializedTest::class)->handle(
+                            actor: $this->actor(),
+                            session: $this->session(),
+                            client: $this->parentClient(),
+                        )),
                         ClinicalTestProtocol::addTest(),
                         ClinicalTestProtocol::field(),
                         Hidden::make('causes_manual_override')->default(false)->dehydrated(),
