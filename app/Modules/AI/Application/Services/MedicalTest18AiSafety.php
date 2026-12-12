@@ -61,7 +61,7 @@ final readonly class MedicalTest18AiSafety
     }
 
     /**
-     * @param array<string, mixed> $snapshot
+     * @param  array<string, mixed>  $snapshot
      * @return array<string, mixed>
      */
     public function provenanceSnapshot(array $snapshot): array
@@ -220,7 +220,7 @@ final readonly class MedicalTest18AiSafety
     }
 
     /**
-     * @param array<string, mixed> $context
+     * @param  array<string, mixed>  $context
      * @return array{mode: string, allowed_actions: list<string>}|null
      */
     public function safeRecommendationContract(
@@ -256,8 +256,8 @@ final readonly class MedicalTest18AiSafety
     }
 
     /**
-     * @param array<string, mixed> $context
-     * @param array<string, mixed> $snapshot
+     * @param  array<string, mixed>  $context
+     * @param  array<string, mixed>  $snapshot
      */
     private function assertActiveSnapshotAllowsGeneration(
         AiCapability $capability,
