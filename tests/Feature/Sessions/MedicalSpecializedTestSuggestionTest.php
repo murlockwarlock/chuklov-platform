@@ -37,7 +37,7 @@ final class MedicalSpecializedTestSuggestionTest extends TestCase
             'rules' => ['energy_threshold' => 500],
         ], 'main');
         $hypotonia = $this->hypotoniaDefinition($organization);
-        $session = $this->session($admin, $client, $specialist, $energy, $hypotonia, $tag, 100);
+        $session = $this->createSession($admin, $client, $specialist, $energy, $hypotonia, $tag, 100);
 
         self::assertNull(app(SuggestSpecializedTest::class)->handle($admin, $session, $client));
         self::assertDatabaseMissing('medical_session_test_results', [
@@ -68,7 +68,7 @@ final class MedicalSpecializedTestSuggestionTest extends TestCase
             'rules' => ['energy_threshold' => 500],
         ], 'main');
         $hypotonia = $this->hypotoniaDefinition($organization);
-        $session = $this->session($admin, $client, $specialist, $energy, $hypotonia, $tag, 100);
+        $session = $this->createSession($admin, $client, $specialist, $energy, $hypotonia, $tag, 100);
         $resultCount = $session->testResults()->count();
 
         $suggestion = app(SuggestSpecializedTest::class)->handle($admin, $session, $client);
@@ -108,11 +108,11 @@ final class MedicalSpecializedTestSuggestionTest extends TestCase
             'rules' => [],
         ], 'main');
         $hypotonia = $this->hypotoniaDefinition($organization);
-        $session = $this->session($admin, $client, $specialist, $energy, $hypotonia, $tag, 100, false);
+        $session = $this->createSession($admin, $client, $specialist, $energy, $hypotonia, $tag, 100, false);
 
         self::assertNull(app(SuggestSpecializedTest::class)->handle($admin, $session, $client));
 
-        $completeSession = $this->session($admin, $client, $specialist, $energy, $hypotonia, $tag, 100);
+        $completeSession = $this->createSession($admin, $client, $specialist, $energy, $hypotonia, $tag, 100);
         app(MedicalTest18SafetyMarker::class)->handle($admin, $completeSession, true);
 
         self::assertNull(app(SuggestSpecializedTest::class)->handle($admin, $completeSession, $client));
@@ -179,7 +179,7 @@ final class MedicalSpecializedTestSuggestionTest extends TestCase
         ], 'specialized');
     }
 
-    private function session(
+    private function createSession(
         User $admin,
         Client $client,
         Specialist $specialist,
