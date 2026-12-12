@@ -2178,7 +2178,6 @@ class EditMedicalSession extends LocalizedEditRecord
                                     ->options($problemTagOptions)
                                     ->multiple()
                                     ->searchable()
-                                    ->preload()
                                     ->live()
                                     ->helperText(fn (Get $get): string => self::problemTagHelperText($get('tag_ids')))
                                     ->hintAction(self::problemTagConfigurationAction()),
