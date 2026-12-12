@@ -57,6 +57,19 @@ final class PrepareAiRun
     ): array {
         $this->validatePromptContract($request, $promptVersion);
 
+        $test18SafetySnapshot = $this->medicalTest18AiSafety->snapshotForRequest(
+            organizationId: $organizationId,
+            clientId: $request->clientId,
+            capability: $request->capability,
+        );
+        if (is_array($test18SafetySnapshot) && ($test18SafetySnapshot['active'] ?? false) === true) {
+            $this->medicalTest18AiSafety->assertGenerationAllowed(
+                organizationId: $organizationId,
+                request: $request,
+                snapshot: $test18SafetySnapshot,
+            );
+        }
+
         $workerLeaseToken = (string) Str::uuid();
         $effectiveExecutionMode = $executionMode ?? $request->executionMode;
         $candidateSnapshot = [];
@@ -81,11 +94,6 @@ final class PrepareAiRun
         }
         $retrievalReservation = $this->retrievalReservation($request, $contextPolicy, $maxToolCalls);
         $primaryCandidate = $candidateSnapshot[0] ?? [];
-        $test18SafetySnapshot = $this->medicalTest18AiSafety->snapshotForRequest(
-            organizationId: $organizationId,
-            clientId: $request->clientId,
-            capability: $request->capability,
-        );
         $contextProvenance = [
             'retrieval_embedding' => [
                 'reserved_query_count' => $retrievalReservation['query_count'],

@@ -48,6 +48,7 @@ use App\Modules\Sessions\Application\CreateSession;
 use App\Modules\Sessions\Application\DTOs\CreateSessionCommand;
 use App\Modules\Sessions\Application\GetSession;
 use App\Modules\Sessions\Application\LinkSessionAttachment;
+use App\Modules\Sessions\Application\MedicalTest18SafetyMarker;
 use App\Modules\Sessions\Application\ReviewSessionPostureAiDraft;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentGallery;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentPlane;
@@ -65,6 +66,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Tests\TestCase;
 
@@ -487,6 +489,53 @@ final class ClinicalAiWorkflowTest extends TestCase
                 ->pluck('id')
                 ->all(),
         );
+    }
+
+    public function test_active_test18_marker_blocks_recommendations_but_keeps_factual_workflows_available(): void
+    {
+        Queue::fake();
+        $specialist = Specialist::factory()->forOrganization($this->organization)->create();
+        $session = MedicalSession::query()->findOrFail(app(CreateSession::class)->handle(
+            $this->staff,
+            $this->client,
+            new CreateSessionCommand(
+                specialistId: (int) $specialist->getKey(),
+                occurredAt: Carbon::parse('2026-11-18 10:00:00', 'UTC'),
+            ),
+        )->id);
+        app(MedicalTest18SafetyMarker::class)->handle(
+            $this->staff,
+            $session,
+            true,
+            'Демонстрационное ограничение Test 18.',
+        );
+
+        $sessionDraft = app(StartClinicalSynthesis::class)->handleSession($this->staff, $this->client, $session);
+        self::assertSame(ClinicalSynthesizerWorkflow::SessionDraft->value, $sessionDraft->workflow_key);
+        self::assertSame(AiRunStatus::Queued, $sessionDraft->status);
+
+        $document = $this->attachment($this->client, AttachmentType::MedicalReport, 'factual-report.pdf', 'application/pdf');
+        $documentRun = app(StartClinicalDocumentAnalysis::class)->handle($this->staff, $document);
+        self::assertSame(AiRunStatus::Queued, $documentRun->status);
+
+        try {
+            app(StartClinicalSynthesis::class)->handle($this->staff, $this->client);
+            self::fail('The recommendation workflow must be unavailable under an active Test 18 marker.');
+        } catch (ValidationException $exception) {
+            self::assertStringContainsString('контракт допустимых действий отсутствует', (string) $exception->errors()['ai'][0]);
+        }
+
+        self::assertDatabaseCount('ai_runs', 2);
+        self::assertDatabaseHas('ai_runs', [
+            'id' => $sessionDraft->getKey(),
+            'workflow_key' => ClinicalSynthesizerWorkflow::SessionDraft->value,
+            'status' => AiRunStatus::Queued->value,
+        ]);
+        self::assertDatabaseHas('ai_runs', [
+            'id' => $documentRun->getKey(),
+            'capability' => AiCapability::ClinicalDocumentExtraction->value,
+            'status' => AiRunStatus::Queued->value,
+        ]);
     }
 
     public function test_session_preparation_presentation_hides_deferred_clinical_sections(): void

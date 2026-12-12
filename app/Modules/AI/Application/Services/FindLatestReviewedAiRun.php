@@ -11,6 +11,10 @@ use App\Modules\Identity\Domain\Models\Client;
 
 final readonly class FindLatestReviewedAiRun
 {
+    public function __construct(
+        private MedicalTest18AiSafety $medicalTest18AiSafety,
+    ) {}
+
     public function handle(Client $client, AiCapability $capability, int $organizationId, ?string $workflowKey = null): ?AiRun
     {
         if ((int) $client->organization_id !== $organizationId) {
@@ -37,6 +41,10 @@ final readonly class FindLatestReviewedAiRun
             $query->where('workflow_key', $workflowKey);
         }
 
-        return $query->first();
+        $run = $query->first();
+
+        return $run instanceof AiRun && $this->medicalTest18AiSafety->resultViewAllowed($run)
+            ? $run
+            : null;
     }
 }

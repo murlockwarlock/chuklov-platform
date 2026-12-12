@@ -125,6 +125,8 @@ class LaravelAiWorkflowEngine implements AiWorkflowEngine
             }
         }
 
+        $this->medicalTest18AiSafety->assertGenerationAllowed($organizationId, $request);
+
         // Idempotency: if key is provided, check if run already exists
         if ($request->idempotencyKey !== null) {
             $existingRun = AiRun::query()

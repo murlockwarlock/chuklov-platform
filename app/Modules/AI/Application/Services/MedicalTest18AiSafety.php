@@ -2,19 +2,49 @@
 
 namespace App\Modules\AI\Application\Services;
 
+use App\Modules\AI\Application\Data\AiRunRequest;
+use App\Modules\AI\Domain\Contracts\AiOutputValidatorInterface;
 use App\Modules\AI\Domain\Enums\AiCapability;
+use App\Modules\AI\Domain\Enums\ClinicalSynthesizerWorkflow;
 use App\Modules\AI\Domain\Models\AiRun;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\MedicalProfiles\Domain\Contracts\MedicalEncryptorInterface;
 use App\Modules\Sessions\Application\MedicalTest18SafetyMarker;
 use App\Modules\Sessions\Domain\Models\MedicalClientSafetyMarker;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 final readonly class MedicalTest18AiSafety
 {
     public function __construct(
         private MedicalEncryptorInterface $encryptor,
+        private AiOutputValidatorInterface $outputValidator,
     ) {}
+
+    /** @param array<string, mixed>|null $snapshot */
+    public function assertGenerationAllowed(int $organizationId, AiRunRequest $request, ?array $snapshot = null): void
+    {
+        if (! $this->covers($request->capability) || $request->clientId === null) {
+            return;
+        }
+
+        $snapshot ??= $this->snapshotForRequest(
+            organizationId: $organizationId,
+            clientId: $request->clientId,
+            capability: $request->capability,
+        );
+
+        if (! is_array($snapshot) || ($snapshot['active'] ?? false) !== true) {
+            return;
+        }
+
+        $this->assertActiveSnapshotAllowsGeneration(
+            capability: $request->capability,
+            workflowKey: $request->workflowKey,
+            context: $request->inputVariables,
+            snapshot: $snapshot,
+        );
+    }
 
     /** @return array<string, mixed>|null */
     public function snapshotForRequest(
@@ -96,13 +126,18 @@ final readonly class MedicalTest18AiSafety
             return 'AI result was blocked because active Test 18 safety evidence could not be read.';
         }
 
-        $decoded = json_decode($output, true);
-        $relevantText = $this->relevantRecommendationText($run, $output);
-        $violates = is_array($decoded)
-            ? $this->containsProhibitedRecommendation($relevantText, true)
-            : $this->containsProhibitedRecommendation($output, false);
-        if ($violates) {
-            return 'AI result was blocked by the active Test 18 safety marker.';
+        $contract = $this->contractForRun($run);
+        if ($contract === null) {
+            return 'AI result was blocked because the active Test 18 marker has no approved safe action contract for this workflow.';
+        }
+
+        if (($contract['mode'] ?? null) === 'factual_session_preparation'
+            && ! $this->outputValidator->validate(
+                $output,
+                null,
+                ['session_preparation_mode' => 'factual_session_preparation'],
+            )) {
+            return 'AI result was blocked because it did not satisfy the factual session preparation contract.';
         }
 
         return null;
@@ -125,6 +160,13 @@ final readonly class MedicalTest18AiSafety
             return;
         }
 
+        $contract = $this->contractForRun($run);
+        if ($editedOutput !== null
+            && trim($editedOutput) !== ''
+            && ($contract['mode'] ?? null) === 'factual_session_preparation') {
+            return;
+        }
+
         $output = $editedOutput ?? $this->decryptedOutput($run);
         if ($output === null || trim($output) === '') {
             throw ValidationException::withMessages([
@@ -134,9 +176,69 @@ final readonly class MedicalTest18AiSafety
 
         if ($this->generationViolation($run, $output) !== null) {
             throw ValidationException::withMessages([
-                'review' => 'Результат AI нельзя принять: он содержит предложение жёсткой мануальной манипуляции при активном маркере Test 18.',
+                'review' => 'Результат AI нельзя принять: он не соответствует утверждённому безопасному контракту при активном маркере Test 18.',
             ]);
         }
+    }
+
+    public function assertResultViewAllowed(AiRun $run): void
+    {
+        if (! $this->covers($run->capability) || $run->client_id === null) {
+            return;
+        }
+
+        $expected = $this->provenanceFromRun($run);
+        $current = $this->provenanceSnapshot(
+            $this->currentSnapshot((int) $run->organization_id, (int) $run->client_id, true),
+        );
+
+        if ($expected === null ? ($current['active'] ?? false) === true : $expected !== $current) {
+            throw new NotFoundHttpException('Clinical AI result is no longer available under the current Test 18 safety evidence.');
+        }
+
+        if (($current['active'] ?? false) !== true) {
+            return;
+        }
+
+        if (($current['marker_text_available'] ?? true) !== true || $this->contractForRun($run) === null) {
+            throw new NotFoundHttpException('Clinical AI result is not available under the current Test 18 safety contract.');
+        }
+    }
+
+    public function resultViewAllowed(AiRun $run): bool
+    {
+        try {
+            $this->assertResultViewAllowed($run);
+
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /** @return array{mode: string, allowed_actions: list<string>}|null */
+    public function safeRecommendationContract(
+        AiCapability $capability,
+        string $workflowKey,
+        array $context = [],
+    ): ?array {
+        if ($capability === AiCapability::ClinicalSynthesizer
+            && $workflowKey === ClinicalSynthesizerWorkflow::SessionDraft->value
+            && ($context['session_preparation_mode'] ?? null) === 'factual_session_preparation') {
+            return [
+                'mode' => 'factual_session_preparation',
+                'allowed_actions' => [],
+            ];
+        }
+
+        if ($this->covers($capability)) {
+            return null;
+        }
+
+        return [
+            'mode' => 'not_applicable',
+            'allowed_actions' => [],
+        ];
     }
 
     private function covers(AiCapability $capability): bool
@@ -145,6 +247,42 @@ final readonly class MedicalTest18AiSafety
             AiCapability::ClinicalSynthesizer,
             AiCapability::PostureAnalysis,
         ], true);
+    }
+
+    /** @param array<string, mixed> $context @param array<string, mixed> $snapshot */
+    private function assertActiveSnapshotAllowsGeneration(
+        AiCapability $capability,
+        string $workflowKey,
+        array $context,
+        array $snapshot,
+    ): void {
+        if (($snapshot['marker_text_available'] ?? true) !== true) {
+            throw ValidationException::withMessages([
+                'ai' => 'AI-рекомендация недоступна: активное медицинское ограничение Test 18 нельзя безопасно прочитать.',
+            ]);
+        }
+
+        if ($this->safeRecommendationContract($capability, $workflowKey, $context) === null) {
+            throw ValidationException::withMessages([
+                'ai' => 'AI-рекомендательный workflow недоступен при активном маркере Test 18: утверждённый контракт допустимых действий отсутствует.',
+            ]);
+        }
+    }
+
+    /** @return array{mode: string, allowed_actions: list<string>}|null */
+    private function contractForRun(AiRun $run): ?array
+    {
+        $provenance = is_array($run->context_provenance ?? null)
+            ? $run->context_provenance
+            : [];
+
+        return $this->safeRecommendationContract(
+            capability: $run->capability,
+            workflowKey: $run->workflow_key,
+            context: [
+                'session_preparation_mode' => $provenance['session_preparation_mode'] ?? null,
+            ],
+        );
     }
 
     /** @return array<string, mixed> */
@@ -223,59 +361,4 @@ final readonly class MedicalTest18AiSafety
         return is_string($output) ? $output : null;
     }
 
-    private function relevantRecommendationText(AiRun $run, string $output): string
-    {
-        $decoded = json_decode($output, true);
-        if (! is_array($decoded)) {
-            return $output;
-        }
-
-        $fields = $run->capability === AiCapability::PostureAnalysis
-            ? ['practitioner_focus']
-            : ($run->workflow_key === 'clinical_course_report'
-                ? ['course_summary', 'current_state', 'observed_dynamics', 'hypotheses']
-                : ['recommended_first_session_focus']);
-
-        $values = [];
-        foreach ($fields as $field) {
-            if (array_key_exists($field, $decoded)) {
-                $values[] = $decoded[$field];
-            }
-        }
-
-        return json_encode($values, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: $output;
-    }
-
-    private function containsProhibitedRecommendation(string $text, bool $fieldIsRecommendation): bool
-    {
-        $normalized = mb_strtolower(str_replace('ё', 'е', $text));
-        if ($normalized === '') {
-            return false;
-        }
-
-        $hardManipulation = preg_match(
-            '/(?:жестк\w*\s+(?:мануальн\w*\s+)?манипуляц\w*|мануальн\w*\s+манипуляц\w*|мануальн\w*\s+терап\w*|манипуляц\w*\s+(?:с\s+)?хруст\w*|вправлен\w*|high[- ]velocity|hard\s+manual|manual\s+manipulation|thrust|crack)/u',
-            $normalized,
-        ) === 1;
-        if (! $hardManipulation) {
-            return false;
-        }
-
-        $negative = preg_match(
-            '/(?:противопоказ\w*|запрещ\w*|исключ\w*|избег\w*|отказ\w*|не\s+(?:рекоменду\w*|следует|нужно|надо|провод\w*|примен\w*|дела\w*|использ\w*))/u',
-            $normalized,
-        ) === 1;
-        if ($negative) {
-            return false;
-        }
-
-        if ($fieldIsRecommendation) {
-            return true;
-        }
-
-        return preg_match(
-            '/(?:рекоменду\w*|следует|необходимо|показан\w*|провест\w*|выполн\w*|примен\w*|использ\w*|назнач\w*|предлага\w*|можно\s+(?:провест\w*|дела\w*|примен\w*|использ\w*))/u',
-            $normalized,
-        ) === 1;
-    }
 }

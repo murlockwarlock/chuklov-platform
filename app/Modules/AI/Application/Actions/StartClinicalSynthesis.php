@@ -10,6 +10,7 @@ use App\Modules\AI\Application\Services\FindLatestReviewedAiRun;
 use App\Modules\AI\Application\Services\ListClinicalSessionAiRuns;
 use App\Modules\AI\Application\Services\ListClinicalSessionDocumentAiRuns;
 use App\Modules\AI\Application\Services\ListSessionPostureAiRuns;
+use App\Modules\AI\Application\Services\MedicalTest18AiSafety;
 use App\Modules\AI\Domain\Enums\AiCapability;
 use App\Modules\AI\Domain\Enums\AiExecutionMode;
 use App\Modules\AI\Domain\Enums\AiRunOrigin;
@@ -50,6 +51,7 @@ final readonly class StartClinicalSynthesis
         private GetSessionDynamics $sessionDynamics,
         private SurveyAuthorization $surveyAuthorization,
         private DispatchAsyncAiRun $dispatcher,
+        private MedicalTest18AiSafety $medicalTest18AiSafety,
     ) {}
 
     public function handle(User $actor, Client $client, bool $rerun = false): AiRun
@@ -222,6 +224,7 @@ final readonly class StartClinicalSynthesis
                         HumanReviewStatus::Accepted,
                         HumanReviewStatus::EditedAndAccepted,
                     ], true))
+                ->filter(fn (AiRun $run): bool => $this->medicalTest18AiSafety->resultViewAllowed($run))
                 ->filter(fn (AiRun $run): bool => $this->documentAttachmentId($run) !== null)
                 ->groupBy(fn (AiRun $run): string => (string) $this->documentAttachmentId($run))
                 ->map(static function (Collection $documentRuns): AiRun {
@@ -275,6 +278,7 @@ final readonly class StartClinicalSynthesis
                         HumanReviewStatus::Accepted,
                         HumanReviewStatus::EditedAndAccepted,
                     ], true))
+                ->filter(fn (AiRun $run): bool => $this->medicalTest18AiSafety->resultViewAllowed($run))
                 ->groupBy(fn (AiRun $run): string => $this->postureRunRole($run))
                 ->map(static function (Collection $phaseRuns): AiRun {
                     $run = $phaseRuns->first();

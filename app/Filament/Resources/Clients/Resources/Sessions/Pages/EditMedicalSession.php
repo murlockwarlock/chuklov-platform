@@ -24,6 +24,7 @@ use App\Modules\AI\Application\Actions\StartPostureAnalysis;
 use App\Modules\AI\Application\Services\ListClinicalSessionAiRuns;
 use App\Modules\AI\Application\Services\ListClinicalSessionDocumentAiRuns;
 use App\Modules\AI\Application\Services\ListSessionPostureAiRuns;
+use App\Modules\AI\Application\Services\MedicalTest18AiSafety;
 use App\Modules\AI\Application\Services\PostureAnalysisAvailability;
 use App\Modules\AI\Domain\Enums\AiCapability;
 use App\Modules\AI\Domain\Enums\AiRunStatus;
@@ -281,9 +282,9 @@ class EditMedicalSession extends LocalizedEditRecord
             ->icon('heroicon-o-pencil-square')
             ->color('warning')
             ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewClinicalSessionAi())
-            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewClinicalSessionAi() && $this->reviewableSessionAiRun() instanceof AiRun)
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewClinicalSessionAi() && $this->reviewableSessionAiRun(true) instanceof AiRun)
             ->fillForm(function (): array {
-                $run = $this->reviewableSessionAiRun();
+                $run = $this->reviewableSessionAiRun(true);
                 abort_unless($run instanceof AiRun, 404);
                 $result = app(GetClinicalAiResult::class)->handle($this->actor(), $run->getKey(), $this->parentClient()->getKey());
 
@@ -381,7 +382,7 @@ class EditMedicalSession extends LocalizedEditRecord
             ->icon('heroicon-o-x-circle')
             ->color('danger')
             ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewClinicalSessionAi())
-            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewClinicalSessionAi() && $this->reviewableSessionAiRun() instanceof AiRun)
+            ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewClinicalSessionAi() && $this->reviewableSessionAiRun(false) instanceof AiRun)
             ->schema([
                 Hidden::make('run_id')->dehydrated(),
                 Select::make('reason_code')
@@ -398,7 +399,7 @@ class EditMedicalSession extends LocalizedEditRecord
                     ->maxLength(MedicalSessionFieldLimits::MaxTextLength),
             ])
             ->fillForm(fn (): array => [
-                'run_id' => $this->reviewableSessionAiRun()?->getKey(),
+                'run_id' => $this->reviewableSessionAiRun(false)?->getKey(),
                 'reason_code' => HumanReviewReasonCode::IncorrectContent->value,
             ])
             ->modalHeading(__('Отклонить черновик AI'))
@@ -747,9 +748,9 @@ class EditMedicalSession extends LocalizedEditRecord
             ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewPostureAi())
             ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord())
                 && $this->canReviewPostureAi()
-                && $this->reviewablePostureAiRun($gallery) instanceof AiRun)
+                && $this->reviewablePostureAiRun($gallery, true) instanceof AiRun)
             ->fillForm(function () use ($gallery): array {
-                $run = $this->reviewablePostureAiRun($gallery);
+                $run = $this->reviewablePostureAiRun($gallery, true);
                 abort_unless($run instanceof AiRun, 404);
                 $result = app(GetClinicalAiResult::class)->handle($this->actor(), $run->getKey(), $this->parentClient()->getKey());
 
@@ -813,7 +814,7 @@ class EditMedicalSession extends LocalizedEditRecord
             ->authorize(fn (): bool => MedicalSessionResource::canEdit($this->getRecord()) && $this->canReviewPostureAi())
             ->visible(fn (): bool => MedicalSessionResource::canEdit($this->getRecord())
                 && $this->canReviewPostureAi()
-                && $this->reviewablePostureAiRun($gallery) instanceof AiRun)
+                && $this->reviewablePostureAiRun($gallery, false) instanceof AiRun)
             ->schema([
                 Hidden::make('run_id')->dehydrated(),
                 Select::make('reason_code')
@@ -830,7 +831,7 @@ class EditMedicalSession extends LocalizedEditRecord
                     ->maxLength(MedicalSessionFieldLimits::MaxTextLength),
             ])
             ->fillForm(fn (): array => [
-                'run_id' => $this->reviewablePostureAiRun($gallery)?->getKey(),
+                'run_id' => $this->reviewablePostureAiRun($gallery, false)?->getKey(),
                 'reason_code' => HumanReviewReasonCode::IncorrectContent->value,
             ])
             ->modalHeading(__('Отклонить анализ осанки: :phase', ['phase' => $phaseLabel]))
@@ -875,7 +876,9 @@ class EditMedicalSession extends LocalizedEditRecord
             /** @var AiRun|null $run */
             $run = $runs->first(fn (AiRun $candidate): bool => $this->runGallery($candidate) === $gallery->value);
             $result = null;
-            if ($run instanceof AiRun && $run->status === AiRunStatus::Succeeded) {
+            if ($run instanceof AiRun
+                && $run->status === AiRunStatus::Succeeded
+                && app(MedicalTest18AiSafety::class)->resultViewAllowed($run)) {
                 $result = app(GetClinicalAiResult::class)->handle($this->actor(), $run->getKey(), $this->parentClient()->getKey());
             }
 
@@ -988,13 +991,14 @@ class EditMedicalSession extends LocalizedEditRecord
             ->first(fn (AiRun $run): bool => $this->runGallery($run) === $gallery->value);
     }
 
-    private function reviewablePostureAiRun(MedicalSessionAttachmentGallery $gallery): ?AiRun
+    private function reviewablePostureAiRun(MedicalSessionAttachmentGallery $gallery, bool $requireView): ?AiRun
     {
         $run = $this->latestPostureAiRun($gallery);
 
         return $run instanceof AiRun
             && $run->status === AiRunStatus::Succeeded
             && $run->human_review_status === HumanReviewStatus::PendingReview
+            && (! $requireView || app(MedicalTest18AiSafety::class)->resultViewAllowed($run))
             ? $run
             : null;
     }
@@ -1245,12 +1249,13 @@ class EditMedicalSession extends LocalizedEditRecord
             ->first();
     }
 
-    private function reviewableSessionAiRun(): ?AiRun
+    private function reviewableSessionAiRun(bool $requireView): ?AiRun
     {
         return app(ListClinicalSessionAiRuns::class)
             ->handle($this->actor(), $this->session(), $this->parentClient())
             ->first(static fn (AiRun $run): bool => $run->status === AiRunStatus::Succeeded
-                && $run->human_review_status === HumanReviewStatus::PendingReview);
+                && $run->human_review_status === HumanReviewStatus::PendingReview
+                && (! $requireView || app(MedicalTest18AiSafety::class)->resultViewAllowed($run)));
     }
 
     private function sessionAiRunInProgress(): bool

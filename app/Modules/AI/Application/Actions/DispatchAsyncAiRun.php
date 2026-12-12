@@ -53,6 +53,11 @@ class DispatchAsyncAiRun
             clientId: $request->clientId,
         );
 
+        $this->medicalTest18AiSafety->assertGenerationAllowed(
+            organizationId: (int) $organization->getKey(),
+            request: $request,
+        );
+
         if ($request->idempotencyKey !== null) {
             $existing = AiRun::query()
                 ->where('organization_id', $organization->getKey())

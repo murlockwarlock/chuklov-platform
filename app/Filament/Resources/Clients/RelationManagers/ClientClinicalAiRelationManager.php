@@ -266,14 +266,16 @@ final class ClientClinicalAiRelationManager extends LocalizedRelationManager
                     client: $client,
                     resolveRun: static fn (Model $record): ?AiRun => $record instanceof AiRun ? $record : null,
                 )
-                    ->visible(fn (AiRun $record): bool => $record->status === AiRunStatus::Succeeded),
+                    ->visible(fn (AiRun $record): bool => $record->status === AiRunStatus::Succeeded
+                        && ClinicalAiResultAction::canView($record)),
                 ActionGroup::make([
                     Action::make('acceptReview')
                         ->label(__('Проверено'))
                         ->color('success')
                         ->visible(fn (AiRun $record): bool => $canReviewAiProposals
                             && $record->status === AiRunStatus::Succeeded
-                            && $record->human_review_status === HumanReviewStatus::PendingReview)
+                            && $record->human_review_status === HumanReviewStatus::PendingReview
+                            && ClinicalAiResultAction::canView($record))
                         ->requiresConfirmation()
                         ->action(function (AiRun $record) use ($actor): void {
                             app(ReviewAiRun::class)->handle(
