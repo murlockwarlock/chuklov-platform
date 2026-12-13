@@ -27,6 +27,7 @@ use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -153,7 +154,7 @@ final class ClinicalTestProtocol
             ->reorderable(true)
             ->reorderableWithButtons()
             ->collapsible()
-            ->collapsed(fn (array $state): bool => ! str_contains((string) ($state['test_label'] ?? ''), 'Тест по запросу нарушений'))
+            ->collapsed(fn (Schema $item): bool => ! str_contains((string) ($item->getStateSnapshot()['test_label'] ?? ''), 'Тест по запросу нарушений'))
             ->afterStateUpdated(function (Component $livewire): void {
                 if (method_exists($livewire, 'persistClinicalTestResults')) {
                     $livewire->persistClinicalTestResults();
