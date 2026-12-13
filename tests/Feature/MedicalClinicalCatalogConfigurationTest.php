@@ -306,6 +306,41 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertSame($testKey, $test->refresh()->key);
     }
 
+    public function test_problem_tag_import_preserves_stage_1b_configuration_and_accepts_missing_direction(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        app(SaveMedicalClinicalCatalog::class)->handle(
+            $admin,
+            MedicalStage1BCatalogPreset::definitions(),
+            [],
+            $this->c1ProblemTags(),
+        );
+
+        $rows = app(ImportMedicalClinicalCatalogCsv::class)->handle(
+            $admin,
+            UploadedFile::fake()->createWithContent(
+                'tags.csv',
+                "Название категории;Группа;Активна;Порядок;Направление;Глобальный\nСтопы;Общие наблюдения;да;120;;да\n",
+            ),
+            'problem_tags',
+        );
+
+        self::assertSame(1, $rows);
+        $test35 = MedicalTestDefinition::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('key', 'medical_test_035')
+            ->sole();
+        self::assertSame('T5', $test35->type()?->value);
+        self::assertCount(6, $test35->catalogConfiguration()['rows'] ?? []);
+
+        $tag = MedicalProblemTag::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('name', 'Стопы')
+            ->sole();
+        self::assertTrue((bool) $tag->is_global);
+        self::assertNull($tag->direction_key);
+    }
+
     public function test_editor_hides_inactive_catalog_rows_while_history_keeps_them(): void
     {
         [$organization, $admin] = $this->fixture();

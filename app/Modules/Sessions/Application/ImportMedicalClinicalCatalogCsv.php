@@ -249,6 +249,11 @@ final readonly class ImportMedicalClinicalCatalogCsv
                     'section' => $sectionHeader !== null ? $this->nullable($row[$sectionHeader] ?? null) : (is_array($current) ? ($current['section'] ?? null) : null),
                     'is_active' => $this->boolean($row[$testActiveHeader ?? $activeHeader ?? ''] ?? null, is_array($current) ? (bool) ($current['is_active'] ?? true) : true),
                     'sort_order' => $this->integer($row[$testOrderHeader ?? ''] ?? null, $index),
+                    'test_type' => is_array($current) ? ($current['test_type'] ?? null) : null,
+                    'catalog_set' => is_array($current) ? ($current['catalog_set'] ?? null) : null,
+                    'default_in_session' => is_array($current) ? (bool) ($current['default_in_session'] ?? false) : false,
+                    'catalog_config' => is_array($current) && is_array($current['catalog_config'] ?? null) ? $current['catalog_config'] : [],
+                    'cause_links' => is_array($current) && is_array($current['cause_links'] ?? null) ? $current['cause_links'] : [],
                     'values' => [],
                 ];
                 $seenValues[$testNameKey] = [];
@@ -344,7 +349,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
     {
         return MedicalTestDefinition::query()
             ->where('organization_id', $organizationId)
-            ->with('values')
+            ->with(['values', 'causeLinks'])
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get()
@@ -354,6 +359,18 @@ final readonly class ImportMedicalClinicalCatalogCsv
                 'section' => $test->section,
                 'is_active' => (bool) $test->is_active,
                 'sort_order' => (int) $test->sort_order,
+                'test_type' => $test->type()?->value,
+                'catalog_set' => $test->catalog_set,
+                'default_in_session' => (bool) $test->default_in_session,
+                'catalog_config' => $test->catalogConfiguration(),
+                'cause_links' => $test->causeLinks
+                    ->filter(static fn ($link): bool => (bool) $link->is_active)
+                    ->map(static fn ($link): array => [
+                        'cause_id' => (int) $link->medical_cause_definition_id,
+                        'scope_key' => $link->scope_key,
+                    ])
+                    ->values()
+                    ->all(),
                 'values' => $test->values->map(static fn ($value): array => [
                     'key' => (string) $value->key,
                     'label' => (string) $value->label,
