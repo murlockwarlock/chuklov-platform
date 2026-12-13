@@ -153,7 +153,7 @@ final class ClinicalTestProtocol
             ->reorderable(true)
             ->reorderableWithButtons()
             ->collapsible()
-            ->collapsed(fn (array $state): bool => ! str_contains((string) ($state['test_label'] ?? ''), __('Тест по запросу нарушений')))
+            ->collapsed(fn (array $state): bool => ! str_contains((string) ($state['test_label'] ?? ''), 'Тест по запросу нарушений'))
             ->afterStateUpdated(function (Component $livewire): void {
                 if (method_exists($livewire, 'persistClinicalTestResults')) {
                     $livewire->persistClinicalTestResults();
