@@ -153,7 +153,7 @@ final class ClinicalTestProtocol
             ->reorderable(true)
             ->reorderableWithButtons()
             ->collapsible()
-            ->collapsed()
+            ->collapsed(fn (array $state): bool => ! str_contains((string) ($state['test_label'] ?? ''), __('Тест по запросу нарушений')))
             ->afterStateUpdated(function (Component $livewire): void {
                 if (method_exists($livewire, 'persistClinicalTestResults')) {
                     $livewire->persistClinicalTestResults();
@@ -422,6 +422,7 @@ final class ClinicalTestProtocol
                 ->label(__('Состояние теста'))
                 ->content(fn (Get $get): string => self::measurementSummary($get('structured'), (bool) $get('review_again')))
                 ->columnSpanFull(),
+            self::inlineTagSelectionFields(),
             Placeholder::make('previous_after_hint')
                 ->label(__('После предыдущего сеанса'))
                 ->content(fn (Get $get): string => self::previousAfterLabel($get('previous_after')))
@@ -449,7 +450,6 @@ final class ClinicalTestProtocol
                 ->label(__('Тип ввода'))
                 ->content(fn (): string => self::typeLabel($test->type()))
                 ->columnSpanFull(),
-            self::tagSelectionFields($test),
             Placeholder::make('review_again_hint')
                 ->hiddenLabel()
                 ->content(__('Перепроверить'))
@@ -509,28 +509,28 @@ final class ClinicalTestProtocol
         return (bool) ($rules['auto_index_from_tone'] ?? false);
     }
 
-    private static function tagSelectionFields(MedicalTestDefinition $test): Section
+    private static function inlineTagSelectionFields(): Section
     {
         return Section::make(__('Теги теста'))
             ->description(__('Отметки остаются наблюдениями специалиста. Частота не определяет медицинскую первопричину.'))
             ->schema([
                 ToggleButtons::make('structured.tag_ids')
                     ->label(__('Связанные с тестом'))
-                    ->options(fn (Get $get): array => self::relatedTagOptions($test, (array) $get('structured.tag_ids')))
+                    ->options(fn (Get $get): array => self::inlineRelatedTagOptions($get))
                     ->multiple()
                     ->grouped()
                     ->inline()
                     ->live()
                     ->helperText(__('Одно касание выбирает тег, повторное касание снимает выбор.'))
-                    ->visible(fn (Get $get): bool => self::relatedTagOptions($test, (array) $get('structured.tag_ids')) !== [])
+                    ->visible(fn (Get $get): bool => self::inlineRelatedTagOptions($get) !== [])
                     ->columnSpanFull(),
                 Section::make(__('Глобальные теги и поиск по справочнику'))
                     ->description(__('Глобальные теги доступны в каждом тесте. Поиск ниже охватывает весь справочник.'))
                     ->schema([
                         Select::make('structured.global_tag_ids')
                             ->label(__('Глобальные теги'))
-                            ->options(fn (Get $get): array => self::globalTagOptions((array) $get('structured.global_tag_ids')))
-                            ->getSearchResultsUsing(fn (string $search, Get $get): array => self::directoryTagOptions($search, (array) $get('structured.global_tag_ids')))
+                            ->options(fn (Get $get): array => self::inlineGlobalTagOptions($get))
+                            ->getSearchResultsUsing(fn (string $search, Get $get): array => self::inlineDirectoryTagOptions($search, $get))
                             ->multiple()
                             ->searchable()
                             ->optionsLimit(50)
@@ -542,8 +542,39 @@ final class ClinicalTestProtocol
                     ->collapsed()
                     ->columnSpanFull(),
             ])
-            ->visible(fn (Get $get): bool => self::hasTagSelectionOptions($test, (array) $get('structured.tag_ids'), (array) $get('structured.global_tag_ids')))
+            ->visible(fn (Get $get): bool => self::inlineTagSelectionAvailable($get))
             ->columnSpanFull();
+    }
+
+    private static function inlineRelatedTagOptions(Get $get): array
+    {
+        $test = self::definition((int) $get('test_id'));
+
+        return $test instanceof MedicalTestDefinition
+            ? self::relatedTagOptions($test, self::positiveIds($get('structured.tag_ids')))
+            : [];
+    }
+
+    private static function inlineGlobalTagOptions(Get $get): array
+    {
+        return self::globalTagOptions(self::positiveIds($get('structured.global_tag_ids')));
+    }
+
+    private static function inlineDirectoryTagOptions(string $search, Get $get): array
+    {
+        return self::directoryTagOptions($search, self::positiveIds($get('structured.global_tag_ids')));
+    }
+
+    private static function inlineTagSelectionAvailable(Get $get): bool
+    {
+        $test = self::definition((int) $get('test_id'));
+        if (! $test instanceof MedicalTestDefinition) {
+            return false;
+        }
+
+        return self::inlineRelatedTagOptions($get) !== []
+            || self::inlineGlobalTagOptions($get) !== []
+            || self::inlineDirectoryTagOptions('', $get) !== [];
     }
 
     /** @param list<int>|array<int, mixed> $selectedIds */
@@ -585,14 +616,6 @@ final class ClinicalTestProtocol
             $search,
             $selectedIds,
         );
-    }
-
-    /** @param list<int>|array<int, mixed> $selectedIds */
-    private static function hasTagSelectionOptions(MedicalTestDefinition $test, array $selectedIds, array $globalSelectedIds): bool
-    {
-        return self::relatedTagOptions($test, $selectedIds) !== []
-            || self::globalTagOptions($globalSelectedIds) !== []
-            || self::directoryTagOptions('', $globalSelectedIds) !== [];
     }
 
     /** @param array<string, mixed> $structured
