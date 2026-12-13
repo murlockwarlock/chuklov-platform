@@ -8,6 +8,7 @@ use App\Modules\MedicalProfiles\Domain\Models\MedicalProblemTag;
 use App\Modules\ClientPortal\Application\ClientPortalContext;
 use App\Modules\ClientPortal\Application\ListClientHealthOverview;
 use App\Modules\Organizations\Application\OrganizationContext;
+use App\Modules\Organizations\Domain\Enums\OrganizationFeature;
 use App\Modules\Organizations\Domain\Enums\OrganizationRole;
 use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Sessions\Application\CreateSession;
@@ -111,6 +112,7 @@ final class MedicalC1TestsRegressionTest extends TestCase
                     'sort_order' => 0,
                 ]],
             ],
+            [],
         ]);
 
         self::assertSame([
@@ -448,6 +450,10 @@ final class MedicalC1TestsRegressionTest extends TestCase
     private function fixture(): array
     {
         $organization = Organization::factory()->create();
+        $organization->featureFlags()->create([
+            'feature_key' => OrganizationFeature::ClientRecords->value,
+            'enabled' => true,
+        ]);
         $admin = User::factory()->forOrganization($organization, OrganizationRole::Administrator)->create();
         $client = Client::factory()->forOrganization($organization)->create();
         $specialist = Specialist::factory()->forOrganization($organization)->create();
