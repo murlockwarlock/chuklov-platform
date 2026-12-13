@@ -450,6 +450,22 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     TagsInput::make($path('priority_options'))->label(__('Варианты приоритета'))->placeholder(__('Добавьте вариант')),
                     TagsInput::make($path('movement_options'))->label(__('Движения провокации'))->placeholder(__('Добавьте вариант движения')),
                     TagsInput::make($path('tone_options'))->label(__('Варианты тонуса'))->placeholder(__('Добавьте вариант тонуса')),
+                    Select::make($path('rules.hypotonia_criterion'))
+                        ->label(__('Отдельное значение гипотонуса'))
+                        ->options(fn (Get $get): array => self::toneCriterionOptions(
+                            $get($path('tone_options')),
+                            $get($path('rows')),
+                            $get($path('subtests')),
+                        ))
+                        ->searchable()
+                        ->live()
+                        ->nullable()
+                        ->helperText(__('Выбирайте только значение, которое методика отдельно подтверждает как гипотонус. Общие нарушения тонуса не подходят.'))
+                        ->visible(fn (Get $get): bool => self::toneCriterionOptions(
+                            $get($path('tone_options')),
+                            $get($path('rows')),
+                            $get($path('subtests')),
+                        ) !== []),
                     TagsInput::make($path('finding_options'))->label(__('Варианты находки'))->placeholder(__('Добавьте вариант находки')),
                     TagsInput::make($path('answer_options'))->label(__('Варианты ответа'))->placeholder(__('Добавьте вариант ответа')),
                     TagsInput::make($path('violation_types'))->label(__('Типы нарушения'))->placeholder(__('Добавьте тип нарушения')),
@@ -1171,8 +1187,18 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             $missing[] = 'доступные источники данных о гипотонусе';
         }
         foreach ($sourceDefinitions as $definition) {
-            $rules = $definition->catalogConfiguration()['rules'] ?? [];
-            if (! is_array($rules['tone_violation'] ?? null) || $rules['tone_violation'] === []) {
+            $configuration = $definition->catalogConfiguration();
+            $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
+            $criterion = is_string($rules['hypotonia_criterion'] ?? null)
+                ? mb_strtolower(trim($rules['hypotonia_criterion']), 'UTF-8')
+                : '';
+            $availableCriteria = self::toneCriterionOptions(
+                $configuration['tone_options'] ?? null,
+                $configuration['rows'] ?? null,
+                $configuration['subtests'] ?? null,
+            );
+            $availableCriteria = array_map(static fn (string $value): string => mb_strtolower($value, 'UTF-8'), array_keys($availableCriteria));
+            if ($criterion === '' || ! in_array($criterion, $availableCriteria, true)) {
                 $missing[] = 'подтверждённое условие гипотонуса для «'.$definition->name.'»';
             }
         }
@@ -1187,6 +1213,61 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
         }
 
         return __('Контракт заполнен. После сохранения сервер проверит соответствие источников, обязательных областей и сохранённых результатов методике.');
+    }
+
+    /** @return array<string, string> */
+    private static function toneCriterionOptions(mixed $toneOptions, mixed $rows, mixed $subtests): array
+    {
+        $options = [];
+        $add = static function (mixed $values) use (&$options): void {
+            if (! is_array($values)) {
+                return;
+            }
+            foreach ($values as $key => $label) {
+                $value = is_int($key) ? trim((string) $label) : trim((string) $key);
+                $display = self::toneCriterionLabel($value, is_int($key) ? (string) $label : (string) $label);
+                if ($value !== '' && $display !== null && ! in_array($display, $options, true)) {
+                    $options[$value] = $display;
+                }
+            }
+        };
+        $pending = [];
+        foreach ([$rows, $subtests] as $items) {
+            if (is_array($items)) {
+                foreach ($items as $item) {
+                    $pending[] = $item;
+                }
+            }
+        }
+        while ($pending !== []) {
+            $item = array_pop($pending);
+            if (! is_array($item)) {
+                continue;
+            }
+            $add($item['tone_options'] ?? null);
+            foreach (['rows', 'subtests'] as $group) {
+                if (! is_array($item[$group] ?? null)) {
+                    continue;
+                }
+                foreach ($item[$group] as $child) {
+                    $pending[] = $child;
+                }
+            }
+        }
+        $add($toneOptions);
+
+        return $options;
+    }
+
+    private static function toneCriterionLabel(string $value, string $label): ?string
+    {
+        return match (mb_strtolower($value, 'UTF-8')) {
+            'normal', 'норма' => __('Норма'),
+            'hypotone', 'гипотонус' => __('Гипотонус'),
+            'hypertone', 'гипертонус' => __('Гипертонус'),
+            'weakness', 'слабость' => __('Слабость'),
+            default => trim($label) !== '' && trim($label) !== $value ? trim($label) : null,
+        };
     }
 
     /** @return array<int, string> */

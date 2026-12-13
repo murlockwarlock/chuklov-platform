@@ -167,10 +167,17 @@ final readonly class SuggestSpecializedTest
             if (! $this->isCompatibleResult($result, $definition)) {
                 return null;
             }
+            $configuration = $definition->catalogConfiguration();
+            $hypotoniaCriterion = $this->configuredHypotoniaCriterion($configuration);
+            if ($hypotoniaCriterion === null
+                || ! in_array($hypotoniaCriterion, $this->configuredToneValues($configuration), true)
+            ) {
+                return null;
+            }
             $requiredRows = $this->requiredRowsForSource($requiredRowKeys, $key);
             if ($requiredRows === [] || ! $this->isTotalHypotonia(
                 $this->phase($result->structuredPayload, $hypotoniaPhase),
-                $definition,
+                $hypotoniaCriterion,
                 $requiredRows,
             )) {
                 return null;
@@ -251,15 +258,14 @@ final readonly class SuggestSpecializedTest
     /** @param array<string, mixed>|null $phase
      * @param  list<string>  $requiredRows
      */
-    private function isTotalHypotonia(?array $phase, MedicalTestDefinition $definition, array $requiredRows): bool
+    private function isTotalHypotonia(?array $phase, string $hypotoniaCriterion, array $requiredRows): bool
     {
         if ($phase === null || $requiredRows === []) {
             return false;
         }
 
-        $toneValues = $this->configuredToneViolations($definition->catalogConfiguration());
         $rows = $this->phaseRows($phase);
-        if ($toneValues === [] || $rows === null) {
+        if ($rows === null) {
             return false;
         }
 
@@ -267,7 +273,7 @@ final readonly class SuggestSpecializedTest
             $row = $rows[$rowKey] ?? null;
             if (! is_array($row)
                 || ! is_string($row['tone'] ?? null)
-                || ! in_array(mb_strtolower(trim($row['tone']), 'UTF-8'), $toneValues, true)
+                || mb_strtolower(trim($row['tone']), 'UTF-8') !== $hypotoniaCriterion
             ) {
                 return false;
             }
@@ -276,18 +282,55 @@ final readonly class SuggestSpecializedTest
         return true;
     }
 
+    /** @param array<string, mixed> $configuration */
+    private function configuredHypotoniaCriterion(array $configuration): ?string
+    {
+        $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
+        $criterion = $rules['hypotonia_criterion'] ?? null;
+        if (! is_string($criterion)) {
+            return null;
+        }
+
+        $criterion = mb_strtolower(trim($criterion), 'UTF-8');
+
+        return $criterion === '' ? null : $criterion;
+    }
+
     /** @param array<string, mixed> $configuration
      * @return list<string>
      */
-    private function configuredToneViolations(array $configuration): array
+    private function configuredToneValues(array $configuration): array
     {
-        $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
-        $values = is_array($rules['tone_violation'] ?? null) ? $rules['tone_violation'] : [];
+        $values = [];
+        $append = static function (mixed $options) use (&$values): void {
+            if (! is_array($options)) {
+                return;
+            }
+            foreach ($options as $key => $label) {
+                $value = is_int($key) ? $label : $key;
+                if (! is_string($value)) {
+                    continue;
+                }
+                $value = mb_strtolower(trim($value), 'UTF-8');
+                if ($value !== '') {
+                    $values[] = $value;
+                }
+            }
+        };
+        $append($configuration['tone_options'] ?? null);
+        foreach (is_array($configuration['rows'] ?? null) ? $configuration['rows'] : [] as $row) {
+            $append(is_array($row) ? ($row['tone_options'] ?? null) : null);
+        }
+        foreach (is_array($configuration['subtests'] ?? null) ? $configuration['subtests'] : [] as $subtest) {
+            if (! is_array($subtest)) {
+                continue;
+            }
+            foreach (is_array($subtest['rows'] ?? null) ? $subtest['rows'] : [] as $row) {
+                $append(is_array($row) ? ($row['tone_options'] ?? null) : null);
+            }
+        }
 
-        return array_values(array_unique(array_filter(
-            array_map(static fn (mixed $value): string => mb_strtolower(trim((string) $value), 'UTF-8'), $values),
-            static fn (string $value): bool => $value !== '',
-        )));
+        return array_values(array_unique($values));
     }
 
     /** @param list<string> $requiredRowKeys

@@ -703,6 +703,15 @@ final readonly class SaveMedicalClinicalCatalog
                 return array_values(array_map(static fn (mixed $value): string => trim((string) $value, " \t\n\r\0\x0B"), $sequence));
             }, $rules['allowed_sequences']));
         }
+        if (array_key_exists('hypotonia_criterion', $rules)) {
+            if ($rules['hypotonia_criterion'] === null || $rules['hypotonia_criterion'] === '') {
+                $rules['hypotonia_criterion'] = null;
+            } elseif (! is_string($rules['hypotonia_criterion']) || trim($rules['hypotonia_criterion']) === '') {
+                throw ValidationException::withMessages(['tests' => 'Значение гипотонуса должно быть выбрано из методики.']);
+            } else {
+                $rules['hypotonia_criterion'] = trim($rules['hypotonia_criterion']);
+            }
+        }
 
         return $this->normalizeConfigValue($rules);
     }
@@ -923,8 +932,10 @@ final readonly class SaveMedicalClinicalCatalog
                         $errorPrefix.'hypotonia_source_test_keys' => 'Каждый источник гипотонуса должен быть активным тестом поддерживаемого типа.',
                     ]);
                 }
-                $toneValues = $this->configuredToneViolations($source['configuration']);
-                if ($toneValues === []) {
+                $hypotoniaCriterion = $this->configuredHypotoniaCriterion($source['configuration']);
+                if ($hypotoniaCriterion === null
+                    || ! in_array($hypotoniaCriterion, $this->configuredToneValues($source['configuration']), true)
+                ) {
                     throw ValidationException::withMessages([
                         $errorPrefix.'hypotonia_source_test_keys' => 'Для выбранного источника не задано подтверждённое условие гипотонуса.',
                     ]);
@@ -999,18 +1010,55 @@ final readonly class SaveMedicalClinicalCatalog
         return $result;
     }
 
+    /** @param array<string,mixed> $configuration */
+    private function configuredHypotoniaCriterion(array $configuration): ?string
+    {
+        $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
+        $criterion = $rules['hypotonia_criterion'] ?? null;
+        if (! is_string($criterion)) {
+            return null;
+        }
+
+        $criterion = mb_strtolower(trim($criterion), 'UTF-8');
+
+        return $criterion === '' ? null : $criterion;
+    }
+
     /** @param array<string,mixed> $configuration
      * @return list<string>
      */
-    private function configuredToneViolations(array $configuration): array
+    private function configuredToneValues(array $configuration): array
     {
-        $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
-        $values = is_array($rules['tone_violation'] ?? null) ? $rules['tone_violation'] : [];
+        $values = [];
+        $append = static function (mixed $options) use (&$values): void {
+            if (! is_array($options)) {
+                return;
+            }
+            foreach ($options as $key => $label) {
+                $value = is_int($key) ? $label : $key;
+                if (! is_string($value)) {
+                    continue;
+                }
+                $value = mb_strtolower(trim($value), 'UTF-8');
+                if ($value !== '') {
+                    $values[] = $value;
+                }
+            }
+        };
+        $append($configuration['tone_options'] ?? null);
+        foreach (is_array($configuration['rows'] ?? null) ? $configuration['rows'] : [] as $row) {
+            $append(is_array($row) ? ($row['tone_options'] ?? null) : null);
+        }
+        foreach (is_array($configuration['subtests'] ?? null) ? $configuration['subtests'] : [] as $subtest) {
+            if (! is_array($subtest)) {
+                continue;
+            }
+            foreach (is_array($subtest['rows'] ?? null) ? $subtest['rows'] : [] as $row) {
+                $append(is_array($row) ? ($row['tone_options'] ?? null) : null);
+            }
+        }
 
-        return array_values(array_unique(array_filter(
-            array_map(static fn (mixed $value): string => mb_strtolower(trim((string) $value), 'UTF-8'), $values),
-            static fn (string $value): bool => $value !== '',
-        )));
+        return array_values(array_unique($values));
     }
 
     /** @param array<string,mixed> $configuration

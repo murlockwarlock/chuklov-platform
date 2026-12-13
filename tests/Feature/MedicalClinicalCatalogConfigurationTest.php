@@ -111,6 +111,12 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         $target = collect($tests)->firstWhere('key', 'medical_test_030');
         self::assertIsArray($source);
         self::assertIsArray($target);
+        $sourceIndex = array_search('medical_test_006', array_column($tests, 'key'), true);
+        if (! is_int($sourceIndex)) {
+            self::fail('The source test is missing from the catalog form state.');
+        }
+        $tests[$sourceIndex]['rules']['hypotonia_criterion'] = 'weakness';
+        $source = $tests[$sourceIndex];
         $requiredRows = collect(is_array($source['rows'] ?? null) ? $source['rows'] : [])
             ->map(static fn (array $row): string => 'medical_test_006|'.(string) ($row['key'] ?? ''))
             ->filter(static fn (string $key): bool => ! str_ends_with($key, '|'))

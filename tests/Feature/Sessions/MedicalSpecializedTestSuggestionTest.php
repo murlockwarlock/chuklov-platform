@@ -111,7 +111,7 @@ final class MedicalSpecializedTestSuggestionTest extends TestCase
     {
         [$organization, $admin, $client, $specialist] = $this->fixture();
         $tag = $this->tag($organization);
-        $this->configuredTarget($organization, $tag);
+        $target = $this->configuredTarget($organization, $tag);
         $energy = $this->energyDefinition($organization);
         $hypotonia = $this->hypotoniaDefinition($organization);
         $session = $this->createSession($admin, $client, $specialist, $energy, $hypotonia, $tag, 100);
@@ -121,6 +121,29 @@ final class MedicalSpecializedTestSuggestionTest extends TestCase
         $hypotonia->update(['catalog_config' => $configuration]);
 
         self::assertNull(app(SuggestSpecializedTest::class)->handle($admin, $session, $client));
+    }
+
+    public function test_other_tone_violation_without_explicit_hypotonia_criterion_does_not_suggest_test_30(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $tag = $this->tag($organization);
+        $target = $this->configuredTarget($organization, $tag);
+        $energy = $this->energyDefinition($organization);
+        $otherTone = $this->definition($organization, 'medical_test_010', 'Тест с другим нарушением тонуса', 'T8', [
+            'tone_options' => ['normal', 'слабость', 'гипотонус'],
+            'rows' => [
+                ['key' => 'neck', 'label' => 'ШОП', 'input_mode' => 'tone', 'tone_options' => ['normal', 'слабость', 'гипотонус']],
+                ['key' => 'thoracic', 'label' => 'ГОП', 'input_mode' => 'tone', 'tone_options' => ['normal', 'слабость', 'гипотонус']],
+            ],
+            'rules' => ['tone_violation' => ['слабость']],
+        ], 'specialized');
+        $session = $this->createSession($admin, $client, $specialist, $energy, $otherTone, $tag, 100, true, true, 'слабость');
+
+        self::assertNull(app(SuggestSpecializedTest::class)->handle($admin, $session, $client));
+        self::assertDatabaseMissing('medical_session_test_results', [
+            'medical_session_id' => $session->getKey(),
+            'medical_test_definition_id' => $target->getKey(),
+        ]);
     }
 
     public function test_server_rejects_enabled_contract_without_explicit_required_rows(): void
@@ -275,7 +298,8 @@ final class MedicalSpecializedTestSuggestionTest extends TestCase
                 ['key' => 'neck', 'label' => 'ШОП', 'input_mode' => 'traction', 'tone_options' => ['normal', 'hypotone', 'гипотонус']],
                 ['key' => 'thoracic', 'label' => 'ГОП', 'input_mode' => 'traction', 'tone_options' => ['normal', 'hypotone', 'гипотонус']],
             ],
-            'rules' => ['index_violation' => [1, 2, 3], 'tone_violation' => ['hypotone', 'гипотонус']],
+            'tone_options' => ['normal', 'hypotone', 'гипотонус'],
+            'rules' => ['index_violation' => [1, 2, 3], 'tone_violation' => ['hypotone', 'гипотонус'], 'hypotonia_criterion' => 'гипотонус'],
         ], 'specialized');
     }
 
@@ -289,10 +313,11 @@ final class MedicalSpecializedTestSuggestionTest extends TestCase
         int $energyValue,
         bool $allHypotone = true,
         bool $includeThoracic = true,
+        string $tone = 'гипотонус',
     ): MedicalSession {
-        $rows = [['key' => 'neck', 'tone' => $allHypotone ? 'гипотонус' : 'normal']];
+        $rows = [['key' => 'neck', 'tone' => $allHypotone ? $tone : 'normal']];
         if ($includeThoracic) {
-            $rows[] = ['key' => 'thoracic', 'tone' => 'гипотонус'];
+            $rows[] = ['key' => 'thoracic', 'tone' => $tone];
         }
         $data = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
             specialistId: (int) $specialist->getKey(),
