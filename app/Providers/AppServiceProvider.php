@@ -326,13 +326,40 @@ class AppServiceProvider extends ServiceProvider
         }
 
         $connection = (string) config('database.default');
-        $database = (string) config("database.connections.{$connection}.database");
+        $database = $this->configuredDatabaseName($connection);
+
+        if ($database === null) {
+            throw new LogicException('Refusing to run tests when the database target cannot be determined.');
+        }
 
         if (! str_starts_with($database, 'chuklov_staging')) {
             return;
         }
 
         throw new LogicException('Refusing to run tests against a protected staging database.');
+    }
+
+    private function configuredDatabaseName(string $connection): ?string
+    {
+        $url = getenv('DB_URL');
+        if (! is_string($url) || trim($url) === '') {
+            $url = config("database.connections.{$connection}.url");
+        }
+
+        if (is_string($url) && trim($url) !== '') {
+            $parts = parse_url(trim($url));
+            $path = is_array($parts) ? ($parts['path'] ?? null) : null;
+
+            if (! is_string($path) || trim($path, '/') === '') {
+                return null;
+            }
+
+            return rawurldecode(ltrim($path, '/'));
+        }
+
+        $database = config("database.connections.{$connection}.database");
+
+        return is_string($database) && trim($database) !== '' ? trim($database) : null;
     }
 
     private function isTestProcess(): bool
