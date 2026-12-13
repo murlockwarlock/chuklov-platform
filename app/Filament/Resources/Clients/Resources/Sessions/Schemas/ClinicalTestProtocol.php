@@ -466,10 +466,14 @@ final class ClinicalTestProtocol
                     ToggleButtons::make('structured.general_index.after')->label(__('После сеанса'))->options([0 => '0', 1 => '1', 2 => '2', 3 => '3'])->inline(),
                 ])
                 ->columns(2)
-                ->visible(fn (): bool => $test->type() !== MedicalTestType::T2 && ! self::autoIndexesFromRows($test))
+                ->visible(fn (): bool => $test->type() !== MedicalTestType::T2
+                    && (bool) (self::sessionConfiguration($test)['general_index_enabled'] ?? true)
+                    && ! self::autoIndexesFromRows($test))
                 ->columnSpanFull(),
             self::phaseGroup('before', __('До сеанса'), $test),
             self::phaseGroup('after', __('После сеанса'), $test),
+            ...self::hypothesisField($test),
+            ...self::staffMedicationNoteField($test),
             Placeholder::make('typed_warnings')
                 ->label(__('Предупреждения'))
                 ->content(fn (Get $get): string => self::warnings($get))
@@ -594,7 +598,9 @@ final class ClinicalTestProtocol
         if ($hasSubtests) {
             $schema[] = self::subtestsField($test);
         }
-        if ($hasRows) {
+        if (($configuration['record_mode'] ?? null) === 'entity_records') {
+            $schema[] = self::entityRecordsField($configuration);
+        } elseif ($hasRows) {
             $schema[] = self::rowsField($test);
         }
         if ($hasFeelings) {
@@ -619,6 +625,130 @@ final class ClinicalTestProtocol
             ->schema($schema)
             ->statePath('structured.'.$phase)
             ->collapsible()
+            ->columnSpanFull();
+    }
+
+    /** @return list<FilamentSchemasComponentsComponent> */
+    private static function hypothesisField(MedicalTestDefinition $test): array
+    {
+        $configuration = self::sessionConfiguration($test);
+        if (($configuration['hypothesis_enabled'] ?? false) !== true) {
+            return [];
+        }
+
+        return [
+            Select::make('structured.hypothesis_keys')
+                ->label(__('Гипотеза специалиста'))
+                ->options(fn (Get $get): array => self::hypothesisOptions(
+                    $configuration,
+                    $get('structured.before'),
+                    $get('structured.after'),
+                ))
+                ->multiple()
+                ->maxItems(2)
+                ->searchable()
+                ->live()
+                ->nullable()
+                ->helperText(__('Выберите одну или две отмеченные области. Это рабочая гипотеза специалиста, а не автоматическая интерпретация.'))
+                ->columnSpanFull(),
+        ];
+    }
+
+    /** @return list<FilamentSchemasComponentsComponent> */
+    private static function staffMedicationNoteField(MedicalTestDefinition $test): array
+    {
+        if ((self::sessionConfiguration($test)['staff_medication_note_enabled'] ?? false) !== true) {
+            return [];
+        }
+
+        return [
+            Textarea::make('structured.staff_medication_note')
+                ->label(__('Внутренняя запись специалиста о препаратах'))
+                ->rows(3)
+                ->maxLength(2000)
+                ->helperText(__('Запись видна только сотрудникам. Тест не интерпретирует результат и не назначает препараты.'))
+                ->columnSpanFull(),
+        ];
+    }
+
+    /** @param array<string,mixed> $configuration */
+    private static function hypothesisOptions(array $configuration, mixed $before, mixed $after): array
+    {
+        $marked = [];
+        foreach ([$before, $after] as $phase) {
+            if (! is_array($phase)) {
+                continue;
+            }
+            foreach (is_array($phase['rows'] ?? null) ? $phase['rows'] : [] as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $answer = mb_strtolower(trim((string) ($row['answer'] ?? '')), 'UTF-8');
+                if (in_array($answer, ['yes', 'да'], true)) {
+                    $marked[(string) ($row['key'] ?? '')] = true;
+                }
+            }
+        }
+
+        $options = [];
+        foreach (is_array($configuration['rows'] ?? null) ? $configuration['rows'] : [] as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $key = trim((string) ($row['key'] ?? ''));
+            $label = trim((string) ($row['label'] ?? ''));
+            if ($key !== '' && $label !== '' && isset($marked[$key])) {
+                $options[$key] = $label;
+            }
+        }
+
+        return $options;
+    }
+
+    /** @param array<string,mixed> $configuration */
+    private static function entityRecordsField(array $configuration): Repeater
+    {
+        return Repeater::make('entity_records')
+            ->label(__('Внутренние записи о сущностях'))
+            ->schema([
+                Select::make('location')
+                    ->label(__('Место'))
+                    ->options(self::simpleOptions($configuration['entity_location_options'] ?? []))
+                    ->searchable()
+                    ->required(),
+                Select::make('entity_type')
+                    ->label(__('Вид сущности'))
+                    ->options(self::simpleOptions($configuration['entity_type_options'] ?? []))
+                    ->searchable()
+                    ->required(),
+                TextInput::make('quantity')
+                    ->label(__('Количество'))
+                    ->numeric()
+                    ->minValue(1)
+                    ->required(),
+                ToggleButtons::make('tor_rotation')
+                    ->label(__('Тор вращения'))
+                    ->options(self::simpleOptions($configuration['entity_tor_options'] ?? ['R' => 'Вправо', 'L' => 'Влево']))
+                    ->inline()
+                    ->required(),
+                Select::make('cause_ids')
+                    ->label(__('Причины'))
+                    ->options(fn (Get $get): array => self::allowedCauseOptions($get))
+                    ->multiple()
+                    ->searchable(),
+                Textarea::make('cause_note')
+                    ->label(__('Пояснение причины'))
+                    ->rows(2)
+                    ->maxLength(1000),
+            ])
+            ->defaultItems(0)
+            ->addActionLabel(__('Добавить запись'))
+            ->reorderable()
+            ->collapsible()
+            ->itemLabel(fn (array $state): string => trim(implode(' · ', array_filter([
+                $state['location'] ?? null,
+                $state['entity_type'] ?? null,
+            ]))) ?: __('Новая запись'))
             ->columnSpanFull();
     }
 
@@ -936,6 +1066,8 @@ final class ClinicalTestProtocol
             Hidden::make('tone_options')->dehydrated(),
             Hidden::make('finding_options')->dehydrated(),
             Hidden::make('answer_options')->dehydrated(),
+            Hidden::make('finding_enabled')->dehydrated(),
+            Hidden::make('answer_enabled')->dehydrated(),
             Hidden::make('tor_options')->dehydrated(),
             Hidden::make('tag_options')->dehydrated(),
             Hidden::make('tag_hints')->dehydrated(),
@@ -959,17 +1091,17 @@ final class ClinicalTestProtocol
             })->visible(fn (Get $get): bool => (bool) $get('index_enabled')),
             Select::make('tone')->label(__('Тонус'))->options(fn (Get $get): array => self::toneOptions($get('tone_options')))->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) > 0))->live(),
             Placeholder::make('traction_warning')->hiddenLabel()->content(__('вытяжение в этом отделе не делать'))->extraAttributes(['class' => 'text-amber-700 font-semibold'])->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && in_array(mb_strtolower(trim((string) $get('tone')), 'UTF-8'), ['hypotone', 'гипотонус'], true))->columnSpanFull(),
-            Select::make('finding')->label(__('Находка'))->options(fn (Get $get): array => self::findingOptions($get('finding_options')))->visible(fn (Get $get): bool => in_array($get('input_mode'), ['finding', 'finding_list'], true))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            Select::make('finding')->label(__('Находка'))->options(fn (Get $get): array => self::findingOptions($get('finding_options')))->visible(fn (Get $get): bool => (bool) ($get('finding_enabled') ?? true) && in_array($get('input_mode'), ['finding', 'finding_list'], true))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if (! filled($state)) {
                     self::clearCauses($set);
                 }
             }),
-            ToggleButtons::make('answer')->label(__('Ответ'))->options(fn (Get $get): array => self::answerOptions($get('answer_options')))->inline()->visible(fn (Get $get): bool => in_array($get('input_mode'), ['yesno', 'finding_list', 'energy_chakra'], true))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            ToggleButtons::make('answer')->label(__('Ответ'))->options(fn (Get $get): array => self::answerOptions($get('answer_options')))->inline()->visible(fn (Get $get): bool => (bool) ($get('answer_enabled') ?? true) && in_array($get('input_mode'), ['yesno', 'finding_list', 'energy_chakra'], true))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if ((string) $state !== 'yes') {
                     self::clearCauses($set);
                 }
             }),
-            Toggle::make('marked')->label(__('Отмечено'))->visible(fn (Get $get): bool => in_array($get('input_mode'), ['finding', 'finding_list', 'visual', 'energy_chakra'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) !== 0))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            Toggle::make('marked')->label(__('Отмечено'))->visible(fn (Get $get): bool => ! (bool) $get('tag_selection_enabled') && in_array($get('input_mode'), ['finding', 'finding_list', 'visual', 'energy_chakra'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) !== 0))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if (! $state) {
                     self::clearCauses($set);
                 }
@@ -1089,6 +1221,44 @@ final class ClinicalTestProtocol
         $configuration['subtests'] = $subtests;
         $configuration['feelings'] = $attachRowCauses($configuration['feelings'] ?? []);
 
+        if (($configuration['tag_source'] ?? null) === 'problem_tags') {
+            $tagNames = is_array($configuration['tag_names'] ?? null)
+                ? array_values(array_filter(array_map('strval', $configuration['tag_names'])))
+                : [];
+            $tagIds = is_array($configuration['tag_ids'] ?? null)
+                ? array_values(array_filter(array_map('intval', $configuration['tag_ids']), static fn (int $id): bool => $id > 0))
+                : [];
+            $tagOptions = app(MedicalClinicalCatalog::class)->problemTagIdOptions(
+                app(OrganizationContext::class)->id(),
+                $tagIds === [] ? $tagNames : [],
+                $tagIds,
+            );
+            $attachTagOptions = static function (mixed $rows) use ($tagOptions): array {
+                if (! is_array($rows)) {
+                    return [];
+                }
+                foreach ($rows as &$row) {
+                    if (is_array($row) && (($row['tag_selection_enabled'] ?? false) === true || $tagOptions !== [])) {
+                        $row['tag_options'] = $tagOptions;
+                    }
+                }
+                unset($row);
+
+                return array_values($rows);
+            };
+            $configuration['rows'] = $attachTagOptions($configuration['rows'] ?? []);
+            $configuration['feelings'] = $attachTagOptions($configuration['feelings'] ?? []);
+            foreach ($configuration['subtests'] as &$subtest) {
+                if (! is_array($subtest)) {
+                    continue;
+                }
+                $subtest['rows'] = $attachTagOptions($subtest['rows'] ?? []);
+                $subtest['feelings'] = $attachTagOptions($subtest['feelings'] ?? []);
+                $subtest['provoking_points'] = $attachTagOptions($subtest['provoking_points'] ?? []);
+            }
+            unset($subtest);
+        }
+
         return $configuration;
     }
 
@@ -1107,6 +1277,8 @@ final class ClinicalTestProtocol
             'primary_cause_ids' => [],
             'correction_point' => null,
             'violation_type' => null,
+            'hypothesis_keys' => [],
+            'staff_medication_note' => null,
             'review_again' => false,
         ];
     }
@@ -1178,12 +1350,14 @@ final class ClinicalTestProtocol
 
         return [
             'rows' => $rows,
+            'entity_records' => [],
             'subtests' => $subtests,
             'sequence' => $hasSequence ? array_fill(0, 4, ['value' => null]) : [],
             'index' => null,
             'allowed_cause_ids' => is_array($configuration['cause_ids'] ?? null) ? array_values($configuration['cause_ids']) : [],
             'cause_ids' => [],
             'primary_cause_id' => null,
+            'primary_cause_ids' => [],
             'chakras' => [],
             'energy' => null,
             'tor_direction' => null,
@@ -1241,6 +1415,8 @@ final class ClinicalTestProtocol
             'answer_options' => is_array($row['answer_options'] ?? ($configuration['answer_options'] ?? null))
                 ? ($row['answer_options'] ?? $configuration['answer_options'])
                 : [],
+            'finding_enabled' => (bool) ($row['finding_enabled'] ?? ($configuration['finding_enabled'] ?? true)),
+            'answer_enabled' => (bool) ($row['answer_enabled'] ?? ($configuration['answer_enabled'] ?? true)),
             'tor_options' => is_array($row['tor_options'] ?? ($configuration['tor_options'] ?? null))
                 ? ($row['tor_options'] ?? $configuration['tor_options'])
                 : [],
@@ -1342,8 +1518,10 @@ final class ClinicalTestProtocol
             return false;
         }
 
-        foreach (['index', 'tone', 'finding', 'answer', 'deviation', 'angle', 'pain_point', 'measurement', 'measurement_value', 'degrees', 'unit', 'movement_phase', 'additional_answers', 'energy', 'tor_direction', 'method', 'movement', 'pain_intensity', 'tl_reduction_percent'] as $field) {
-            if (array_key_exists($field, $value) && $value[$field] !== null && $value[$field] !== '') {
+        foreach (['index', 'tone', 'finding', 'answer', 'deviation', 'angle', 'pain_point', 'measurement', 'measurement_value', 'degrees', 'unit', 'movement_phase', 'additional_answers', 'energy', 'tor_direction', 'method', 'movement', 'pain_intensity', 'tl_reduction_percent', 'tag_keys', 'entity_records', 'cause_note'] as $field) {
+            if (array_key_exists($field, $value)
+                && ((is_array($value[$field]) && $value[$field] !== [])
+                    || (! is_array($value[$field]) && $value[$field] !== null && $value[$field] !== ''))) {
                 return true;
             }
         }

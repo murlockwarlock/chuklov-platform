@@ -41,6 +41,7 @@ final readonly class SaveMedicalClinicalCatalog
         }
 
         $normalizedTests = $this->normalizeTests($tests);
+        $normalizedTests = $this->normalizeFirstMainTestOrder($normalizedTests);
         $normalizedCauses = $this->normalizeCauses($causes);
         $normalizedProblemTags = $problemTags === null ? null : $this->normalizeProblemTags($problemTags);
         $normalizedComplaints = $complaints === null ? null : $this->normalizeComplaints($complaints);
@@ -121,6 +122,11 @@ final readonly class SaveMedicalClinicalCatalog
                 tests: $normalizedTests,
                 problemTags: $normalizedProblemTags,
             );
+            $this->validateC1Contracts(
+                organizationId: $organizationId,
+                tests: $normalizedTests,
+                problemTags: $normalizedProblemTags,
+            );
             $this->validateCauseLinks($organizationId, $normalizedTests);
             $testKeys = [];
             $stage1bTestCount = 0;
@@ -186,6 +192,7 @@ final readonly class SaveMedicalClinicalCatalog
                 }
             }
             MedicalTestDefinition::query()->where('organization_id', $organizationId)->when($testKeys !== [], fn ($query) => $query->whereNotIn('key', $testKeys))->update(['is_active' => false]);
+            $this->enforcePersistedFirstMainTestOrder($organizationId);
 
             if ($normalizedProblemTags !== null) {
                 $tagNames = [];
@@ -220,6 +227,8 @@ final readonly class SaveMedicalClinicalCatalog
                 foreach ($inactiveTags as $inactiveTag) {
                     $inactiveTag->forceFill(['is_active' => false])->save();
                 }
+
+                $this->synchronizeFirstCervicalTagIdentity($organizationId, $normalizedTests);
             }
 
             if ($normalizedComplaints !== null) {
@@ -351,6 +360,146 @@ final readonly class SaveMedicalClinicalCatalog
         return $normalized;
     }
 
+    /** @param list<array<string, mixed>> $tests
+     * @return list<array<string, mixed>>
+     */
+    private function normalizeFirstMainTestOrder(array $tests): array
+    {
+        $test35Index = null;
+        foreach ($tests as $index => &$test) {
+            if (($test['key'] ?? null) !== 'medical_test_035'
+                || ($test['is_active'] ?? false) !== true
+                || ($test['stage_configured'] ?? false) !== true) {
+                continue;
+            }
+
+            $test['catalog_set'] = 'main';
+            $test['default_in_session'] = true;
+            $test35Index = $index;
+        }
+        unset($test);
+
+        if ($test35Index === null) {
+            return $tests;
+        }
+
+        $mainIndexes = [];
+        foreach ($tests as $index => $test) {
+            if ($index === $test35Index
+                || ($test['is_active'] ?? false) !== true
+                || ($test['stage_configured'] ?? false) !== true
+                || ($test['catalog_set'] ?? null) !== 'main') {
+                continue;
+            }
+            $mainIndexes[] = $index;
+        }
+        usort($mainIndexes, static function (int $left, int $right) use ($tests): int {
+            $sortComparison = ((int) ($tests[$left]['sort_order'] ?? $left)) <=> ((int) ($tests[$right]['sort_order'] ?? $right));
+
+            return $sortComparison !== 0 ? $sortComparison : $left <=> $right;
+        });
+
+        $tests[$test35Index]['sort_order'] = 0;
+        foreach ($mainIndexes as $offset => $index) {
+            $tests[$index]['sort_order'] = $offset + 1;
+        }
+
+        return $tests;
+    }
+
+    /** @param list<array<string, mixed>> $tests */
+    private function synchronizeFirstCervicalTagIdentity(int $organizationId, array $tests): void
+    {
+        $test34 = collect($tests)->first(static fn (array $test): bool => (
+            ($test['key'] ?? null) === 'medical_test_034'
+            && ($test['stage_configured'] ?? false) === true
+        ));
+        if (! is_array($test34)) {
+            return;
+        }
+
+        $definition = MedicalTestDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->where('key', 'medical_test_034')
+            ->lockForUpdate()
+            ->first();
+        if (! $definition instanceof MedicalTestDefinition) {
+            return;
+        }
+
+        $configuration = $definition->catalogConfiguration();
+        $tagIds = $this->catalogOptionIds($configuration['tag_ids'] ?? []);
+        if ($tagIds === []) {
+            $tagNames = $this->catalogOptionValues($configuration['tag_names'] ?? []);
+            if ($tagNames !== []) {
+                $tagIds = MedicalProblemTag::query()
+                    ->where('organization_id', $organizationId)
+                    ->whereIn('name', $tagNames)
+                    ->orderBy('id')
+                    ->pluck('id')
+                    ->map(static fn (mixed $id): int => (int) $id)
+                    ->all();
+            }
+        }
+        if ($tagIds === []) {
+            return;
+        }
+
+        $tagsById = MedicalProblemTag::query()
+            ->where('organization_id', $organizationId)
+            ->whereIn('id', $tagIds)
+            ->get(['id', 'name'])
+            ->keyBy('id');
+        if ($tagsById->count() !== count($tagIds)) {
+            return;
+        }
+
+        $configuration['tag_ids'] = $tagIds;
+        $configuration['tag_names'] = array_map(
+            static fn (int $tagId): string => (string) $tagsById->get($tagId)->name,
+            $tagIds,
+        );
+        $definition->forceFill(['catalog_config' => $configuration])->save();
+    }
+
+    private function enforcePersistedFirstMainTestOrder(int $organizationId): void
+    {
+        $test35 = MedicalTestDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->where('key', 'medical_test_035')
+            ->where('is_active', true)
+            ->lockForUpdate()
+            ->first();
+        if (! $test35 instanceof MedicalTestDefinition) {
+            return;
+        }
+
+        $test35->forceFill([
+            'catalog_set' => 'main',
+            'default_in_session' => true,
+        ])->save();
+        $mainTests = MedicalTestDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->where('catalog_set', 'main')
+            ->where('is_active', true)
+            ->lockForUpdate()
+            ->get()
+            ->sortBy(static fn (MedicalTestDefinition $test): array => [
+                (int) $test->sort_order,
+                (int) $test->getKey(),
+            ])
+            ->reject(static fn (MedicalTestDefinition $test): bool => $test->key === 'medical_test_035')
+            ->prepend($test35)
+            ->values();
+
+        foreach ($mainTests as $index => $test) {
+            $test->forceFill(['sort_order' => 1000000 + $index])->save();
+        }
+        foreach ($mainTests as $index => $test) {
+            $test->forceFill(['sort_order' => $index])->save();
+        }
+    }
+
     /**
      * @param  array<string,mixed>  $raw
      * @return array{configured:bool,type:?MedicalTestType,catalog_set:?string,default_in_session:bool,configuration:array<string,mixed>,cause_links:list<array{cause_id:int,scope_key:?string}>}
@@ -393,7 +542,7 @@ final readonly class SaveMedicalClinicalCatalog
             $configuration = $raw[$field];
         }
         $configuration ??= [];
-        foreach (['rows', 'subtests', 'rules', 'help_text', 'safety_marker_text', 'default_subtests', 'measurement_units', 'movement_phases', 'knowledge', 'priority_options', 'movement_options', 'tone_options', 'finding_options', 'answer_options', 'violation_types', 'index_enabled', 'general_index_enabled', 'specialized_test_suggestion'] as $field) {
+        foreach (['rows', 'subtests', 'rules', 'help_text', 'safety_marker_text', 'default_subtests', 'measurement_units', 'movement_phases', 'knowledge', 'priority_options', 'movement_options', 'tone_options', 'finding_options', 'answer_options', 'violation_types', 'index_enabled', 'general_index_enabled', 'record_mode', 'entity_location_options', 'entity_type_options', 'entity_tor_options', 'tag_source', 'tag_names', 'tag_ids', 'hypothesis_enabled', 'staff_medication_note_enabled', 'specialized_test_suggestion'] as $field) {
             if (array_key_exists($field, $raw)) {
                 $configuration[$field] = $raw[$field];
             }
@@ -538,6 +687,9 @@ final readonly class SaveMedicalClinicalCatalog
             $normalized['specialized_test_suggestion'] = $this->normalizeSpecializedTestSuggestion(
                 $normalized['specialized_test_suggestion'],
             );
+        }
+        if (array_key_exists('tag_ids', $normalized)) {
+            $normalized['tag_ids'] = $this->normalizeTagIds($normalized['tag_ids']);
         }
         if ($defaultSubtests !== null) {
             $normalized['default_subtests'] = $defaultSubtests;
@@ -1300,6 +1452,219 @@ final readonly class SaveMedicalClinicalCatalog
         if ($validCount !== count($causeIds)) {
             throw ValidationException::withMessages(['causes' => 'Выберите причины только из справочника этой организации.']);
         }
+    }
+
+    /**
+     * @param list<array<string,mixed>> $tests
+     * @param list<array<string,mixed>>|null $problemTags
+     */
+    private function validateC1Contracts(int $organizationId, array $tests, ?array $problemTags): void
+    {
+        $expectedDirections = array_keys(MedicalStage1BCatalogPreset::violationDirections());
+        $expectedWaveCategories = array_keys(MedicalStage1BCatalogPreset::waveCategories());
+        $expectedFirstCervicalTags = array_values(MedicalStage1BCatalogPreset::firstCervicalTags());
+        $expectedEntityLocations = [
+            'Чакра 1',
+            'Чакра 2',
+            'Чакра 3',
+            'Чакра 4',
+            'Чакра 5',
+            'Чакра 6',
+            'Чакра 7',
+            'Тонкие тела',
+        ];
+
+        foreach ($tests as $test) {
+            if (($test['is_active'] ?? false) !== true) {
+                continue;
+            }
+            $key = (string) ($test['key'] ?? '');
+            if (! in_array($key, ['medical_test_033', 'medical_test_034', 'medical_test_035', 'medical_test_038'], true)) {
+                continue;
+            }
+            $configuration = is_array($test['catalog_config'] ?? null) ? $test['catalog_config'] : [];
+            $rows = is_array($configuration['rows'] ?? null) ? $configuration['rows'] : [];
+            $rowByKey = [];
+            foreach ($rows as $row) {
+                if (is_array($row) && filled($row['key'] ?? null)) {
+                    $rowByKey[(string) $row['key']] = $row;
+                }
+            }
+
+            if ($key === 'medical_test_033') {
+                if (($configuration['record_mode'] ?? null) !== 'entity_records') {
+                    $this->c1ContractError($key, 'record_mode', 'Выберите формат внутренних записей сущностей.');
+                }
+                $locations = $this->catalogOptionValues($configuration['entity_location_options'] ?? []);
+                if (array_diff($expectedEntityLocations, $locations) !== [] || count($locations) !== count($expectedEntityLocations)) {
+                    $this->c1ContractError($key, 'entity_location_options', 'Укажите все доступные места: чакры 1–7 и тонкие тела.');
+                }
+                if ($this->catalogOptionValues($configuration['entity_type_options'] ?? []) === []) {
+                    $this->c1ContractError($key, 'entity_type_options', 'Добавьте хотя бы один вид сущности в справочник.');
+                }
+                $torOptions = $this->catalogOptionValues($configuration['entity_tor_options'] ?? []);
+                if (array_diff(['R', 'L'], $torOptions) !== []) {
+                    $this->c1ContractError($key, 'entity_tor_options', 'Оставьте оба направления тор-вращения: вправо и влево.');
+                }
+            }
+
+            if ($key === 'medical_test_034') {
+                if (($configuration['tag_source'] ?? null) !== 'problem_tags') {
+                    $this->c1ContractError($key, 'tag_ids', 'Выберите существующий справочник категорий первого шейного позвонка.');
+                }
+                $tagIds = $this->catalogOptionIds($configuration['tag_ids'] ?? []);
+                if ($tagIds !== []) {
+                    if (count($tagIds) !== count($expectedFirstCervicalTags)) {
+                        $this->c1ContractError($key, 'tag_ids', 'Выберите все категории теста из существующего справочника.');
+                    }
+                    $availableTagIds = MedicalProblemTag::query()
+                        ->where('organization_id', $organizationId)
+                        ->whereIn('id', $tagIds)
+                        ->pluck('id')
+                        ->map(static fn (mixed $id): int => (int) $id)
+                        ->all();
+                    if (array_diff($tagIds, $availableTagIds) !== []) {
+                        $this->c1ContractError($key, 'tag_ids', 'В справочнике не хватает одной или нескольких категорий теста.');
+                    }
+                } else {
+                    $tagNames = $this->catalogOptionValues($configuration['tag_names'] ?? []);
+                    if (array_diff($expectedFirstCervicalTags, $tagNames) !== [] || count($tagNames) !== count($expectedFirstCervicalTags)) {
+                        $this->c1ContractError($key, 'tag_names', 'Выберите все утверждённые категории теста.');
+                    }
+                    $availableTagNames = $problemTags === null
+                        ? MedicalProblemTag::query()
+                            ->where('organization_id', $organizationId)
+                            ->where('is_active', true)
+                            ->whereIn('name', $expectedFirstCervicalTags)
+                            ->pluck('name')
+                            ->map(static fn (mixed $name): string => (string) $name)
+                            ->all()
+                        : collect($problemTags)
+                            ->filter(static fn (mixed $tag): bool => is_array($tag) && (bool) ($tag['is_active'] ?? false))
+                            ->map(static fn (array $tag): string => trim((string) ($tag['name'] ?? '')))
+                            ->filter()
+                            ->values()
+                            ->all();
+                    if (array_diff($expectedFirstCervicalTags, $availableTagNames) !== []) {
+                        $this->c1ContractError($key, 'tag_names', 'В справочнике не хватает одной или нескольких категорий теста.');
+                    }
+                }
+                if (($configuration['general_index_enabled'] ?? true) !== true
+                    || count($rowByKey) !== 1
+                    || ! isset($rowByKey['c1_tags'])
+                    || ($rowByKey['c1_tags']['input_mode'] ?? null) !== 'finding_list'
+                    || ($rowByKey['c1_tags']['finding_enabled'] ?? true) !== false
+                    || ($rowByKey['c1_tags']['answer_enabled'] ?? true) !== false
+                    || ($rowByKey['c1_tags']['tag_selection_enabled'] ?? false) !== true) {
+                    $this->c1ContractError($key, 'rows', 'Сохраните индекс 0–3 и отметки из утверждённого справочника.');
+                }
+            }
+
+            if ($key === 'medical_test_035') {
+                $this->validateC1AnswerRows($key, $rowByKey, $expectedDirections, 'Укажите все шесть направлений теста.');
+                if (($configuration['hypothesis_enabled'] ?? false) !== true) {
+                    $this->c1ContractError($key, 'hypothesis_enabled', 'Включите выбор одной или двух гипотез специалиста.');
+                }
+                if (($configuration['general_index_enabled'] ?? true) !== false) {
+                    $this->c1ContractError($key, 'general_index_enabled', 'Для этого теста общий индекс не используется.');
+                }
+            }
+
+            if ($key === 'medical_test_038') {
+                $this->validateC1AnswerRows($key, $rowByKey, $expectedWaveCategories, 'Укажите все 23 категории волнового теста.');
+                if (($configuration['staff_medication_note_enabled'] ?? false) !== true) {
+                    $this->c1ContractError($key, 'staff_medication_note_enabled', 'Включите внутреннюю запись специалиста о препаратах.');
+                }
+                if (($configuration['general_index_enabled'] ?? true) !== false) {
+                    $this->c1ContractError($key, 'general_index_enabled', 'Для этого теста общий индекс не используется.');
+                }
+                $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
+                if (($rules['evaluation_enabled'] ?? true) !== false) {
+                    $this->c1ContractError($key, 'rules', 'Автоматическая интерпретация для этого теста должна оставаться выключенной.');
+                }
+            }
+        }
+    }
+
+    /** @param array<string,array<string,mixed>> $rowByKey
+     * @param list<string> $expectedKeys
+     */
+    private function validateC1AnswerRows(string $testKey, array $rowByKey, array $expectedKeys, string $message): void
+    {
+        if (array_diff($expectedKeys, array_keys($rowByKey)) !== [] || count($rowByKey) !== count($expectedKeys)) {
+            $this->c1ContractError($testKey, 'rows', $message);
+        }
+        foreach ($expectedKeys as $rowKey) {
+            $row = $rowByKey[$rowKey] ?? [];
+            if (($row['input_mode'] ?? null) !== 'yesno') {
+                $this->c1ContractError($testKey, 'rows', 'Для каждой строки выберите ответ «Да или нет».');
+            }
+        }
+    }
+
+    /** @return list<string> */
+    private function catalogOptionValues(mixed $options): array
+    {
+        if (! is_array($options)) {
+            return [];
+        }
+
+        $values = [];
+        foreach ($options as $key => $option) {
+            $value = is_string($key) ? $key : $option;
+            if (is_array($option)) {
+                $value = $option['value'] ?? $option['key'] ?? $value;
+            }
+            if (is_scalar($value) && trim((string) $value) !== '') {
+                $values[] = trim((string) $value);
+            }
+        }
+
+        return array_values(array_unique($values));
+    }
+
+    /** @return list<int> */
+    private function catalogOptionIds(mixed $options): array
+    {
+        if (! is_array($options)) {
+            return [];
+        }
+
+        $ids = [];
+        foreach ($options as $option) {
+            if (! is_numeric($option) || (float) $option !== (float) (int) $option || (int) $option < 1) {
+                continue;
+            }
+            $ids[] = (int) $option;
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /** @return list<int> */
+    private function normalizeTagIds(mixed $value): array
+    {
+        if ($value === null || $value === '') {
+            return [];
+        }
+        if (! is_array($value)) {
+            throw ValidationException::withMessages(['tests' => 'Категории теста должны быть выбраны из существующего справочника.']);
+        }
+
+        $ids = [];
+        foreach ($value as $id) {
+            if (! is_numeric($id) || (float) $id !== (float) (int) $id || (int) $id < 1) {
+                throw ValidationException::withMessages(['tests' => 'Категории теста должны быть выбраны из существующего справочника.']);
+            }
+            $ids[] = (int) $id;
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    private function c1ContractError(string $testKey, string $field, string $message): never
+    {
+        throw ValidationException::withMessages(['tests.'.$testKey.'.'.$field => $message]);
     }
 
     /** @param list<array{cause_id:int,scope_key:?string}> $links */

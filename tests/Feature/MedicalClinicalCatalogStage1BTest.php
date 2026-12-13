@@ -33,14 +33,23 @@ final class MedicalClinicalCatalogStage1BTest extends TestCase
         $definitions = MedicalStage1BCatalogPreset::definitions();
         $definitions[0]['cause_ids'] = [$cause->getKey()];
 
-        app(SaveMedicalClinicalCatalog::class)->handle($admin, $definitions, [$cause->toArray()]);
+        app(SaveMedicalClinicalCatalog::class)->handle(
+            $admin,
+            $definitions,
+            [$cause->toArray()],
+            array_map(
+                static fn (array $tag): array => ['id' => null, ...$tag, 'is_active' => true],
+                MedicalStage1BCatalogPreset::c1ProblemTagDirectory(),
+            ),
+        );
 
         $catalog = app(MedicalClinicalCatalog::class);
-        self::assertCount(33, $catalog->catalogRows((int) $organization->getKey()));
+        self::assertCount(37, $catalog->catalogRows((int) $organization->getKey()));
         self::assertSame([
-            '1', '5', '6', '2', '3', '4', '7', '9.1', '36',
+            '35', '1', '5', '6', '2', '3', '4', '7', '9.1', '36',
         ], $catalog->defaultSessionSelection((int) $organization->getKey()));
         self::assertSame([
+            'medical_test_035',
             'medical_test_001',
             'medical_test_005',
             'medical_test_006',
@@ -122,7 +131,8 @@ final class MedicalClinicalCatalogStage1BTest extends TestCase
     public function test_stage_1b_catalog_accepts_an_empty_allowed_cause_list(): void
     {
         [$organization, $admin] = $this->fixture();
-        $definition = MedicalStage1BCatalogPreset::definitions()[30];
+        $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_031');
+        self::assertIsArray($definition);
         $definition['cause_ids'] = [];
 
         app(SaveMedicalClinicalCatalog::class)->handle($admin, [$definition], []);

@@ -341,6 +341,12 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
 
         return [
             Hidden::make($path('key'))->dehydrated(true),
+            Hidden::make($path('general_index_enabled'))->dehydrated(true),
+            Hidden::make($path('record_mode'))->dehydrated(true),
+            Hidden::make($path('entity_tor_options'))->dehydrated(true),
+            Hidden::make($path('tag_source'))->dehydrated(true),
+            Hidden::make($path('hypothesis_enabled'))->dehydrated(true),
+            Hidden::make($path('staff_medication_note_enabled'))->dehydrated(true),
             TextInput::make($path('name'))->label(__('Название теста'))->required()->maxLength(255),
             TextInput::make($path('section'))->label(__('Раздел'))->maxLength(255),
             Select::make($path('test_type'))
@@ -359,6 +365,57 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 ->multiple()
                 ->searchable()
                 ->helperText(__('Пустой список допустим, если причины ещё не настроены.')),
+            Section::make(__('Настройки новых тестов'))
+                ->description(__('Здесь указаны понятные условия, которые увидит специалист. Неполная настройка не включается в работе.'))
+                ->schema([
+                    Placeholder::make($path('c1_contract_status'))
+                        ->label(__('Состояние настройки'))
+                        ->content(fn (Get $get): string => self::c1ContractStatus(
+                            (string) $get($path('key')),
+                            [
+                                'rows' => $get($path('rows')),
+                                'tag_ids' => $get($path('tag_ids')),
+                                'entity_location_options' => $get($path('entity_location_options')),
+                                'entity_type_options' => $get($path('entity_type_options')),
+                            ],
+                        ))
+                        ->columnSpanFull(),
+                    TagsInput::make($path('entity_location_options'))
+                        ->label(__('Места для записи сущности'))
+                        ->placeholder(__('Добавьте место'))
+                        ->helperText(__('Используйте утверждённые места: чакры 1–7 и тонкие тела.'))
+                        ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_033')
+                        ->columnSpanFull(),
+                    TagsInput::make($path('entity_type_options'))
+                        ->label(__('Виды сущностей'))
+                        ->placeholder(__('Добавьте вид'))
+                        ->helperText(__('Этот внутренний справочник можно менять в CRM.'))
+                        ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_033')
+                        ->columnSpanFull(),
+                    Select::make($path('tag_ids'))
+                        ->label(__('Категории первого шейного позвонка'))
+                        ->options(fn (): array => self::c1ProblemTagOptions())
+                        ->multiple()
+                        ->searchable()
+                        ->helperText(__('Выберите категории из существующего справочника.'))
+                        ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_034')
+                        ->columnSpanFull(),
+                    Placeholder::make($path('violation_directions_summary'))
+                        ->label(__('Направления теста'))
+                        ->content(__('Механические, висцеральные, психосоматика, биохимические, энергетические и информационные. Специалист отметит до и после сеанса и выберет одну или две гипотезы.'))
+                        ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_035')
+                        ->columnSpanFull(),
+                    Placeholder::make($path('wave_categories_summary'))
+                        ->label(__('Категории волнового теста'))
+                        ->content(__('Доступны 23 категории с отметками «Да» или «Нет». Запись о препаратах остаётся внутренней и не создаёт назначения.'))
+                        ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_038')
+                        ->columnSpanFull(),
+                ])
+                ->columns(2)
+                ->collapsible()
+                ->collapsed(false)
+                ->visible(fn (Get $get): bool => in_array($get($path('key')), ['medical_test_033', 'medical_test_034', 'medical_test_035', 'medical_test_038'], true))
+                ->columnSpanFull(),
             Toggle::make($path('default_in_session'))
                 ->label(__('В наборе по умолчанию'))
                 ->visible(fn (Get $get): bool => ($get($path('catalog_set')) ?? null) === 'main')
@@ -435,6 +492,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 ->columnSpanFull(),
             Section::make(__('Правила и подсказки'))
                 ->schema([
+                    Hidden::make($path('rules.evaluation_enabled'))->dehydrated(true),
                     CheckboxList::make($path('rules.index_violation'))->label(__('Индексы, считающиеся нарушением'))->options([0 => '0 · норма', 1 => '1', 2 => '2', 3 => '3'])->columns(4),
                     Toggle::make($path('index_enabled'))->label(__('Показывать общий индекс 0–3'))->default(true),
                     TextInput::make($path('rules.energy_threshold'))->label(__('Порог энергетического показателя'))->numeric()->nullable(),
@@ -715,8 +773,8 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 ->color('gray')
                 ->authorize(fn (): bool => self::canAccess())
                 ->requiresConfirmation()
-                ->modalHeading(__('Подготовить 32 теста Stage 1B'))
-                ->modalDescription(__('Будет добавлен исходный безопасный набор из 32 настраиваемых тестов. Существующие тесты, причины и история сохранятся. Списки причин останутся пустыми, пока их не настроят через CRM.'))
+                ->modalHeading(__('Подготовить каталог Stage 1B'))
+                ->modalDescription(__('Будет добавлен исходный настраиваемый набор тестов. Тест 32 не используется. Существующие тесты, причины и история сохранятся.'))
                 ->visible(fn (): bool => self::canAccess() && ! $this->hasStage1BTests())
                 ->action(function (): void {
                     $actor = Auth::user();
@@ -736,11 +794,47 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                         $currentByKey[(string) $definition['key']] = $definition;
                     }
 
+                    $currentCauses = is_array($state['causes'] ?? null) ? $state['causes'] : [];
+                    $causeNames = collect($currentCauses)
+                        ->filter('is_array')
+                        ->map(static fn (array $cause): string => trim((string) ($cause['name'] ?? '')))
+                        ->filter()
+                        ->all();
+                    foreach (MedicalStage1BCatalogPreset::c1CauseDirectory() as $cause) {
+                        if (in_array($cause['name'], $causeNames, true)) {
+                            continue;
+                        }
+                        $currentCauses[] = [
+                            'id' => null,
+                            ...$cause,
+                            'synonyms' => null,
+                            'tooltip' => null,
+                            'moderation_status' => MedicalCauseDefinition::MODERATION_ACTIVE,
+                            'is_active' => true,
+                        ];
+                    }
+                    $currentTags = is_array($state['problem_tags'] ?? null) ? $state['problem_tags'] : [];
+                    $tagNames = collect($currentTags)
+                        ->filter('is_array')
+                        ->map(static fn (array $tag): string => trim((string) ($tag['name'] ?? '')))
+                        ->filter()
+                        ->all();
+                    foreach (MedicalStage1BCatalogPreset::c1ProblemTagDirectory() as $tag) {
+                        if (in_array($tag['name'], $tagNames, true)) {
+                            continue;
+                        }
+                        $currentTags[] = [
+                            'id' => null,
+                            ...$tag,
+                            'is_active' => true,
+                        ];
+                    }
+
                     app(SaveMedicalClinicalCatalog::class)->handle(
                         $actor,
                         array_values($currentByKey),
-                        is_array($state['causes'] ?? null) ? $state['causes'] : [],
-                        is_array($state['problem_tags'] ?? null) ? $state['problem_tags'] : [],
+                        $currentCauses,
+                        $currentTags,
                         is_array($state['complaints'] ?? null) ? $state['complaints'] : [],
                     );
                     $this->mount();
@@ -882,6 +976,10 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 if (str_starts_with($field, $prefix)) {
                     $aliases[$field] = 'selected_test.specialized_test_suggestion.'.substr($field, strlen($prefix));
                 }
+                if (preg_match('/^tests\.medical_test_(033|034|035|038)\.(.+)$/', $field, $matches) === 1
+                    && (string) ($state['selected_test']['key'] ?? $this->selectedTestKey) === 'medical_test_'.$matches[1]) {
+                    $aliases[$field] = 'selected_test.'.$matches[2];
+                }
             }
             $mapped = FormValidationFeedback::forForm($exception, aliases: $aliases);
             $this->form->fill($state);
@@ -903,6 +1001,9 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
     {
         return [
             Hidden::make('key')->default(fn (): string => $prefix.'_'.Str::lower(Str::random(10))),
+            Hidden::make('finding_enabled')->dehydrated(true),
+            Hidden::make('answer_enabled')->dehydrated(true),
+            Hidden::make('tag_selection_enabled')->dehydrated(true),
             TextInput::make('label')->label(__('Название строки'))->required()->maxLength(255),
             Select::make('side')
                 ->label(__('Сторона'))
@@ -1026,6 +1127,12 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             'feelings' => $feelings,
             'subtests' => $subtests,
             'index_enabled' => array_key_exists('index_enabled', $configuration) ? (bool) $configuration['index_enabled'] : true,
+            'general_index_enabled' => array_key_exists('general_index_enabled', $configuration) ? (bool) $configuration['general_index_enabled'] : true,
+            'record_mode' => $configuration['record_mode'] ?? null,
+            'entity_tor_options' => is_array($configuration['entity_tor_options'] ?? null) ? $configuration['entity_tor_options'] : [],
+            'tag_source' => $configuration['tag_source'] ?? null,
+            'hypothesis_enabled' => (bool) ($configuration['hypothesis_enabled'] ?? false),
+            'staff_medication_note_enabled' => (bool) ($configuration['staff_medication_note_enabled'] ?? false),
             'priority_options' => is_array($configuration['priority_options'] ?? null) ? array_values($configuration['priority_options']) : [],
             'movement_options' => is_array($configuration['movement_options'] ?? null) ? array_values($configuration['movement_options']) : [],
             'tone_options' => is_array($configuration['tone_options'] ?? null) ? array_values($configuration['tone_options']) : [],
@@ -1035,6 +1142,10 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             'movement_phases' => is_array($configuration['movement_phases'] ?? null) ? array_values($configuration['movement_phases']) : [],
             'violation_types' => is_array($configuration['violation_types'] ?? null) ? array_values($configuration['violation_types']) : [],
             'default_subtests' => is_array($configuration['default_subtests'] ?? null) ? array_values($configuration['default_subtests']) : [],
+            'entity_location_options' => is_array($configuration['entity_location_options'] ?? null) ? array_values($configuration['entity_location_options']) : [],
+            'entity_type_options' => is_array($configuration['entity_type_options'] ?? null) ? array_values($configuration['entity_type_options']) : [],
+            'tag_ids' => self::firstCervicalTagIds($configuration),
+            'tag_names' => is_array($configuration['tag_names'] ?? null) ? array_values($configuration['tag_names']) : [],
             'rules' => $rules,
             'specialized_test_suggestion' => self::suggestionFormState($configuration['specialized_test_suggestion'] ?? null),
             'help_text' => $configuration['help_text'] ?? ($configuration['tooltip'] ?? null),
@@ -1055,6 +1166,108 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 'sort_order' => $value->sort_order,
             ])->all(),
         ];
+    }
+
+    private static function c1ContractStatus(string $key, mixed $selectedTest): string
+    {
+        if (! is_array($selectedTest)) {
+            return __('Выберите тест для просмотра настройки.');
+        }
+
+        $configuration = $selectedTest;
+        $rows = is_array($configuration['rows'] ?? null) ? $configuration['rows'] : [];
+        $rowKeys = [];
+        foreach ($rows as $row) {
+            if (is_array($row) && filled($row['key'] ?? null)) {
+                $rowKeys[] = (string) $row['key'];
+            }
+        }
+
+        return match ($key) {
+            'medical_test_033' => self::c1EntityStatus($configuration),
+            'medical_test_034' => self::firstCervicalTagIds($configuration) !== []
+                && MedicalProblemTag::query()
+                    ->where('organization_id', app(OrganizationContext::class)->id())
+                    ->whereIn('id', self::firstCervicalTagIds($configuration))
+                    ->count() === count(MedicalStage1BCatalogPreset::firstCervicalTags())
+                ? __('Готово: выбраны категории существующего справочника.')
+                : __('Не готово: выберите все категории теста из справочника.'),
+            'medical_test_035' => array_diff(array_keys(MedicalStage1BCatalogPreset::violationDirections()), $rowKeys) === []
+                && count(array_intersect(array_keys(MedicalStage1BCatalogPreset::violationDirections()), $rowKeys)) === 6
+                && count($rowKeys) === 6
+                ? __('Готово: шесть направлений доступны до и после сеанса.')
+                : __('Не готово: должны быть настроены шесть направлений.'),
+            'medical_test_038' => array_diff(array_keys(MedicalStage1BCatalogPreset::waveCategories()), $rowKeys) === []
+                && count(array_intersect(array_keys(MedicalStage1BCatalogPreset::waveCategories()), $rowKeys)) === 23
+                && count($rowKeys) === 23
+                ? __('Готово: 23 категории доступны с ответом «Да» или «Нет».')
+                : __('Не готово: должны быть настроены все 23 категории.'),
+            default => '',
+        };
+    }
+
+    /** @param array<string,mixed> $configuration */
+    private static function c1EntityStatus(array $configuration): string
+    {
+        $locations = is_array($configuration['entity_location_options'] ?? null) ? $configuration['entity_location_options'] : [];
+        $types = is_array($configuration['entity_type_options'] ?? null) ? $configuration['entity_type_options'] : [];
+
+        $expectedLocations = [
+            'Чакра 1',
+            'Чакра 2',
+            'Чакра 3',
+            'Чакра 4',
+            'Чакра 5',
+            'Чакра 6',
+            'Чакра 7',
+            'Тонкие тела',
+        ];
+
+        return array_diff($expectedLocations, $locations) === [] && $types !== []
+            ? __('Готово: места и виды сущностей доступны специалисту.')
+            : __('Не готово: добавьте места и хотя бы один вид сущности.');
+    }
+
+    /** @param array<string, mixed> $configuration
+     * @return list<int>
+     */
+    private static function firstCervicalTagIds(array $configuration): array
+    {
+        $ids = is_array($configuration['tag_ids'] ?? null)
+            ? array_values(array_unique(array_filter(array_map('intval', $configuration['tag_ids']), static fn (int $id): bool => $id > 0)))
+            : [];
+        if ($ids !== []) {
+            return $ids;
+        }
+
+        $names = is_array($configuration['tag_names'] ?? null)
+            ? array_values(array_filter(array_map('strval', $configuration['tag_names'])))
+            : [];
+        if ($names === []) {
+            return [];
+        }
+
+        return MedicalProblemTag::query()
+            ->where('organization_id', app(OrganizationContext::class)->id())
+            ->whereIn('name', $names)
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->all();
+    }
+
+    /** @return array<string,string> */
+    private static function c1ProblemTagOptions(): array
+    {
+        return MedicalProblemTag::query()
+            ->where('organization_id', app(OrganizationContext::class)->id())
+            ->where('is_active', true)
+            ->where('group_name', 'Первый шейный позвонок')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->mapWithKeys(static fn (MedicalProblemTag $tag): array => [(int) $tag->getKey() => (string) $tag->name])
+            ->all();
     }
 
     /** @param list<MedicalTestType> $types
