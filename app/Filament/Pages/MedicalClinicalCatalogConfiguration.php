@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Support\FormValidationFeedback;
 use App\Filament\Support\LocalizedPage;
 use App\Models\User;
 use App\Modules\MedicalProfiles\Domain\Models\MedicalComplaintDefinition;
@@ -117,6 +118,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             ->orderBy('id')
             ->get()
             ->map(static fn (MedicalProblemTag $tag): array => [
+                'id' => $tag->getKey(),
                 'name' => $tag->name,
                 'group_name' => $tag->group_name,
                 'is_active' => $tag->is_active,
@@ -283,6 +285,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     Repeater::make('problem_tags')
                         ->label(__('Категории проблем'))
                         ->schema([
+                            Hidden::make('id')->dehydrated()->nullable(),
                             TextInput::make('name')->label(__('Название категории'))->live(onBlur: true)->required()->maxLength(255),
                             TextInput::make('group_name')->label(__('Группа'))->maxLength(255),
                             Toggle::make('is_active')->label(__('Активна'))->default(true),
@@ -447,6 +450,22 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     TagsInput::make($path('priority_options'))->label(__('Варианты приоритета'))->placeholder(__('Добавьте вариант')),
                     TagsInput::make($path('movement_options'))->label(__('Движения провокации'))->placeholder(__('Добавьте вариант движения')),
                     TagsInput::make($path('tone_options'))->label(__('Варианты тонуса'))->placeholder(__('Добавьте вариант тонуса')),
+                    Select::make($path('rules.hypotonia_criterion'))
+                        ->label(__('Отдельное значение гипотонуса'))
+                        ->options(fn (Get $get): array => self::toneCriterionOptions(
+                            $get($path('tone_options')),
+                            $get($path('rows')),
+                            $get($path('subtests')),
+                        ))
+                        ->searchable()
+                        ->live()
+                        ->nullable()
+                        ->helperText(__('Выбирайте только значение, которое методика отдельно подтверждает как гипотонус. Общие нарушения тонуса не подходят.'))
+                        ->visible(fn (Get $get): bool => self::toneCriterionOptions(
+                            $get($path('tone_options')),
+                            $get($path('rows')),
+                            $get($path('subtests')),
+                        ) !== []),
                     TagsInput::make($path('finding_options'))->label(__('Варианты находки'))->placeholder(__('Добавьте вариант находки')),
                     TagsInput::make($path('answer_options'))->label(__('Варианты ответа'))->placeholder(__('Добавьте вариант ответа')),
                     TagsInput::make($path('violation_types'))->label(__('Типы нарушения'))->placeholder(__('Добавьте тип нарушения')),
@@ -467,6 +486,66 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 ->columns(2)
                 ->collapsible()
                 ->collapsed()
+                ->columnSpanFull(),
+            Section::make(__('Предложение теста 30 по утверждённому правилу'))
+                ->description(__('Правило остаётся выключенным, пока в CRM не подтверждены все условия. Оно только показывает предложение специалисту и не изменяет результаты сеанса.'))
+                ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_030')
+                ->schema([
+                    Placeholder::make($path('specialized_test_suggestion_status'))
+                        ->label(__('Состояние правила'))
+                        ->content(fn (Get $get): string => self::suggestionStatus($get($path('specialized_test_suggestion'))))
+                        ->extraAttributes(['class' => 'text-gray-600'])
+                        ->columnSpanFull(),
+                    Toggle::make($path('specialized_test_suggestion.enabled'))
+                        ->label(__('Показывать предложение специалисту'))
+                        ->helperText(__('Включение доступно только для полного контракта с подтверждёнными источниками и обязательными областями.')),
+                    Select::make($path('specialized_test_suggestion.energy_source_test_key'))
+                        ->label(__('Источник низкого энергопотенциала'))
+                        ->options(fn (): array => self::suggestionTestOptions([MedicalTestType::T12]))
+                        ->searchable()
+                        ->live()
+                        ->nullable(),
+                    Select::make($path('specialized_test_suggestion.energy_phase'))
+                        ->label(__('Когда учитывать энергопотенциал'))
+                        ->options(['before' => __('До сеанса'), 'after' => __('После сеанса')])
+                        ->live()
+                        ->nullable(),
+                    TextInput::make($path('specialized_test_suggestion.energy_threshold'))
+                        ->label(__('Порог низкого энергопотенциала'))
+                        ->numeric()
+                        ->minValue(0)
+                        ->maxValue(1000)
+                        ->nullable(),
+                    Select::make($path('specialized_test_suggestion.hypotonia_source_test_keys'))
+                        ->label(__('Источники данных о гипотонусе'))
+                        ->options(fn (): array => self::suggestionTestOptions([MedicalTestType::T1, MedicalTestType::T8]))
+                        ->multiple()
+                        ->searchable()
+                        ->live()
+                        ->nullable(),
+                    Select::make($path('specialized_test_suggestion.hypotonia_required_row_keys'))
+                        ->label(__('Обязательные области гипотонуса'))
+                        ->options(fn (Get $get): array => self::suggestionRowOptions($get($path('specialized_test_suggestion.hypotonia_source_test_keys'))))
+                        ->multiple()
+                        ->searchable()
+                        ->helperText(__('Выберите каждую область, указанную в подтверждённой методике. Без полного списка правило не включится.'))
+                        ->nullable(),
+                    Select::make($path('specialized_test_suggestion.hypotonia_phase'))
+                        ->label(__('Когда учитывать данные о гипотонусе'))
+                        ->options(['before' => __('До сеанса'), 'after' => __('После сеанса')])
+                        ->live()
+                        ->nullable(),
+                    Select::make($path('specialized_test_suggestion.problem_tag_id'))
+                        ->label(__('Категория жалобы'))
+                        ->options(fn (): array => self::suggestionProblemTagOptions())
+                        ->searchable()
+                        ->live()
+                        ->nullable()
+                        ->helperText(__('Выберите существующую активную категорию из справочника.')),
+                ])
+                ->columns(2)
+                ->collapsible()
+                ->collapsed(false)
                 ->columnSpanFull(),
             Repeater::make($path('values'))
                 ->label(__('Допустимые значения'))
@@ -523,7 +602,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
     public function selectTest(?string $key): void
     {
         $state = $this->form->getState();
-        $tests = $this->testsForSave($state, $this->selectedTestKey);
+        $tests = $this->testsForSave($state, $this->editorKey($state));
         $selected = collect($tests)->first(fn (array $test): bool => ($test['key'] ?? null) === $key);
         $this->selectedTestKey = $key;
         $this->form->fill([
@@ -532,6 +611,17 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             'selected_test_key' => $key,
             'selected_test' => $selected,
         ]);
+    }
+
+    /** @param array<string, mixed> $state */
+    private function editorKey(array $state): ?string
+    {
+        $selected = $state['selected_test'] ?? null;
+        if (is_array($selected) && filled($selected['key'] ?? null)) {
+            return (string) $selected['key'];
+        }
+
+        return $this->selectedTestKey;
     }
 
     /** @param array<string, mixed> $state
@@ -777,13 +867,27 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
         $actor = Auth::user();
         abort_unless($actor instanceof User, 403);
         $state = $this->form->getState();
-        app(SaveMedicalClinicalCatalog::class)->handle(
-            $actor,
-            self::withTestOrder($this->testsForSave($state, $this->selectedTestKey)),
-            self::withOrder(is_array($state['causes'] ?? null) ? $state['causes'] : []),
-            self::withOrder(is_array($state['problem_tags'] ?? null) ? $state['problem_tags'] : []),
-            self::withOrder(is_array($state['complaints'] ?? null) ? $state['complaints'] : []),
-        );
+        try {
+            app(SaveMedicalClinicalCatalog::class)->handle(
+                $actor,
+                self::withTestOrder($this->testsForSave($state, $this->editorKey($state))),
+                self::withOrder(is_array($state['causes'] ?? null) ? $state['causes'] : []),
+                self::withOrder(is_array($state['problem_tags'] ?? null) ? $state['problem_tags'] : []),
+                self::withOrder(is_array($state['complaints'] ?? null) ? $state['complaints'] : []),
+            );
+        } catch (ValidationException $exception) {
+            $aliases = [];
+            foreach (array_keys($exception->errors()) as $field) {
+                $prefix = 'tests.specialized_test_suggestion.';
+                if (str_starts_with($field, $prefix)) {
+                    $aliases[$field] = 'selected_test.specialized_test_suggestion.'.substr($field, strlen($prefix));
+                }
+            }
+            $mapped = FormValidationFeedback::forForm($exception, aliases: $aliases);
+            $this->form->fill($state);
+            FormValidationFeedback::notifyValidation($mapped);
+            throw $mapped;
+        }
         Notification::make()->success()->title(__('Каталог сохранён'))->send();
     }
 
@@ -932,6 +1036,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             'violation_types' => is_array($configuration['violation_types'] ?? null) ? array_values($configuration['violation_types']) : [],
             'default_subtests' => is_array($configuration['default_subtests'] ?? null) ? array_values($configuration['default_subtests']) : [],
             'rules' => $rules,
+            'specialized_test_suggestion' => self::suggestionFormState($configuration['specialized_test_suggestion'] ?? null),
             'help_text' => $configuration['help_text'] ?? ($configuration['tooltip'] ?? null),
             'safety_marker_text' => $configuration['safety_marker_text'] ?? null,
             'knowledge' => [
@@ -949,6 +1054,255 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 'is_active' => (bool) $value->is_active,
                 'sort_order' => $value->sort_order,
             ])->all(),
+        ];
+    }
+
+    /** @param list<MedicalTestType> $types
+     * @return array<string, string>
+     */
+    private static function suggestionTestOptions(array $types): array
+    {
+        return app(MedicalClinicalCatalog::class)->catalogRows(app(OrganizationContext::class)->id())
+            ->filter(static fn (MedicalTestDefinition $test): bool => in_array($test->type(), $types, true))
+            ->mapWithKeys(static fn (MedicalTestDefinition $test): array => [
+                (string) $test->key => filled($test->section) ? $test->section.': '.$test->name : (string) $test->name,
+            ])
+            ->all();
+    }
+
+    /** @return array<string, string> */
+    private static function suggestionRowOptions(mixed $sourceKeys): array
+    {
+        if (! is_array($sourceKeys)) {
+            return [];
+        }
+        $sourceKeys = array_values(array_unique(array_filter(
+            array_map(static fn (mixed $key): string => trim((string) $key), $sourceKeys),
+            static fn (string $key): bool => $key !== '',
+        )));
+        if ($sourceKeys === []) {
+            return [];
+        }
+
+        $tests = MedicalTestDefinition::query()
+            ->where('organization_id', app(OrganizationContext::class)->id())
+            ->where('is_active', true)
+            ->whereIn('key', $sourceKeys)
+            ->get()
+            ->keyBy('key');
+        $options = [];
+        foreach ($sourceKeys as $sourceKey) {
+            $test = $tests->get($sourceKey);
+            if (! $test instanceof MedicalTestDefinition) {
+                continue;
+            }
+            $configuration = $test->catalogConfiguration();
+            foreach (is_array($configuration['rows'] ?? null) ? $configuration['rows'] : [] as $row) {
+                if (! is_array($row) || trim((string) ($row['key'] ?? '')) === '') {
+                    continue;
+                }
+                $rowKey = trim((string) $row['key']);
+                $label = trim((string) ($row['label'] ?? $row['name'] ?? $rowKey));
+                $options[$sourceKey.'|'.$rowKey] = $test->name.' · '.$label;
+            }
+            foreach (is_array($configuration['subtests'] ?? null) ? $configuration['subtests'] : [] as $subtest) {
+                if (! is_array($subtest)) {
+                    continue;
+                }
+                $subtestKey = trim((string) ($subtest['key'] ?? ''));
+                $subtestLabel = trim((string) ($subtest['label'] ?? $subtestKey));
+                if ($subtestKey === '') {
+                    continue;
+                }
+                foreach (['rows', 'provoking_points'] as $rowGroup) {
+                    foreach (is_array($subtest[$rowGroup] ?? null) ? $subtest[$rowGroup] : [] as $row) {
+                        if (! is_array($row) || trim((string) ($row['key'] ?? '')) === '') {
+                            continue;
+                        }
+                        $rowKey = trim((string) $row['key']);
+                        $label = trim((string) ($row['label'] ?? $row['name'] ?? $rowKey));
+                        $options[$sourceKey.'|'.$subtestKey.'.'.$rowKey] = $test->name.' · '.$subtestLabel.' · '.$label;
+                    }
+                }
+            }
+        }
+
+        return $options;
+    }
+
+    private static function suggestionStatus(mixed $value): string
+    {
+        $value = is_array($value) ? $value : [];
+        $missing = [];
+        if (! filled($value['energy_source_test_key'] ?? null)) {
+            $missing[] = 'источник низкого энергопотенциала';
+        }
+        if (! in_array($value['energy_phase'] ?? null, ['before', 'after'], true)) {
+            $missing[] = 'фаза энергопотенциала';
+        }
+        if (! is_numeric($value['energy_threshold'] ?? null)) {
+            $missing[] = 'порог низкого энергопотенциала';
+        }
+        $sourceKeys = is_array($value['hypotonia_source_test_keys'] ?? null)
+            ? array_values(array_filter($value['hypotonia_source_test_keys'], static fn (mixed $key): bool => is_string($key) && trim($key) !== ''))
+            : [];
+        if ($sourceKeys === []) {
+            $missing[] = 'источник данных о гипотонусе';
+        }
+        if (! in_array($value['hypotonia_phase'] ?? null, ['before', 'after'], true)) {
+            $missing[] = 'фаза гипотонуса';
+        }
+        $required = [];
+        foreach (is_array($value['hypotonia_required_row_keys'] ?? null) ? $value['hypotonia_required_row_keys'] : [] as $entry) {
+            if (! is_string($entry)) {
+                continue;
+            }
+            $parts = explode('|', trim($entry), 2);
+            if (count($parts) === 2 && trim($parts[0]) !== '' && trim($parts[1]) !== '') {
+                $required[trim($parts[0])][] = trim($parts[1]);
+            }
+        }
+        foreach ($sourceKeys as $sourceKey) {
+            if (($required[$sourceKey] ?? []) === []) {
+                $missing[] = 'все обязательные области гипотонуса';
+                break;
+            }
+        }
+        if (! filled($value['problem_tag_id'] ?? null)) {
+            $missing[] = 'категория жалобы';
+        } elseif (! MedicalProblemTag::query()
+            ->where('organization_id', app(OrganizationContext::class)->id())
+            ->whereKey((int) $value['problem_tag_id'])
+            ->where('is_active', true)
+            ->exists()) {
+            $missing[] = 'доступная категория жалобы';
+        }
+
+        $sourceDefinitions = MedicalTestDefinition::query()
+            ->where('organization_id', app(OrganizationContext::class)->id())
+            ->where('is_active', true)
+            ->whereIn('key', $sourceKeys)
+            ->get();
+        if ($sourceDefinitions->count() !== count(array_unique($sourceKeys))) {
+            $missing[] = 'доступные источники данных о гипотонусе';
+        }
+        foreach ($sourceDefinitions as $definition) {
+            $configuration = $definition->catalogConfiguration();
+            $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
+            $criterion = is_string($rules['hypotonia_criterion'] ?? null)
+                ? mb_strtolower(trim($rules['hypotonia_criterion']), 'UTF-8')
+                : '';
+            $availableCriteria = self::toneCriterionOptions(
+                $configuration['tone_options'] ?? null,
+                $configuration['rows'] ?? null,
+                $configuration['subtests'] ?? null,
+            );
+            $availableCriteria = array_map(static fn (string $value): string => mb_strtolower($value, 'UTF-8'), array_keys($availableCriteria));
+            if ($criterion === '' || ! in_array($criterion, $availableCriteria, true)) {
+                $missing[] = 'подтверждённое условие гипотонуса для «'.$definition->name.'»';
+            }
+        }
+
+        if ($missing !== []) {
+            $prefix = ($value['enabled'] ?? false) === true ? __('Нельзя включить.') : __('Пока выключено.');
+
+            return $prefix.' '.__('Не хватает: :items.', ['items' => implode(', ', array_values(array_unique($missing)))]);
+        }
+        if (($value['enabled'] ?? false) !== true) {
+            return __('Условия заполнены. Правило выключено и не будет показываться специалисту, пока его не включат.');
+        }
+
+        return __('Контракт заполнен. После сохранения сервер проверит соответствие источников, обязательных областей и сохранённых результатов методике.');
+    }
+
+    /** @return array<string, string> */
+    private static function toneCriterionOptions(mixed $toneOptions, mixed $rows, mixed $subtests): array
+    {
+        $options = [];
+        $add = static function (mixed $values) use (&$options): void {
+            if (! is_array($values)) {
+                return;
+            }
+            foreach ($values as $key => $label) {
+                $value = is_int($key) ? trim((string) $label) : trim((string) $key);
+                $display = self::toneCriterionLabel($value, is_int($key) ? (string) $label : (string) $label);
+                if ($value !== '' && $display !== null && ! in_array($display, $options, true)) {
+                    $options[$value] = $display;
+                }
+            }
+        };
+        $pending = [];
+        foreach ([$rows, $subtests] as $items) {
+            if (is_array($items)) {
+                foreach ($items as $item) {
+                    $pending[] = $item;
+                }
+            }
+        }
+        while ($pending !== []) {
+            $item = array_pop($pending);
+            if (! is_array($item)) {
+                continue;
+            }
+            $add($item['tone_options'] ?? null);
+            foreach (['rows', 'subtests'] as $group) {
+                if (! is_array($item[$group] ?? null)) {
+                    continue;
+                }
+                foreach ($item[$group] as $child) {
+                    $pending[] = $child;
+                }
+            }
+        }
+        $add($toneOptions);
+
+        return $options;
+    }
+
+    private static function toneCriterionLabel(string $value, string $label): ?string
+    {
+        return match (mb_strtolower($value, 'UTF-8')) {
+            'normal', 'норма' => __('Норма'),
+            'hypotone', 'гипотонус' => __('Гипотонус'),
+            'hypertone', 'гипертонус' => __('Гипертонус'),
+            'weakness', 'слабость' => __('Слабость'),
+            default => trim($label) !== '' && trim($label) !== $value ? trim($label) : null,
+        };
+    }
+
+    /** @return array<int, string> */
+    private static function suggestionProblemTagOptions(): array
+    {
+        return MedicalProblemTag::query()
+            ->where('organization_id', app(OrganizationContext::class)->id())
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'name', 'group_name'])
+            ->mapWithKeys(static fn (MedicalProblemTag $tag): array => [
+                (int) $tag->getKey() => filled($tag->group_name) ? $tag->group_name.': '.$tag->name : (string) $tag->name,
+            ])
+            ->all();
+    }
+
+    /** @return array<string, mixed> */
+    private static function suggestionFormState(mixed $value): array
+    {
+        $value = is_array($value) ? $value : [];
+
+        return [
+            'enabled' => (bool) ($value['enabled'] ?? false),
+            'energy_source_test_key' => $value['energy_source_test_key'] ?? null,
+            'energy_phase' => $value['energy_phase'] ?? null,
+            'energy_threshold' => $value['energy_threshold'] ?? null,
+            'hypotonia_source_test_keys' => is_array($value['hypotonia_source_test_keys'] ?? null)
+                ? array_values($value['hypotonia_source_test_keys'])
+                : [],
+            'hypotonia_required_row_keys' => is_array($value['hypotonia_required_row_keys'] ?? null)
+                ? array_values($value['hypotonia_required_row_keys'])
+                : [],
+            'hypotonia_phase' => $value['hypotonia_phase'] ?? null,
+            'problem_tag_id' => $value['problem_tag_id'] ?? null,
         ];
     }
 

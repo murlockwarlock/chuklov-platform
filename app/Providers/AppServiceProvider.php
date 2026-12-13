@@ -157,6 +157,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Ai\AiManager;
+use LogicException;
 use Psr\Http\Message\RequestInterface;
 
 class AppServiceProvider extends ServiceProvider
@@ -245,6 +246,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $this->guardAgainstProtectedTestDatabase();
+
         MedicalProfilePain::observe(AnalyticsClassificationSourceObserver::class);
         MedicalSessionPain::observe(AnalyticsClassificationSourceObserver::class);
         FeedbackSubmission::observe(AnalyticsClassificationSourceObserver::class);
@@ -314,5 +317,66 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(AiModelConfiguration::class, AiModelConfigurationPolicy::class);
         Gate::policy(AiEvalSuite::class, AiEvalSuitePolicy::class);
         Gate::policy(AiOrganizationSafetyControl::class, AiOrganizationSafetyControlPolicy::class);
+    }
+
+    private function guardAgainstProtectedTestDatabase(): void
+    {
+        if (! $this->isTestProcess()) {
+            return;
+        }
+
+        $connection = (string) config('database.default');
+        $database = $this->configuredDatabaseName($connection);
+
+        if ($database === null) {
+            throw new LogicException('Refusing to run tests when the database target cannot be determined.');
+        }
+
+        if (! str_starts_with($database, 'chuklov_staging')) {
+            return;
+        }
+
+        throw new LogicException('Refusing to run tests against a protected staging database.');
+    }
+
+    private function configuredDatabaseName(string $connection): ?string
+    {
+        $url = getenv('DB_URL');
+        if (! is_string($url) || trim($url) === '') {
+            $url = config("database.connections.{$connection}.url");
+        }
+
+        if (is_string($url) && trim($url) !== '') {
+            $parts = parse_url(trim($url));
+            $path = is_array($parts) ? ($parts['path'] ?? null) : null;
+
+            if (! is_string($path) || trim($path, '/') === '') {
+                return null;
+            }
+
+            return rawurldecode(ltrim($path, '/'));
+        }
+
+        $database = config("database.connections.{$connection}.database");
+
+        return is_string($database) && trim($database) !== '' ? trim($database) : null;
+    }
+
+    private function isTestProcess(): bool
+    {
+        if ($this->app->environment('testing')) {
+            return true;
+        }
+
+        $arguments = $_SERVER['argv'] ?? [];
+        if (! is_array($arguments)) {
+            return false;
+        }
+
+        $command = implode(' ', array_map(static fn (mixed $argument): string => (string) $argument, $arguments));
+
+        return str_contains($command, 'phpunit')
+            || str_contains($command, 'pest')
+            || str_contains($command, 'artisan test');
     }
 }

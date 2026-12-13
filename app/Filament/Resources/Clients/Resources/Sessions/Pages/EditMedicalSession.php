@@ -69,6 +69,7 @@ use App\Modules\Sessions\Application\RejectClinicalSessionAiDraft;
 use App\Modules\Sessions\Application\ReviewSessionPostureAiDraft;
 use App\Modules\Sessions\Application\SaveSessionRecommendationDraft;
 use App\Modules\Sessions\Application\SendSessionRecommendation;
+use App\Modules\Sessions\Application\SuggestSpecializedTest;
 use App\Modules\Sessions\Application\UpdateSession;
 use App\Modules\Sessions\Application\UploadSessionPhoto;
 use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
@@ -1923,6 +1924,16 @@ class EditMedicalSession extends LocalizedEditRecord
 
     public function form(Schema $schema): Schema
     {
+        $selectedProblemTagIds = $this->session()->pains()
+            ->with('problemTags')
+            ->get()
+            ->flatMap(static fn ($pain): array => $pain->problemTags->modelKeys())
+            ->all();
+        $problemTagOptions = app(MedicalProblemTagCatalog::class)->optionsForSelection(
+            app(OrganizationContext::class)->id(),
+            $selectedProblemTagIds,
+        );
+
         return $schema
             ->statePath('data')
             ->model($this->getRecord())
@@ -2164,10 +2175,9 @@ class EditMedicalSession extends LocalizedEditRecord
                                 ])->columnSpanFull(),
                                 Select::make('tag_ids')
                                     ->label(__('Категория проблемы'))
-                                    ->options(fn (Get $get): array => app(MedicalProblemTagCatalog::class)->optionsForSelection(app(OrganizationContext::class)->id(), (array) $get('tag_ids')))
+                                    ->options($problemTagOptions)
                                     ->multiple()
                                     ->searchable()
-                                    ->preload()
                                     ->live()
                                     ->helperText(fn (Get $get): string => self::problemTagHelperText($get('tag_ids')))
                                     ->hintAction(self::problemTagConfigurationAction()),
@@ -2195,6 +2205,11 @@ class EditMedicalSession extends LocalizedEditRecord
                                 ->visible(fn (): bool => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()) === [] && MedicalClinicalCatalogConfiguration::canAccess()),
                         ])->columnSpanFull(),
                         ClinicalTestProtocol::counters(),
+                        ClinicalTestProtocol::suggestedTest(fn () => app(SuggestSpecializedTest::class)->handle(
+                            actor: $this->actor(),
+                            session: $this->session(),
+                            client: $this->parentClient(),
+                        )),
                         ClinicalTestProtocol::addTest(),
                         ClinicalTestProtocol::field(),
                         Hidden::make('causes_manual_override')->default(false)->dehydrated(),

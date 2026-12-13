@@ -410,8 +410,10 @@ final readonly class MedicalSessionTestWriter
             ]));
         }
         $priorityRegions = $this->stringList($raw['priority_regions'] ?? $input['priority_regions'] ?? []);
+        $catalogVersion = $definition->catalogConfiguration()['version'] ?? null;
+        $payloadVersion = is_int($catalogVersion) && $catalogVersion > 0 ? $catalogVersion : 1;
         $payload = [
-            'version' => 1,
+            'version' => $payloadVersion,
             'type' => $type->value,
             'before' => $before ?? [],
             'after' => $after ?? [],
