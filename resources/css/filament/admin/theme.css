@@ -61,13 +61,13 @@
     color: rgb(148 163 184);
 }
 
-.fi-resource-services .services-table .fi-ta-table {
+.fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-table {
     table-layout: fixed;
 }
 
-.fi-resource-services .services-table .fi-ta-table .fi-ta-text {
+.fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-table .fi-ta-text {
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 }
 
 @media (min-width: 640px) {
@@ -90,7 +90,7 @@
         .fi-resource-ai-providers,
         .fi-resource-ai-prompts,
         .fi-resource-broadcast-campaigns
-    ) .fi-ta-table {
+    ):where(.fi-resource-list-records-page) .fi-ta-table {
         width: 100%;
         max-width: 100%;
         table-layout: fixed;
@@ -115,7 +115,7 @@
         .fi-resource-ai-providers,
         .fi-resource-ai-prompts,
         .fi-resource-broadcast-campaigns
-    ) .fi-ta-table .fi-ta-header-cell,
+    ):where(.fi-resource-list-records-page) .fi-ta-table .fi-ta-header-cell,
     :where(
         .fi-resource-clients,
         .fi-resource-services,
@@ -135,11 +135,11 @@
         .fi-resource-ai-providers,
         .fi-resource-ai-prompts,
         .fi-resource-broadcast-campaigns
-    ) .fi-ta-table .fi-ta-cell {
+    ):where(.fi-resource-list-records-page) .fi-ta-table .fi-ta-cell {
         min-width: 0;
         max-width: 100%;
-        overflow-wrap: anywhere;
-        word-break: break-word;
+        overflow-wrap: break-word;
+        word-break: normal;
         white-space: normal;
     }
 
@@ -162,7 +162,7 @@
         .fi-resource-ai-providers,
         .fi-resource-ai-prompts,
         .fi-resource-broadcast-campaigns
-    ) .fi-ta-table .fi-ta-cell:has(.fi-ta-actions),
+    ):where(.fi-resource-list-records-page) .fi-ta-table .fi-ta-cell:has(.fi-ta-actions),
     :where(
         .fi-resource-clients,
         .fi-resource-services,
@@ -182,7 +182,7 @@
         .fi-resource-ai-providers,
         .fi-resource-ai-prompts,
         .fi-resource-broadcast-campaigns
-    ) .fi-ta-table .fi-ta-actions-header-cell {
+    ):where(.fi-resource-list-records-page) .fi-ta-table .fi-ta-actions-header-cell {
         width: 13rem;
         min-width: 13rem;
     }
@@ -206,7 +206,7 @@
         .fi-resource-ai-providers,
         .fi-resource-ai-prompts,
         .fi-resource-broadcast-campaigns
-    ) .fi-ta-table .fi-ta-actions {
+    ):where(.fi-resource-list-records-page) .fi-ta-table .fi-ta-actions {
         width: 100%;
         min-width: 0;
         max-width: 100%;
@@ -234,7 +234,7 @@
         .fi-resource-ai-providers,
         .fi-resource-ai-prompts,
         .fi-resource-broadcast-campaigns
-    ) .fi-ta-table .fi-ta-actions > * {
+    ):where(.fi-resource-list-records-page) .fi-ta-table .fi-ta-actions > * {
         min-width: 0;
         max-width: 100%;
         flex: 0 1 auto;
@@ -259,23 +259,24 @@
         .fi-resource-ai-providers,
         .fi-resource-ai-prompts,
         .fi-resource-broadcast-campaigns
-    ) .fi-ta-table .fi-ta-actions .fi-btn {
-        overflow-wrap: anywhere;
-        white-space: normal;
+    ):where(.fi-resource-list-records-page) .fi-ta-table .fi-ta-actions .fi-btn {
+        overflow-wrap: normal;
+        word-break: normal;
+        white-space: nowrap;
     }
 
-    .fi-resource-clients .fi-ta-table .fi-ta-actions-header-cell {
+    .fi-resource-list-records-page.fi-resource-clients .fi-ta-table .fi-ta-actions-header-cell {
         width: 7rem;
         min-width: 7rem;
     }
 
-    .fi-resource-clients .fi-ta-table .fi-ta-cell:has(.fi-ta-actions) {
+    .fi-resource-list-records-page.fi-resource-clients .fi-ta-table .fi-ta-cell:has(.fi-ta-actions) {
         width: 7rem;
         min-width: 7rem;
         padding-inline: 0.5rem;
     }
 
-    .fi-resource-clients .fi-ta-table .fi-ta-cell:has(.fi-ta-actions) > .fi-ta-actions {
+    .fi-resource-list-records-page.fi-resource-clients .fi-ta-table .fi-ta-cell:has(.fi-ta-actions) > .fi-ta-actions {
         display: inline-flex;
         width: 4.75rem;
         min-width: 4.75rem;
@@ -283,27 +284,27 @@
     }
 }
 
-.fi-resource-services .services-table .fi-ta-table .fi-ta-cell:has(.fi-ta-actions),
-.fi-resource-services .services-table .fi-ta-table .fi-ta-actions-header-cell {
+.fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-table .fi-ta-cell:has(.fi-ta-actions),
+.fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-table .fi-ta-actions-header-cell {
     min-width: 0;
 }
 
-.fi-resource-broadcast-campaigns .fi-ta-table {
+.fi-resource-list-records-page.fi-resource-broadcast-campaigns .fi-ta-table {
     table-layout: fixed;
 }
 
-.fi-resource-broadcast-campaigns .fi-ta-table .fi-ta-header-cell,
-.fi-resource-broadcast-campaigns .fi-ta-table .fi-ta-cell {
+.fi-resource-list-records-page.fi-resource-broadcast-campaigns .fi-ta-table .fi-ta-header-cell,
+.fi-resource-list-records-page.fi-resource-broadcast-campaigns .fi-ta-table .fi-ta-cell {
     width: auto !important;
     min-width: 0;
     max-width: 100%;
-    overflow-wrap: anywhere;
-    word-break: break-word;
+    overflow-wrap: break-word;
+    word-break: normal;
     white-space: normal;
 }
 
-.fi-resource-broadcast-campaigns .fi-ta-table .fi-ta-cell:has(.fi-ta-actions),
-.fi-resource-broadcast-campaigns .fi-ta-table .fi-ta-actions-header-cell {
+.fi-resource-list-records-page.fi-resource-broadcast-campaigns .fi-ta-table .fi-ta-cell:has(.fi-ta-actions),
+.fi-resource-list-records-page.fi-resource-broadcast-campaigns .fi-ta-table .fi-ta-actions-header-cell {
     width: 9rem !important;
     min-width: 9rem;
 }
@@ -327,37 +328,37 @@
     .fi-resource-ai-providers,
     .fi-resource-ai-prompts,
     .fi-resource-broadcast-campaigns
-) .fi-ta-table .fi-ta-actions {
+):where(.fi-resource-list-records-page) .fi-ta-table .fi-ta-actions {
     justify-content: flex-end;
 }
 
 @media (min-width: 1280px) {
-    .fi-resource-services .services-table .fi-ta-header-cell-name,
-    .fi-resource-services .services-table .fi-ta-cell-name {
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-header-cell-name,
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-cell-name {
         width: 17% !important;
     }
 
-    .fi-resource-services .services-table .fi-ta-header-cell-summary,
-    .fi-resource-services .services-table .fi-ta-cell-summary {
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-header-cell-summary,
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-cell-summary {
         width: 25% !important;
     }
 
-    .fi-resource-services .services-table .fi-ta-header-cell-catalog-type,
-    .fi-resource-services .services-table .fi-ta-cell-catalog-type,
-    .fi-resource-services .services-table .fi-ta-header-cell-duration-minutes,
-    .fi-resource-services .services-table .fi-ta-cell-duration-minutes,
-    .fi-resource-services .services-table .fi-ta-header-cell-price-minor,
-    .fi-resource-services .services-table .fi-ta-cell-price-minor {
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-header-cell-catalog-type,
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-cell-catalog-type,
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-header-cell-duration-minutes,
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-cell-duration-minutes,
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-header-cell-price-minor,
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-cell-price-minor {
         width: 9% !important;
     }
 
-    .fi-resource-services .services-table .fi-ta-header-cell-is-active,
-    .fi-resource-services .services-table .fi-ta-cell-is-active {
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-header-cell-is-active,
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-cell-is-active {
         width: 11% !important;
     }
 
-    .fi-resource-services .services-table .fi-ta-actions-header-cell,
-    .fi-resource-services .services-table .fi-ta-cell:has(.fi-ta-actions) {
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-actions-header-cell,
+    .fi-resource-list-records-page.fi-resource-services .services-table .fi-ta-cell:has(.fi-ta-actions) {
         width: 20% !important;
     }
 }
