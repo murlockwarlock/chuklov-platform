@@ -95,9 +95,20 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
             'is_active' => true,
             'sort_order' => 1,
         ]);
+        $definitions = MedicalStage1BCatalogPreset::definitions();
+        $sourceDefinitionIndex = array_search('medical_test_006', array_column($definitions, 'key'), true);
+        if (! is_int($sourceDefinitionIndex)) {
+            self::fail('The source test is missing from the catalog preset.');
+        }
+        $definitions[$sourceDefinitionIndex]['configuration']['tone_options']['hypotone'] = 'Гипотонус';
+        foreach ($definitions[$sourceDefinitionIndex]['configuration']['rows'] as $rowIndex => $row) {
+            $definitions[$sourceDefinitionIndex]['configuration']['rows'][$rowIndex]['tone_options']['hypotone'] = 'Гипотонус';
+        }
+        $definitions[$sourceDefinitionIndex]['configuration']['rules']['hypotonia_criterion'] = 'hypotone';
+
         app(SaveMedicalClinicalCatalog::class)->handle(
             $admin,
-            MedicalStage1BCatalogPreset::definitions(),
+            $definitions,
             [],
             [['id' => $tag->getKey(), 'name' => $tag->name, 'group_name' => $tag->group_name, 'is_active' => true, 'sort_order' => 1]],
             [],
@@ -115,7 +126,6 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         if (! is_int($sourceIndex)) {
             self::fail('The source test is missing from the catalog form state.');
         }
-        $tests[$sourceIndex]['rules']['hypotonia_criterion'] = 'weakness';
         $source = $tests[$sourceIndex];
         $requiredRows = collect(is_array($source['rows'] ?? null) ? $source['rows'] : [])
             ->map(static fn (array $row): string => 'medical_test_006|'.(string) ($row['key'] ?? ''))
