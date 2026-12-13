@@ -112,8 +112,8 @@ final class MedicalC1TestsRegressionTest extends TestCase
                     'sort_order' => 0,
                 ]],
             ],
-            [],
-        ]);
+            ],
+        []);
 
         self::assertSame([
             'medical_test_035',
