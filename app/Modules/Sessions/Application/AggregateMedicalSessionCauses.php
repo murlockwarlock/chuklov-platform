@@ -10,55 +10,107 @@ final readonly class AggregateMedicalSessionCauses
      */
     public function handle(array $testResults): array
     {
-        $summary = [];
+        return $this->aggregate(
+            testResults: $testResults,
+            valueKeys: ['cause_ids'],
+            primaryKeys: ['primary_cause_id', 'primary_cause_ids'],
+            outputKey: 'cause_id',
+            primaryFirst: true,
+        );
+    }
 
-        foreach ($testResults as $test) {
+    /**
+     * Counts a cause or tag once per unique test definition in the current
+     * session snapshot. Repeated selections in phases or rows, repeated saves,
+     * and duplicate form rows do not increase the count.
+     *
+     * @param  array<int, mixed>  $testResults
+     * @return list<array{tag_id:int,test_count:int,is_primary:bool}>
+     */
+    public function tags(array $testResults): array
+    {
+        return $this->aggregate(
+            testResults: $testResults,
+            valueKeys: ['tag_ids', 'global_tag_ids', 'selected_tag_ids', 'tag_keys'],
+            primaryKeys: ['primary_tag_id', 'primary_tag_ids'],
+            outputKey: 'tag_id',
+            primaryFirst: false,
+        );
+    }
+
+    /**
+     * @param  array<int, mixed>  $testResults
+     * @param  list<string>  $valueKeys
+     * @param  list<string>  $primaryKeys
+     * @return list<array{cause_id:int,test_count:int,is_primary:bool}|array{tag_id:int,test_count:int,is_primary:bool}>
+     */
+    private function aggregate(array $testResults, array $valueKeys, array $primaryKeys, string $outputKey, bool $primaryFirst): array
+    {
+        $buckets = [];
+        foreach (array_values($testResults) as $index => $test) {
             if (! is_array($test)) {
                 continue;
             }
+            $testId = is_numeric($test['test_id'] ?? null) ? (int) $test['test_id'] : 0;
+            $bucketKey = $testId > 0 ? 'test:'.$testId : 'row:'.$index;
+            $buckets[$bucketKey][] = $test;
+        }
 
-            $causeIds = [];
-            $primaryIds = [];
-            $walk = function (mixed $value, ?string $key = null) use (&$walk, &$causeIds, &$primaryIds): void {
-                if ($key === 'cause_ids') {
-                    foreach (is_array($value) ? $value : [$value] as $id) {
-                        if (is_numeric($id) && (int) $id > 0) {
-                            $causeIds[(int) $id] = true;
+        $summary = [];
+        foreach ($buckets as $bucket) {
+            $values = [];
+            $primaryValues = [];
+            foreach ($bucket as $test) {
+                $walk = function (mixed $value, ?string $key = null) use (&$walk, &$values, &$primaryValues, $valueKeys, $primaryKeys): void {
+                    if ($key !== null && in_array($key, $valueKeys, true)) {
+                        foreach (is_array($value) ? $value : [$value] as $id) {
+                            if (is_numeric($id) && (int) $id > 0) {
+                                $values[(int) $id] = true;
+                            }
+                        }
+
+                        return;
+                    }
+                    if ($key !== null && in_array($key, $primaryKeys, true)) {
+                        foreach (is_array($value) ? $value : [$value] as $id) {
+                            if (is_numeric($id) && (int) $id > 0) {
+                                $primaryValues[(int) $id] = true;
+                            }
+                        }
+
+                        return;
+                    }
+                    if (is_array($value)) {
+                        foreach ($value as $childKey => $child) {
+                            $walk($child, is_string($childKey) ? $childKey : null);
                         }
                     }
-
-                    return;
-                }
-                if ($key === 'primary_cause_id') {
-                    if (is_numeric($value) && (int) $value > 0) {
-                        $primaryIds[(int) $value] = true;
-                    }
-
-                    return;
-                }
-                if (is_array($value)) {
-                    foreach ($value as $childKey => $child) {
-                        $walk($child, is_string($childKey) ? $childKey : null);
+                };
+                $walk($test['structured'] ?? $test['structured_payload'] ?? $test);
+                foreach ($valueKeys as $valueKey) {
+                    if (array_key_exists($valueKey, $test)) {
+                        $walk($test[$valueKey], $valueKey);
                     }
                 }
-            };
-            $walk($test['structured'] ?? $test['structured_payload'] ?? $test);
-            $walk(['cause_ids' => $test['cause_ids'] ?? []]);
+            }
 
-            foreach (array_keys($causeIds) as $causeId) {
-                $summary[$causeId] ??= ['cause_id' => $causeId, 'test_count' => 0, 'is_primary' => false];
-                $summary[$causeId]['test_count']++;
-                if (isset($primaryIds[$causeId])) {
-                    $summary[$causeId]['is_primary'] = true;
+            foreach (array_keys($values) as $valueId) {
+                $summary[$valueId] ??= [$outputKey => $valueId, 'test_count' => 0, 'is_primary' => false];
+                $summary[$valueId]['test_count']++;
+                if (isset($primaryValues[$valueId])) {
+                    $summary[$valueId]['is_primary'] = true;
                 }
             }
         }
 
-        usort($summary, static function (array $left, array $right): int {
-            return [(int) $right['is_primary'], $right['test_count'], $left['cause_id']]
-                <=> [(int) $left['is_primary'], $left['test_count'], $right['cause_id']];
+        usort($summary, static function (array $left, array $right) use ($outputKey, $primaryFirst): int {
+            $leftPrimary = $primaryFirst ? (int) $left['is_primary'] : 0;
+            $rightPrimary = $primaryFirst ? (int) $right['is_primary'] : 0;
+
+            return [$rightPrimary, $right['test_count'], $left[$outputKey]]
+                <=> [$leftPrimary, $left['test_count'], $right[$outputKey]];
         });
 
-        return $summary;
+        return array_values($summary);
     }
 }

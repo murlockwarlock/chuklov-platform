@@ -288,6 +288,12 @@ final readonly class ImportMedicalClinicalCatalogCsv
         $activeHeader = $this->optionalHeader($rows, ['активна', 'активен', 'active']);
         $orderHeader = $this->optionalHeader($rows, ['порядок', 'order', 'sort order']);
         $bindingsHeader = $section === 'causes' ? $this->optionalHeader($rows, ['привязки', 'привязка', 'bindings', 'binding']) : null;
+        $directionHeader = $section === 'problem_tags'
+            ? $this->optionalHeader($rows, ['направление', 'направление теста 35', 'direction'])
+            : null;
+        $globalHeader = $section === 'problem_tags'
+            ? $this->optionalHeader($rows, ['глобальный', 'глобальная', 'global', 'global tag'])
+            : null;
         $existingByName = collect($existing)
             ->keyBy(fn (array $row): string => $this->nameKey((string) ($row['name'] ?? '')));
         $seen = [];
@@ -307,6 +313,12 @@ final readonly class ImportMedicalClinicalCatalogCsv
                 'group_name' => $groupHeader === null ? (is_array($current) ? ($current['group_name'] ?? null) : null) : $this->nullable($row[$groupHeader] ?? null),
                 'is_active' => $this->boolean($row[$activeHeader ?? ''] ?? null, is_array($current) ? (bool) ($current['is_active'] ?? true) : true),
                 'sort_order' => $this->integer($row[$orderHeader ?? ''] ?? null, $index),
+                'is_global' => $section === 'problem_tags'
+                    ? $this->boolean($row[$globalHeader ?? ''] ?? null, is_array($current) ? (bool) ($current['is_global'] ?? false) : false)
+                    : false,
+                'direction_key' => $section === 'problem_tags'
+                    ? $this->direction($row[$directionHeader ?? ''] ?? null, is_array($current) ? ($current['direction_key'] ?? null) : null)
+                    : null,
                 'synonyms' => is_array($current) && is_array($current['synonyms'] ?? null) ? $current['synonyms'] : [],
                 'tooltip' => is_array($current) ? ($current['tooltip'] ?? null) : null,
                 'moderation_status' => is_array($current) ? ($current['moderation_status'] ?? MedicalCauseDefinition::MODERATION_ACTIVE) : MedicalCauseDefinition::MODERATION_ACTIVE,
@@ -372,7 +384,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
             ])->all();
     }
 
-    /** @return array<int, array{name:string,group_name:?string,is_active:bool,sort_order:int}> */
+    /** @return array<int, array{id:int,name:string,group_name:?string,is_global:bool,direction_key:?string,is_active:bool,sort_order:int}> */
     private function existingProblemTags(int $organizationId): array
     {
         return MedicalProblemTag::query()
@@ -381,8 +393,11 @@ final readonly class ImportMedicalClinicalCatalogCsv
             ->orderBy('id')
             ->get()
             ->map(static fn (MedicalProblemTag $tag): array => [
+                'id' => (int) $tag->getKey(),
                 'name' => (string) $tag->name,
                 'group_name' => $tag->group_name,
+                'is_global' => (bool) $tag->is_global,
+                'direction_key' => $tag->direction_key,
                 'is_active' => (bool) $tag->is_active,
                 'sort_order' => (int) $tag->sort_order,
             ])->all();
@@ -464,6 +479,26 @@ final readonly class ImportMedicalClinicalCatalogCsv
         }
 
         throw ValidationException::withMessages(['file' => 'В CSV-файле найдена неизвестная отметка активности или нарушения.']);
+    }
+
+    private function direction(?string $value, mixed $default): ?string
+    {
+        $value = trim((string) $value);
+        if ($value === '') {
+            return $default === null || trim((string) $default) === '' ? null : (string) $default;
+        }
+
+        $directions = MedicalStage1BCatalogPreset::violationDirections();
+        if (array_key_exists($value, $directions)) {
+            return $value;
+        }
+        foreach ($directions as $key => $label) {
+            if (mb_strtolower($label) === mb_strtolower($value)) {
+                return $key;
+            }
+        }
+
+        throw ValidationException::withMessages(['file' => 'В CSV-файле указано неизвестное направление тега.']);
     }
 
     private function integer(?string $value, int $default): int

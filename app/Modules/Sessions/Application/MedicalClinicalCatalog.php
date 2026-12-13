@@ -224,6 +224,165 @@ final class MedicalClinicalCatalog
     }
 
     /** @return array<int, string> */
+    public function problemTagDirectoryOptions(int $organizationId, array $selectedIds = []): array
+    {
+        $selectedIds = $this->positiveIds($selectedIds);
+
+        return MedicalProblemTag::query()
+            ->where('organization_id', $organizationId)
+            ->where(function ($query) use ($selectedIds): void {
+                $query->where('is_active', true);
+                if ($selectedIds !== []) {
+                    $query->orWhereIn('id', $selectedIds);
+                }
+            })
+            ->orderByDesc('is_active')
+            ->orderBy('is_global', 'desc')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'name', 'group_name', 'is_active', 'is_global', 'direction_key'])
+            ->mapWithKeys(fn (MedicalProblemTag $tag): array => [
+                (int) $tag->getKey() => $this->problemTagLabel($tag),
+            ])
+            ->all();
+    }
+
+    /** @return array<int, string> */
+    public function problemTagOptionsForTest(
+        int $organizationId,
+        array $configuredIds = [],
+        array $configuredNames = [],
+        array $selectedIds = [],
+    ): array {
+        $configuredIds = $this->positiveIds($configuredIds);
+        $selectedIds = $this->positiveIds($selectedIds);
+        $configuredNames = array_values(array_filter(array_map(static fn (mixed $name): string => trim((string) $name), $configuredNames)));
+
+        if ($configuredIds === [] && $configuredNames === []) {
+            return [];
+        }
+
+        return MedicalProblemTag::query()
+            ->where('organization_id', $organizationId)
+            ->where('is_global', false)
+            ->where(function ($query) use ($configuredIds, $configuredNames, $selectedIds): void {
+                if ($configuredIds !== []) {
+                    $query->whereIn('id', $configuredIds);
+                }
+                if ($configuredNames !== []) {
+                    $query->orWhereIn('name', $configuredNames);
+                }
+                if ($selectedIds !== []) {
+                    $query->orWhereIn('id', $selectedIds);
+                }
+            })
+            ->where(function ($query) use ($selectedIds): void {
+                $query->where('is_active', true);
+                if ($selectedIds !== []) {
+                    $query->orWhereIn('id', $selectedIds);
+                }
+            })
+            ->orderByDesc('is_active')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'name', 'group_name', 'is_active', 'is_global', 'direction_key'])
+            ->mapWithKeys(fn (MedicalProblemTag $tag): array => [
+                (int) $tag->getKey() => $this->problemTagLabel($tag),
+            ])
+            ->all();
+    }
+
+    /** @return array<int, string> */
+    public function globalProblemTagOptions(int $organizationId, array $selectedIds = []): array
+    {
+        $selectedIds = $this->positiveIds($selectedIds);
+
+        return MedicalProblemTag::query()
+            ->where('organization_id', $organizationId)
+            ->where('is_global', true)
+            ->where(function ($query) use ($selectedIds): void {
+                $query->where('is_active', true);
+                if ($selectedIds !== []) {
+                    $query->orWhereIn('id', $selectedIds);
+                }
+            })
+            ->orderByDesc('is_active')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'name', 'group_name', 'is_active', 'is_global', 'direction_key'])
+            ->mapWithKeys(fn (MedicalProblemTag $tag): array => [
+                (int) $tag->getKey() => $this->problemTagLabel($tag),
+            ])
+            ->all();
+    }
+
+    /** @return array<int, string> */
+    public function problemTagSearchOptions(int $organizationId, string $search, array $selectedIds = []): array
+    {
+        $selectedIds = $this->positiveIds($selectedIds);
+        $search = trim($search);
+
+        return MedicalProblemTag::query()
+            ->where('organization_id', $organizationId)
+            ->where(function ($query) use ($selectedIds): void {
+                $query->where('is_active', true);
+                if ($selectedIds !== []) {
+                    $query->orWhereIn('id', $selectedIds);
+                }
+            })
+            ->when($search !== '', static function ($query) use ($search): void {
+                $query->where(static function ($query) use ($search): void {
+                    $query
+                        ->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%'])
+                        ->orWhereRaw('LOWER(COALESCE(group_name, \'\')) LIKE ?', ['%'.mb_strtolower($search).'%']);
+                });
+            })
+            ->orderByDesc('is_global')
+            ->orderByDesc('is_active')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->limit(50)
+            ->get(['id', 'name', 'group_name', 'is_active', 'is_global', 'direction_key'])
+            ->mapWithKeys(fn (MedicalProblemTag $tag): array => [
+                (int) $tag->getKey() => $this->problemTagLabel($tag),
+            ])
+            ->all();
+    }
+
+    /** @return array<int, array{id:int,name:string,is_global:bool,is_active:bool,direction_key:?string}> */
+    public function problemTagMetadata(int $organizationId, array $ids): array
+    {
+        return MedicalProblemTag::query()
+            ->where('organization_id', $organizationId)
+            ->whereIn('id', $this->positiveIds($ids))
+            ->get(['id', 'name', 'is_global', 'is_active', 'direction_key'])
+            ->mapWithKeys(static fn (MedicalProblemTag $tag): array => [(int) $tag->getKey() => [
+                'id' => (int) $tag->getKey(),
+                'name' => (string) $tag->name,
+                'is_global' => (bool) $tag->is_global,
+                'is_active' => (bool) $tag->is_active,
+                'direction_key' => $tag->direction_key === null ? null : (string) $tag->direction_key,
+            ]])
+            ->all();
+    }
+
+    /** @return list<int> */
+    public function problemTagIdsByNames(int $organizationId, array $names): array
+    {
+        $names = array_values(array_filter(array_map(static fn (mixed $name): string => trim((string) $name), $names)));
+        if ($names === []) {
+            return [];
+        }
+
+        return MedicalProblemTag::query()
+            ->where('organization_id', $organizationId)
+            ->whereIn('name', $names)
+            ->pluck('id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->all();
+    }
+
+    /** @return array<int, string> */
     public function testOptions(int $organizationId): array
     {
         return $this->testProtocolRows($organizationId)
@@ -486,5 +645,32 @@ final class MedicalClinicalCatalog
     public static function causeDisplayName(string $name): string
     {
         return mb_strtolower(trim($name)) === 'ии' ? 'ИИ (искусственный интеллект)' : $name;
+    }
+
+    private function problemTagLabel(MedicalProblemTag $tag): string
+    {
+        $label = filled($tag->group_name) ? $tag->group_name.': '.$tag->name : (string) $tag->name;
+        $direction = MedicalStage1BCatalogPreset::violationDirections()[(string) $tag->direction_key] ?? null;
+        if ($direction !== null) {
+            $label .= ' · '.$direction;
+        }
+        if (! $tag->is_active) {
+            $label .= ' ('.__('неактивен').')';
+        }
+
+        return $label;
+    }
+
+    /** @return list<int> */
+    private function positiveIds(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map(static fn (mixed $id): int => is_numeric($id) ? (int) $id : 0, $value),
+            static fn (int $id): bool => $id > 0,
+        )));
     }
 }

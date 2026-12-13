@@ -13,6 +13,8 @@ final readonly class MedicalSessionRootCauseData
         public ?string $region = null,
         /** @var list<int> */
         public array $influences = [],
+        public ?int $tagId = null,
+        public ?string $tagName = null,
     ) {}
 
     /** @return array<string, mixed> */
@@ -21,6 +23,8 @@ final readonly class MedicalSessionRootCauseData
         return [
             'cause_id' => $this->causeId,
             'cause_name' => $this->causeName,
+            'tag_id' => $this->tagId,
+            'tag_name' => $this->tagName,
             'free_text' => $this->freeText,
             'is_primary' => $this->isPrimary,
             'status' => $this->status,

@@ -4,12 +4,16 @@ namespace Tests\Feature\Sessions;
 
 use App\Models\User;
 use App\Modules\Identity\Domain\Models\Client;
+use App\Modules\MedicalProfiles\Domain\Models\MedicalProblemTag;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Domain\Enums\OrganizationRole;
 use App\Modules\Organizations\Domain\Models\Organization;
+use App\Modules\Sessions\Application\AggregateMedicalSessionCauses;
 use App\Modules\Sessions\Application\CreateSession;
 use App\Modules\Sessions\Application\DTOs\CreateSessionCommand;
 use App\Modules\Sessions\Application\GetSession;
+use App\Modules\Sessions\Application\UpdateSession;
+use App\Modules\Sessions\Application\DTOs\UpdateSessionCommand;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalClientRootCause;
 use App\Modules\Sessions\Domain\Models\MedicalClientRootCauseHistory;
@@ -222,6 +226,103 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
         self::assertSame('в работе', MedicalClientRootCause::query()->where('client_id', $client->getKey())->sole()->status);
         self::assertNotSame('Поясница', (string) MedicalClientRootCause::query()->where('client_id', $client->getKey())->sole()->region);
         self::assertSame(1, MedicalClientRootCauseHistory::query()->where('client_id', $client->getKey())->count());
+    }
+
+    public function test_selected_tags_survive_reload_and_repeat_save_without_becoming_client_root_causes(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $linkedTag = MedicalProblemTag::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Связанный тег',
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $globalTag = MedicalProblemTag::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Глобальный тег',
+            'is_global' => true,
+            'direction_key' => 'mechanical',
+            'is_active' => true,
+            'sort_order' => 2,
+        ]);
+        $definition = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_c2_tags',
+            'name' => 'Тест тегов C-2',
+            'section' => 'Основные тесты',
+            'test_type' => 'T1',
+            'catalog_config' => [
+                'version' => 1,
+                'tag_source' => 'problem_tags',
+                'tag_selection_enabled' => true,
+                'tag_ids' => [$linkedTag->getKey()],
+                'rows' => [['key' => 'region', 'label' => 'Регион', 'index_enabled' => true]],
+                'rules' => ['index_violation' => [1, 2, 3]],
+            ],
+            'catalog_set' => 'main',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $testResults = [[
+            'test_id' => $definition->getKey(),
+            'structured' => [
+                'tag_ids' => [$linkedTag->getKey()],
+                'global_tag_ids' => [$globalTag->getKey()],
+                'before' => ['rows' => [[
+                    'key' => 'region',
+                    'index' => 1,
+                    'tag_keys' => [$linkedTag->getKey(), $globalTag->getKey()],
+                ]]],
+                'after' => ['rows' => [[
+                    'key' => 'region',
+                    'index' => 0,
+                    'tag_keys' => [$linkedTag->getKey()],
+                ]]],
+            ],
+        ]];
+        $rootCauses = [[
+            'tag_id' => $globalTag->getKey(),
+            'is_primary' => true,
+        ]];
+
+        $session = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::parse('2026-12-10 14:00:00', 'UTC'),
+            testResults: $testResults,
+            rootCauses: $rootCauses,
+        ));
+
+        $reloaded = app(GetSession::class)->handle($admin, MedicalSession::findOrFail($session->id), $client);
+        self::assertNotNull($reloaded);
+        self::assertSame([
+            $linkedTag->getKey(),
+            $globalTag->getKey(),
+        ], $reloaded->testResults[0]->structuredPayload['tag_ids']);
+        self::assertSame($globalTag->getKey(), $reloaded->rootCauses[0]->tagId);
+        self::assertFalse($reloaded->rootCauses[0]->isPrimary);
+        self::assertSame(0, MedicalClientRootCause::query()->where('client_id', $client->getKey())->count());
+        self::assertSame([
+            ['tag_id' => $linkedTag->getKey(), 'test_count' => 1, 'is_primary' => false],
+            ['tag_id' => $globalTag->getKey(), 'test_count' => 1, 'is_primary' => false],
+        ], app(AggregateMedicalSessionCauses::class)->tags($testResults));
+
+        app(UpdateSession::class)->handle($admin, MedicalSession::findOrFail($session->id), new UpdateSessionCommand(
+            pain: null,
+            tests: null,
+            observations: null,
+            rootCauseHypothesis: null,
+            protocol: null,
+            result: null,
+            testResults: $testResults,
+            testResultsProvided: true,
+            rootCauses: $rootCauses,
+            rootCausesProvided: true,
+        ), $client);
+
+        self::assertSame(1, MedicalSession::findOrFail($session->id)->testResults()->count());
+        self::assertSame(1, MedicalSession::findOrFail($session->id)->rootCauses()->count());
+        self::assertSame(0, MedicalClientRootCause::query()->where('client_id', $client->getKey())->count());
     }
 
     /** @return array{Organization, User, Client, Specialist} */

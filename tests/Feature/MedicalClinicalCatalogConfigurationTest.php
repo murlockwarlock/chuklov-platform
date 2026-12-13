@@ -59,6 +59,8 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
                 'problem_tags' => [[
                     'name' => 'Синтетическая категория',
                     'group_name' => 'QA',
+                    'is_global' => true,
+                    'direction_key' => 'mechanical',
                     'is_active' => true,
                     'sort_order' => 1,
                 ]],
@@ -70,7 +72,10 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertSame('Синтетический баланс', $test->name);
         self::assertSame(2, MedicalTestValue::query()->where('medical_test_definition_id', $test->getKey())->count());
         self::assertSame('Синтетическая причина', MedicalCauseDefinition::query()->where('organization_id', $organization->getKey())->sole()->name);
-        self::assertSame('Синтетическая категория', MedicalProblemTag::query()->where('organization_id', $organization->getKey())->sole()->name);
+        $savedTag = MedicalProblemTag::query()->where('organization_id', $organization->getKey())->sole();
+        self::assertSame('Синтетическая категория', $savedTag->name);
+        self::assertTrue((bool) $savedTag->is_global);
+        self::assertSame('mechanical', $savedTag->direction_key);
 
         $reloaded = Livewire::actingAs($admin)->test(MedicalClinicalCatalogConfiguration::class);
         $state = $reloaded->instance()->data;
@@ -275,7 +280,7 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         );
         $tagRows = app(ImportMedicalClinicalCatalogCsv::class)->handle(
             $admin,
-            UploadedFile::fake()->createWithContent('tags.csv', "Название;Группа;Активна;Порядок\nПоясница;QA;да;1\n"),
+            UploadedFile::fake()->createWithContent('tags.csv', "Название;Группа;Активна;Порядок;Направление;Глобальный\nПоясница;QA;да;1;Механические;да\n"),
             'problem_tags',
         );
 
@@ -287,7 +292,10 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertSame(2, $test->values()->count());
         self::assertTrue((bool) $test->values()->where('label', 'Отклонение')->value('is_abnormal'));
         self::assertSame('Мышечный дисбаланс', MedicalCauseDefinition::query()->where('organization_id', $organization->getKey())->sole()->name);
-        self::assertSame('Поясница', MedicalProblemTag::query()->where('organization_id', $organization->getKey())->sole()->name);
+        $tag = MedicalProblemTag::query()->where('organization_id', $organization->getKey())->sole();
+        self::assertSame('Поясница', $tag->name);
+        self::assertTrue((bool) $tag->is_global);
+        self::assertSame('mechanical', $tag->direction_key);
 
         $testKey = $test->key;
         app(ImportMedicalClinicalCatalogCsv::class)->handle(
@@ -384,6 +392,35 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
             $test = MedicalTestDefinition::query()->where('organization_id', $organization->getKey())->sole();
             self::assertSame(2, $test->values()->count());
             self::assertTrue((bool) $test->values()->where('label', 'Отклонение')->value('is_abnormal'));
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function test_manager_can_import_problem_tag_direction_and_global_from_xlsx(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        $path = tempnam(sys_get_temp_dir(), 'medical-tags-');
+        self::assertIsString($path);
+
+        try {
+            $spreadsheet = new Spreadsheet;
+            $spreadsheet->getActiveSheet()->fromArray([
+                ['Название категории', 'Группа', 'Активна', 'Порядок', 'Направление', 'Глобальный'],
+                ['Стопы', 'Общие наблюдения', 'да', 1, 'Энергетические', 'да'],
+            ]);
+            (new Xlsx($spreadsheet))->save($path);
+
+            $rows = app(ImportMedicalClinicalCatalogCsv::class)->handle(
+                $admin,
+                new UploadedFile($path, 'tags.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', UPLOAD_ERR_OK, true),
+                'problem_tags',
+            );
+
+            self::assertSame(1, $rows);
+            $tag = MedicalProblemTag::query()->where('organization_id', $organization->getKey())->sole();
+            self::assertTrue((bool) $tag->is_global);
+            self::assertSame('energetic', $tag->direction_key);
         } finally {
             unlink($path);
         }
