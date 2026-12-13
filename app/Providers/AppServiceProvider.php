@@ -157,6 +157,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Ai\AiManager;
+use LogicException;
 use Psr\Http\Message\RequestInterface;
 
 class AppServiceProvider extends ServiceProvider
@@ -245,6 +246,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $this->guardAgainstProtectedTestDatabase();
+
         MedicalProfilePain::observe(AnalyticsClassificationSourceObserver::class);
         MedicalSessionPain::observe(AnalyticsClassificationSourceObserver::class);
         FeedbackSubmission::observe(AnalyticsClassificationSourceObserver::class);
@@ -314,5 +317,39 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(AiModelConfiguration::class, AiModelConfigurationPolicy::class);
         Gate::policy(AiEvalSuite::class, AiEvalSuitePolicy::class);
         Gate::policy(AiOrganizationSafetyControl::class, AiOrganizationSafetyControlPolicy::class);
+    }
+
+    private function guardAgainstProtectedTestDatabase(): void
+    {
+        if (! $this->isTestProcess()) {
+            return;
+        }
+
+        $connection = (string) config('database.default');
+        $database = (string) config("database.connections.{$connection}.database");
+
+        if (! str_starts_with($database, 'chuklov_staging')) {
+            return;
+        }
+
+        throw new LogicException('Refusing to run tests against a protected staging database.');
+    }
+
+    private function isTestProcess(): bool
+    {
+        if ($this->app->environment('testing')) {
+            return true;
+        }
+
+        $arguments = $_SERVER['argv'] ?? [];
+        if (! is_array($arguments)) {
+            return false;
+        }
+
+        $command = implode(' ', array_map(static fn (mixed $argument): string => (string) $argument, $arguments));
+
+        return str_contains($command, 'phpunit')
+            || str_contains($command, 'pest')
+            || str_contains($command, 'artisan test');
     }
 }
