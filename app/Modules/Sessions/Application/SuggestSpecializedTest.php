@@ -314,6 +314,13 @@ final readonly class SuggestSpecializedTest
                 $value = mb_strtolower(trim($value), 'UTF-8');
                 if ($value !== '') {
                     $values[] = $value;
+                    $values[] = match ($value) {
+                        'норма' => 'normal',
+                        'слабость' => 'weakness',
+                        'гипотонус' => 'гипотонус',
+                        'гипертонус' => 'hypertone',
+                        default => null,
+                    };
                 }
             }
         };
@@ -330,7 +337,7 @@ final readonly class SuggestSpecializedTest
             }
         }
 
-        return array_values(array_unique($values));
+        return array_values(array_unique(array_filter($values, static fn (?string $value): bool => $value !== null)));
     }
 
     /** @param list<string> $requiredRowKeys
