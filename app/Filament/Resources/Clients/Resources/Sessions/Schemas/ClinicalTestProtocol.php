@@ -1225,9 +1225,13 @@ final class ClinicalTestProtocol
             $tagNames = is_array($configuration['tag_names'] ?? null)
                 ? array_values(array_filter(array_map('strval', $configuration['tag_names'])))
                 : [];
+            $tagIds = is_array($configuration['tag_ids'] ?? null)
+                ? array_values(array_filter(array_map('intval', $configuration['tag_ids']), static fn (int $id): bool => $id > 0))
+                : [];
             $tagOptions = app(MedicalClinicalCatalog::class)->problemTagIdOptions(
                 app(OrganizationContext::class)->id(),
-                $tagNames,
+                $tagIds === [] ? $tagNames : [],
+                $tagIds,
             );
             $attachTagOptions = static function (mixed $rows) use ($tagOptions): array {
                 if (! is_array($rows)) {

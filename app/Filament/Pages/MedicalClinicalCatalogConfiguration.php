@@ -374,7 +374,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                             (string) $get($path('key')),
                             [
                                 'rows' => $get($path('rows')),
-                                'tag_names' => $get($path('tag_names')),
+                                'tag_ids' => $get($path('tag_ids')),
                                 'entity_location_options' => $get($path('entity_location_options')),
                                 'entity_type_options' => $get($path('entity_type_options')),
                             ],
@@ -392,7 +392,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                         ->helperText(__('Этот внутренний справочник можно менять в CRM.'))
                         ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_033')
                         ->columnSpanFull(),
-                    Select::make($path('tag_names'))
+                    Select::make($path('tag_ids'))
                         ->label(__('Категории первого шейного позвонка'))
                         ->options(fn (): array => self::c1ProblemTagOptions())
                         ->multiple()
@@ -1144,6 +1144,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             'default_subtests' => is_array($configuration['default_subtests'] ?? null) ? array_values($configuration['default_subtests']) : [],
             'entity_location_options' => is_array($configuration['entity_location_options'] ?? null) ? array_values($configuration['entity_location_options']) : [],
             'entity_type_options' => is_array($configuration['entity_type_options'] ?? null) ? array_values($configuration['entity_type_options']) : [],
+            'tag_ids' => self::firstCervicalTagIds($configuration),
             'tag_names' => is_array($configuration['tag_names'] ?? null) ? array_values($configuration['tag_names']) : [],
             'rules' => $rules,
             'specialized_test_suggestion' => self::suggestionFormState($configuration['specialized_test_suggestion'] ?? null),
@@ -1184,10 +1185,11 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
 
         return match ($key) {
             'medical_test_033' => self::c1EntityStatus($configuration),
-            'medical_test_034' => array_diff(
-                array_values(MedicalStage1BCatalogPreset::firstCervicalTags()),
-                is_array($configuration['tag_names'] ?? null) ? array_values($configuration['tag_names']) : [],
-            ) === [] && count(is_array($configuration['tag_names'] ?? null) ? $configuration['tag_names'] : []) === count(MedicalStage1BCatalogPreset::firstCervicalTags())
+            'medical_test_034' => self::firstCervicalTagIds($configuration) !== []
+                && MedicalProblemTag::query()
+                    ->where('organization_id', app(OrganizationContext::class)->id())
+                    ->whereIn('id', self::firstCervicalTagIds($configuration))
+                    ->count() === count(MedicalStage1BCatalogPreset::firstCervicalTags())
                 ? __('Готово: выбраны категории существующего справочника.')
                 : __('Не готово: выберите все категории теста из справочника.'),
             'medical_test_035' => array_diff(array_keys(MedicalStage1BCatalogPreset::violationDirections()), $rowKeys) === []
@@ -1226,6 +1228,34 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             : __('Не готово: добавьте места и хотя бы один вид сущности.');
     }
 
+    /** @param array<string, mixed> $configuration
+     * @return list<int>
+     */
+    private static function firstCervicalTagIds(array $configuration): array
+    {
+        $ids = is_array($configuration['tag_ids'] ?? null)
+            ? array_values(array_unique(array_filter(array_map('intval', $configuration['tag_ids']), static fn (int $id): bool => $id > 0)))
+            : [];
+        if ($ids !== []) {
+            return $ids;
+        }
+
+        $names = is_array($configuration['tag_names'] ?? null)
+            ? array_values(array_filter(array_map('strval', $configuration['tag_names'])))
+            : [];
+        if ($names === []) {
+            return [];
+        }
+
+        return MedicalProblemTag::query()
+            ->where('organization_id', app(OrganizationContext::class)->id())
+            ->whereIn('name', $names)
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->all();
+    }
+
     /** @return array<string,string> */
     private static function c1ProblemTagOptions(): array
     {
@@ -1235,8 +1265,8 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             ->where('group_name', 'Первый шейный позвонок')
             ->orderBy('sort_order')
             ->orderBy('name')
-            ->pluck('name', 'name')
-            ->map(static fn (mixed $name): string => (string) $name)
+            ->get(['id', 'name'])
+            ->mapWithKeys(static fn (MedicalProblemTag $tag): array => [(int) $tag->getKey() => (string) $tag->name])
             ->all();
     }
 

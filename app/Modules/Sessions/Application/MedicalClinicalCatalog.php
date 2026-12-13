@@ -68,6 +68,7 @@ final class MedicalClinicalCatalog
             ->where('is_active', true)
             ->with(['values', 'causeLinks'])
             ->orderByRaw("case when catalog_set = 'main' then 0 when catalog_set = 'specialized' then 1 else 2 end")
+            ->orderByRaw("case when catalog_set = 'main' and key = 'medical_test_035' then 0 else 1 end")
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get();
@@ -110,6 +111,7 @@ final class MedicalClinicalCatalog
             ->where('organization_id', $organizationId)
             ->where('is_active', true)
             ->where('default_in_session', true)
+            ->orderByRaw("case when key = 'medical_test_035' then 0 else 1 end")
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get(['key', 'catalog_config']);
@@ -151,6 +153,7 @@ final class MedicalClinicalCatalog
             ->where('organization_id', $organizationId)
             ->where('is_active', true)
             ->where('default_in_session', true)
+            ->orderByRaw("case when key = 'medical_test_035' then 0 else 1 end")
             ->orderBy('sort_order')
             ->orderBy('id')
             ->pluck('id') as $id) {
@@ -203,14 +206,16 @@ final class MedicalClinicalCatalog
     }
 
     /** @param list<string> $names
+     * @param list<int> $ids
      * @return array<int,string>
      */
-    public function problemTagIdOptions(int $organizationId, array $names = []): array
+    public function problemTagIdOptions(int $organizationId, array $names = [], array $ids = []): array
     {
         return MedicalProblemTag::query()
             ->where('organization_id', $organizationId)
             ->where('is_active', true)
-            ->when($names !== [], fn ($query) => $query->whereIn('name', $names))
+            ->when($ids !== [], fn ($query) => $query->whereIn('id', $ids))
+            ->when($ids === [] && $names !== [], fn ($query) => $query->whereIn('name', $names))
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get(['id', 'name'])
@@ -237,6 +242,7 @@ final class MedicalClinicalCatalog
             ->where('organization_id', $organizationId)
             ->when($selectedTestIds === [], fn ($query) => $query->where('is_active', true))
             ->when($selectedTestIds !== [], fn ($query) => $query->whereIn('id', $selectedTestIds))
+            ->orderByRaw("case when catalog_set = 'main' and key = 'medical_test_035' then 0 else 1 end")
             ->orderBy('section')
             ->orderBy('sort_order')
             ->orderBy('name')
