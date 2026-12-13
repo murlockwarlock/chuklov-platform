@@ -263,6 +263,24 @@
         overflow-wrap: anywhere;
         white-space: normal;
     }
+
+    .fi-resource-clients .fi-ta-table .fi-ta-actions-header-cell {
+        width: 7rem;
+        min-width: 7rem;
+    }
+
+    .fi-resource-clients .fi-ta-table .fi-ta-cell:has(.fi-ta-actions) {
+        width: 7rem;
+        min-width: 7rem;
+        padding-inline: 0.5rem;
+    }
+
+    .fi-resource-clients .fi-ta-table .fi-ta-cell:has(.fi-ta-actions) > .fi-ta-actions {
+        display: inline-flex;
+        width: 4.75rem;
+        min-width: 4.75rem;
+        flex-wrap: nowrap;
+    }
 }
 
 .fi-resource-services .services-table .fi-ta-table .fi-ta-cell:has(.fi-ta-actions),
