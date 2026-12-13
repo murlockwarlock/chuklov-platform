@@ -51,6 +51,7 @@ class ClientsTable
                     ->defaultImageUrl(fn (Client $record): string => app(ClientAvatarPresentation::class)->fallbackDataUri($record))
                     ->alt(fn (Client $record): string => (string) ($record->full_name ?: __('Клиент')))
                     ->imageSize(40)
+                    ->width('4.5rem')
                     ->circular(),
                 TextColumn::make('id')
                     ->label('ID')
@@ -66,7 +67,13 @@ class ClientsTable
                     ->url(fn (Client $record): ?string => CrmEntityLinks::clientUrl($record, $canViewClients))
                     ->color(fn (Client $record): ?string => CrmEntityLinks::clientUrl($record, $canViewClients) === null ? null : 'primary')
                     ->disabledClick(fn (Client $record): bool => CrmEntityLinks::clientUrl($record, $canViewClients) === null),
-                TextColumn::make('phone')->label(__('Телефон'))->fontFamily('mono')->placeholder('—')->limit(24)->visibleFrom('sm'),
+                TextColumn::make('phone')
+                    ->label(__('Телефон'))
+                    ->fontFamily('mono')
+                    ->placeholder('—')
+                    ->limit(24)
+                    ->visibleFrom('xl')
+                    ->width('8rem'),
                 TextColumn::make('email')
                     ->label('Email')
                     ->placeholder('—')
@@ -79,13 +86,15 @@ class ClientsTable
                     ->label(__('Часовой пояс'))
                     ->formatStateUsing(fn (?string $state): string => TimezoneOptions::label($state))
                     ->sortable()
-                    ->visibleFrom('xl'),
+                    ->visibleFrom('2xl')
+                    ->width('9rem'),
                 TextColumn::make('language')
                     ->label(__('Язык'))
                     ->formatStateUsing(fn (string $state): string => $state === 'ru' ? __('Русский') : __('Английский'))
                     ->sortable()
                     ->toggleable()
-                    ->visibleFrom('xl'),
+                    ->visibleFrom('2xl')
+                    ->width('6rem'),
                 IconColumn::make('activeBookingRestriction')
                     ->label(__('Запись'))
                     ->boolean()
@@ -94,6 +103,7 @@ class ClientsTable
                     ->falseIcon('heroicon-o-x-circle')
                     ->trueColor('success')
                     ->falseColor('danger')
+                    ->width('5rem')
                     ->tooltip(fn (Client $record): string => $record->activeBookingRestriction === null
                         ? __('Запись разрешена')
                         : __('Запись ограничена: :reason', ['reason' => $record->activeBookingRestriction->reason])),
@@ -105,6 +115,7 @@ class ClientsTable
                     ->badge()
                     ->color(fn (Client $record): string => $record->activeBlacklistRestriction === null ? 'gray' : 'danger')
                     ->description(fn (Client $record): ?string => $record->activeBlacklistRestriction?->reason)
+                    ->width('8rem')
                     ->limit(24),
             ])
             ->filters([
