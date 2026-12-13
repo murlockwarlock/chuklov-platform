@@ -91,10 +91,23 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         $tag = MedicalProblemTag::query()->create([
             'organization_id' => $organization->getKey(),
             'name' => 'Тонкий план',
-            'group_name' => 'Специализированные',
+            'group_name' => 'Первый шейный позвонок',
             'is_active' => true,
             'sort_order' => 1,
         ]);
+        $problemTagState = [[
+            'id' => $tag->getKey(),
+            'name' => $tag->name,
+            'group_name' => $tag->group_name,
+            'is_active' => true,
+            'sort_order' => $tag->sort_order,
+        ]];
+        foreach (MedicalStage1BCatalogPreset::c1ProblemTagDirectory() as $directoryTag) {
+            if ($directoryTag['name'] === $tag->name) {
+                continue;
+            }
+            $problemTagState[] = ['id' => null, ...$directoryTag, 'is_active' => true];
+        }
         $definitions = MedicalStage1BCatalogPreset::definitions();
         $sourceDefinitionIndex = array_search('medical_test_006', array_column($definitions, 'key'), true);
         if (! is_int($sourceDefinitionIndex)) {
@@ -110,7 +123,7 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
             $admin,
             $definitions,
             [],
-            [['id' => $tag->getKey(), 'name' => $tag->name, 'group_name' => $tag->group_name, 'is_active' => true, 'sort_order' => 1]],
+            $problemTagState,
             [],
         );
         $this->resolveFilamentContext($admin, $organization);
@@ -148,7 +161,7 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
                 'tests' => $tests,
                 'selected_test_key' => 'medical_test_030',
                 'selected_test' => $target,
-                'problem_tags' => [['id' => $tag->getKey(), 'name' => $tag->name, 'group_name' => $tag->group_name, 'is_active' => true, 'sort_order' => 1]],
+                'problem_tags' => $problemTagState,
             ])
             ->call('save')
             ->assertNotified('Каталог сохранён');
@@ -190,10 +203,10 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
             ->assertActionExists('prepareStage1BCatalog')
             ->callAction('prepareStage1BCatalog');
 
-        self::assertCount(33, MedicalTestDefinition::query()->where('organization_id', $organization->getKey())->whereNotNull('test_type')->get());
+        self::assertCount(37, MedicalTestDefinition::query()->where('organization_id', $organization->getKey())->whereNotNull('test_type')->get());
         self::assertTrue(MedicalTestDefinition::query()->where('organization_id', $organization->getKey())->where('key', 'legacy_test')->where('is_active', true)->exists());
         self::assertSame([
-            '1', '5', '6', '2', '3', '4', '7', '9.1', '36',
+            '35', '1', '5', '6', '2', '3', '4', '7', '9.1', '36',
         ], app(MedicalClinicalCatalog::class)->defaultSessionSelection((int) $organization->getKey()));
     }
 
@@ -204,6 +217,7 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
             $admin,
             MedicalStage1BCatalogPreset::definitions(),
             [],
+            $this->c1ProblemTags(),
         );
         $this->resolveFilamentContext($admin, $organization);
 
@@ -224,6 +238,7 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
             $admin,
             MedicalStage1BCatalogPreset::definitions(),
             [],
+            $this->c1ProblemTags(),
         );
         $this->resolveFilamentContext($admin, $organization);
 
@@ -498,6 +513,15 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         app(OrganizationContext::class)->set($organization);
 
         return [$organization, $admin];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function c1ProblemTags(): array
+    {
+        return array_map(
+            static fn (array $tag): array => ['id' => null, ...$tag, 'is_active' => true],
+            MedicalStage1BCatalogPreset::c1ProblemTagDirectory(),
+        );
     }
 
     private function resolveFilamentContext(User $user, Organization $organization): void

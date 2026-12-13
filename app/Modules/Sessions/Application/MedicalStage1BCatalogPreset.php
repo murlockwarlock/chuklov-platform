@@ -217,6 +217,72 @@ final class MedicalStage1BCatalogPreset
                 ],
                 'source_cause_slots' => 0,
             ]),
+            self::definition(33, 'Entities', MedicalTestType::T11, 'specialized', [
+                'record_mode' => 'entity_records',
+                'entity_location_options' => [
+                    'Чакра 1',
+                    'Чакра 2',
+                    'Чакра 3',
+                    'Чакра 4',
+                    'Чакра 5',
+                    'Чакра 6',
+                    'Чакра 7',
+                    'Тонкие тела',
+                ],
+                'entity_type_options' => ['Демон'],
+                'entity_tor_options' => ['R' => 'Вправо', 'L' => 'Влево'],
+                'general_index_enabled' => false,
+                'source_cause_slots' => 0,
+            ]),
+            self::definition(34, 'First cervical vertebra', MedicalTestType::T11, 'specialized', [
+                'rows' => [[
+                    'key' => 'c1_tags',
+                    'label' => 'Отметки теста',
+                    'input_mode' => 'finding_list',
+                    'index_enabled' => false,
+                    'finding_enabled' => false,
+                    'answer_enabled' => false,
+                    'tag_selection_enabled' => true,
+                ]],
+                'tag_source' => 'problem_tags',
+                'tag_names' => array_values(self::firstCervicalTags()),
+                'source_cause_slots' => 0,
+            ]),
+            self::definition(35, 'Test by request for violations', MedicalTestType::T5, 'main', [
+                'rows' => array_map(
+                    static fn (string $key, string $label): array => [
+                        'key' => $key,
+                        'label' => $label,
+                        'input_mode' => 'yesno',
+                        'answer_options' => ['no' => 'Нет', 'yes' => 'Да'],
+                        'index_enabled' => false,
+                    ],
+                    array_keys(self::violationDirections()),
+                    array_values(self::violationDirections()),
+                ),
+                'answer_options' => ['no' => 'Нет', 'yes' => 'Да'],
+                'hypothesis_enabled' => true,
+                'general_index_enabled' => false,
+                'source_cause_slots' => 0,
+            ]),
+            self::definition(38, 'Wave test', MedicalTestType::T5, 'specialized', [
+                'rows' => array_map(
+                    static fn (string $key, string $label): array => [
+                        'key' => $key,
+                        'label' => $label,
+                        'input_mode' => 'yesno',
+                        'answer_options' => ['no' => 'Нет', 'yes' => 'Да'],
+                        'index_enabled' => false,
+                    ],
+                    array_keys(self::waveCategories()),
+                    array_values(self::waveCategories()),
+                ),
+                'answer_options' => ['no' => 'Нет', 'yes' => 'Да'],
+                'staff_medication_note_enabled' => true,
+                'general_index_enabled' => false,
+                'rules' => ['evaluation_enabled' => false],
+                'source_cause_slots' => 0,
+            ]),
         ];
 
         $byKey = [];
@@ -256,6 +322,10 @@ final class MedicalStage1BCatalogPreset
             'medical_test_029' => 'Психосоматика',
             'medical_test_030' => 'Тонкий план',
             'medical_test_031' => 'Энергоструктуры',
+            'medical_test_033' => 'Сущности',
+            'medical_test_034' => 'Первый шейный позвонок',
+            'medical_test_035' => 'Тест по запросу нарушений',
+            'medical_test_038' => 'Волновой тест',
         ];
         foreach ($names as $key => $name) {
             if (isset($byKey[$key])) {
@@ -359,7 +429,7 @@ final class MedicalStage1BCatalogPreset
             'source_cause_slots' => 0,
         ]);
 
-        $order = ['medical_test_001', 'medical_test_005', 'medical_test_006', 'medical_test_002', 'medical_test_003', 'medical_test_004', 'medical_test_007', 'medical_test_009', 'medical_test_036'];
+        $order = ['medical_test_035', 'medical_test_001', 'medical_test_005', 'medical_test_006', 'medical_test_002', 'medical_test_003', 'medical_test_004', 'medical_test_007', 'medical_test_009', 'medical_test_036'];
         foreach ($order as $sort => $key) {
             if (isset($byKey[$key])) {
                 $byKey[$key]['sort_order'] = $sort;
@@ -381,6 +451,7 @@ final class MedicalStage1BCatalogPreset
     public static function defaultSelection(): array
     {
         return [
+            'medical_test_035',
             'medical_test_001',
             'medical_test_005',
             'medical_test_006',
@@ -391,6 +462,102 @@ final class MedicalStage1BCatalogPreset
             'medical_test_009',
             'medical_test_036',
         ];
+    }
+
+    /** @return array<string, string> */
+    public static function firstCervicalTags(): array
+    {
+        return [
+            'skull_base' => 'Основание черепа',
+            'sphenoid_bone' => 'Клиновидная кость',
+            'emotions' => 'Эмоции',
+            'tmj' => 'ВНЧС',
+            'lung_ligaments' => 'Связки лёгкого',
+            'esophagus' => 'Пищевод',
+            'heels' => 'Пятки',
+            'pericardium' => 'Перикард',
+            'pharynx_constrictors' => 'Констрикторы глотки',
+            'thin_plane' => 'Тонкий план',
+            'sbs' => 'СБС (сфенобазилярный сустав)',
+        ];
+    }
+
+    /** @return array<string, string> */
+    public static function violationDirections(): array
+    {
+        return [
+            'mechanical' => 'Механические',
+            'visceral' => 'Висцеральные',
+            'psychosomatic' => 'Психосоматика',
+            'biochemical' => 'Биохимические',
+            'energetic' => 'Энергетические',
+            'informational' => 'Информационные',
+        ];
+    }
+
+    /** @return array<string, string> */
+    public static function waveCategories(): array
+    {
+        return [
+            'parasites_fungi_protozoa' => 'Паразиты, грибки и простейшие',
+            'viruses' => 'Вирусы',
+            'bacteria' => 'Бактерии',
+            'ari_arvi' => 'ОРЗ и ОРВИ',
+            'polychrests' => 'Полихресты',
+            'miasms' => 'Миазмы',
+            'allergies' => 'Аллергии',
+            'pek' => 'ПЭК',
+            'male_system' => 'Мужская система',
+            'female_system' => 'Женская система',
+            'musculoskeletal_skin' => 'Костно-мышечная и кожа',
+            'digestive' => 'Пищеварительная',
+            'cardiovascular' => 'Сердечно-сосудистая',
+            'cns_endocrine' => 'ЦНС и эндокринная',
+            'ent_lungs_vision' => 'ЛОР, лёгкие, зрение',
+            'hypertension_hypotension' => 'Гипертония и гипотония',
+            'autoimmune' => 'Аутоиммунные',
+            'neoplasms' => 'Новообразования',
+            'injuries_operations' => 'Травмы и операции',
+            'poisoning' => 'Отравления',
+            'genetics' => 'Генетика',
+            'diabetes' => 'Сахарный диабет',
+            'insomnia' => 'Бессонница',
+        ];
+    }
+
+    /** @return list<array{name:string,group_name:string,sort_order:int}> */
+    public static function c1CauseDirectory(): array
+    {
+        return array_map(
+            static fn (string $name, int $sort): array => [
+                'name' => $name,
+                'group_name' => 'Сущности',
+                'sort_order' => $sort,
+            ],
+            [
+                'Родовые проклятия',
+                'Грех в жизни',
+                'Грех предков',
+                'Магические ритуалы',
+                'Психические травмы детства',
+                'Татуировки',
+            ],
+            range(1, 6),
+        );
+    }
+
+    /** @return list<array{name:string,group_name:string,sort_order:int}> */
+    public static function c1ProblemTagDirectory(): array
+    {
+        return array_map(
+            static fn (string $name, int $sort): array => [
+                'name' => $name,
+                'group_name' => 'Первый шейный позвонок',
+                'sort_order' => $sort,
+            ],
+            array_values(self::firstCervicalTags()),
+            range(1, count(self::firstCervicalTags())),
+        );
     }
 
     /** @param array<string, mixed> $configuration

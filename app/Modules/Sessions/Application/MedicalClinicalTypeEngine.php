@@ -53,6 +53,7 @@ final class MedicalClinicalTypeEngine
                 $this->validateIndex($generalIndex['before'] ?? null, $configuration['general_index_enabled'] ?? true, 'general_index.before');
                 $this->validateIndex($generalIndex['after'] ?? null, $configuration['general_index_enabled'] ?? true, 'general_index.after');
             }
+            $this->validateHypothesisSelection($configuration, $before, $after, $payload);
         }
 
         if ($type === MedicalTestType::T4) {
@@ -74,6 +75,11 @@ final class MedicalClinicalTypeEngine
         ?array $after,
         ?array $generalIndexes = null,
     ): MedicalClinicalEvaluation {
+        $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
+        if (array_key_exists('evaluation_enabled', $rules) && $rules['evaluation_enabled'] === false) {
+            return new MedicalClinicalEvaluation(failClosed: true);
+        }
+
         $evaluation = match ($type) {
             MedicalTestType::T1 => $this->tone($configuration, $before, $after),
             MedicalTestType::T2 => $this->methodComputer($configuration, $before, $after),
@@ -789,6 +795,9 @@ final class MedicalClinicalTypeEngine
 
         $this->validatePhaseScalarFields($configuration, $phase, $name);
         $this->validateIndex($phase['index'] ?? null, $configuration['index_enabled'] ?? true, $name.'.index');
+        if (($configuration['record_mode'] ?? null) === 'entity_records') {
+            $this->validateEntityRecords($configuration, $phase['entity_records'] ?? [], $name.'.entity_records');
+        }
         $this->validateRows($type, $configuration, $phase['rows'] ?? [], $configuration['rows'] ?? [], $name.'.rows');
         $this->validateRows($type, $configuration, $phase['feelings'] ?? [], $configuration['feelings'] ?? [], $name.'.feelings');
 
@@ -823,6 +832,100 @@ final class MedicalClinicalTypeEngine
             $this->validateRows($subtestType, $subtestConfiguration, $subtest['rows'] ?? [], $configured['rows'] ?? [], $name.'.subtests.'.$key.'.rows');
             $this->validateRows($subtestType, $subtestConfiguration, $subtest['provoking_points'] ?? [], $configured['provoking_points'] ?? [], $name.'.subtests.'.$key.'.provoking_points');
             $this->validateRows($subtestType, $subtestConfiguration, $subtest['feelings'] ?? [], $configured['feelings'] ?? [], $name.'.subtests.'.$key.'.feelings');
+        }
+    }
+
+    /** @param array<string,mixed> $configuration
+     * @param array<string,mixed>|null $before
+     * @param array<string,mixed>|null $after
+     * @param array<string,mixed> $payload
+     */
+    private function validateHypothesisSelection(array $configuration, ?array $before, ?array $after, array $payload): void
+    {
+        $selected = $payload['hypothesis_keys'] ?? [];
+        if ($selected === null || $selected === '') {
+            $selected = [];
+        }
+        if (! is_array($selected)) {
+            $this->invalid('hypothesis_keys', 'Гипотеза должна быть выбрана из отмеченных направлений.');
+        }
+        $selected = array_values(array_unique(array_filter(
+            array_map(static fn (mixed $key): string => trim((string) $key), $selected),
+            static fn (string $key): bool => $key !== '',
+        )));
+        if (($configuration['hypothesis_enabled'] ?? false) !== true) {
+            if ($selected !== []) {
+                $this->invalid('hypothesis_keys', 'Выбор гипотезы для этого теста недоступен.');
+            }
+
+            return;
+        }
+        if (count($selected) > 2) {
+            $this->invalid('hypothesis_keys', 'Можно выбрать не более двух направлений.');
+        }
+
+        $marked = [];
+        foreach ([$before, $after] as $phase) {
+            foreach ($this->findingRows($phase) as $row) {
+                $answer = mb_strtolower(trim((string) ($row['answer'] ?? '')), 'UTF-8');
+                if (in_array($answer, ['yes', 'да'], true) || ($row['marked'] ?? false) === true) {
+                    $key = trim((string) ($row['key'] ?? ''));
+                    if ($key !== '') {
+                        $marked[$key] = true;
+                    }
+                }
+            }
+        }
+        if ($marked !== [] && $selected === []) {
+            $this->invalid('hypothesis_keys', 'Выберите одно или два отмеченных направления как рабочую гипотезу.');
+        }
+        if (array_diff($selected, array_keys($marked)) !== []) {
+            $this->invalid('hypothesis_keys', 'Гипотеза должна состоять только из отмеченных направлений.');
+        }
+    }
+
+    /** @param array<string,mixed> $configuration */
+    private function validateEntityRecords(array $configuration, mixed $records, string $name): void
+    {
+        if ($records === null || $records === []) {
+            return;
+        }
+        if (! is_array($records)) {
+            $this->invalid($name, 'Внутренние записи заполнены неверно.');
+        }
+        $locations = $this->optionValues($configuration['entity_location_options'] ?? []);
+        $types = $this->optionValues($configuration['entity_type_options'] ?? []);
+        $torOptions = $this->optionValues($configuration['entity_tor_options'] ?? ['R' => 'Вправо', 'L' => 'Влево']);
+        foreach ($records as $index => $record) {
+            if (! is_array($record)) {
+                $this->invalid($name.'.'.$index, 'Запись сущности заполнена неверно.');
+            }
+            $location = trim((string) ($record['location'] ?? ''));
+            if ($location === '' || ($locations !== [] && ! in_array($location, $locations, true))) {
+                $this->invalid($name.'.'.$index.'.location', 'Выберите место из настроенного списка.');
+            }
+            $entityType = trim((string) ($record['entity_type'] ?? ''));
+            if ($entityType === '' || ($types !== [] && ! in_array($entityType, $types, true))) {
+                $this->invalid($name.'.'.$index.'.entity_type', 'Выберите вид из настроенного списка.');
+            }
+            $quantity = $record['quantity'] ?? null;
+            if (! is_numeric($quantity) || (float) $quantity !== (float) (int) $quantity || (int) $quantity < 1) {
+                $this->invalid($name.'.'.$index.'.quantity', 'Укажите целое количество больше нуля.');
+            }
+            $torRotation = trim((string) ($record['tor_rotation'] ?? ''));
+            if ($torRotation === '' || ($torOptions !== [] && ! in_array($torRotation, $torOptions, true))) {
+                $this->invalid($name.'.'.$index.'.tor_rotation', 'Выберите направление тор-вращения.');
+            }
+            if (array_key_exists('cause_ids', $record) && $record['cause_ids'] !== null && $record['cause_ids'] !== []) {
+                if (! is_array($record['cause_ids']) || collect($record['cause_ids'])->contains(static fn (mixed $id): bool => ! is_numeric($id) || (int) $id < 1)) {
+                    $this->invalid($name.'.'.$index.'.cause_ids', 'Причины должны быть выбраны из справочника.');
+                }
+            }
+            if (array_key_exists('cause_note', $record) && $record['cause_note'] !== null) {
+                if (! is_string($record['cause_note']) || mb_strlen($record['cause_note']) > 1000) {
+                    $this->invalid($name.'.'.$index.'.cause_note', 'Пояснение причины слишком длинное.');
+                }
+            }
         }
     }
 

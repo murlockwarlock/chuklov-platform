@@ -5,6 +5,7 @@ namespace App\Modules\Sessions\Application;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalTestValue;
+use App\Modules\MedicalProfiles\Domain\Models\MedicalProblemTag;
 use Illuminate\Database\Eloquent\Collection;
 
 final class MedicalClinicalCatalog
@@ -198,6 +199,22 @@ final class MedicalClinicalCatalog
 
                 return [$cause->getKey() => $label];
             })
+            ->all();
+    }
+
+    /** @param list<string> $names
+     * @return array<int,string>
+     */
+    public function problemTagIdOptions(int $organizationId, array $names = []): array
+    {
+        return MedicalProblemTag::query()
+            ->where('organization_id', $organizationId)
+            ->where('is_active', true)
+            ->when($names !== [], fn ($query) => $query->whereIn('name', $names))
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->mapWithKeys(static fn (MedicalProblemTag $tag): array => [(int) $tag->getKey() => (string) $tag->name])
             ->all();
     }
 

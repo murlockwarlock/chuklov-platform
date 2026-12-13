@@ -61,6 +61,7 @@ class ClientsTable
                 TextColumn::make('full_name')
                     ->label(__('Имя'))
                     ->sortable()
+                    ->grow()
                     ->limit(40)
                     ->url(fn (Client $record): ?string => CrmEntityLinks::clientUrl($record, $canViewClients))
                     ->color(fn (Client $record): ?string => CrmEntityLinks::clientUrl($record, $canViewClients) === null ? null : 'primary')

@@ -3,6 +3,7 @@
 namespace App\Modules\Sessions\Application;
 
 use App\Modules\MedicalProfiles\Domain\Contracts\MedicalEncryptorInterface;
+use App\Modules\MedicalProfiles\Domain\Models\MedicalProblemTag;
 use App\Modules\Sessions\Domain\Enums\MedicalTestType;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalClientRootCause;
@@ -195,7 +196,11 @@ final readonly class MedicalSessionTestWriter
                 continue;
             }
             $hasStructuredViolation = $structuredPayload !== null
-                && (($structuredPayload['evaluation']['before'] ?? 0) > 0 || ($structuredPayload['evaluation']['after'] ?? 0) > 0);
+                && ((($structuredPayload['evaluation']['before'] ?? 0) > 0
+                    || ($structuredPayload['evaluation']['after'] ?? 0) > 0)
+                    || (($definition->catalogConfiguration()['record_mode'] ?? null) === 'entity_records'
+                        && (($structuredPayload['before']['entity_records'] ?? []) !== []
+                            || ($structuredPayload['after']['entity_records'] ?? []) !== [])));
             if ($causeIds !== [] && ! $hasStructuredViolation && ! ($before !== null && $before->is_abnormal) && ! ($after !== null && $after->is_abnormal)) {
                 throw ValidationException::withMessages(['test_results' => 'Причины можно указать только для теста с отклонением.']);
             }
@@ -376,8 +381,11 @@ final readonly class MedicalSessionTestWriter
 
         $before = $this->structuredPhase($input['before'] ?? null);
         $after = $this->structuredPhase($input['after'] ?? null);
+        $configuration = $definition->catalogConfiguration();
+        $this->validateTagSelections($organizationId, $configuration, $input);
+        $staffMedicationNote = $this->staffMedicationNote($configuration, $input['staff_medication_note'] ?? null);
         $generalIndexes = $this->generalIndexes($input);
-        $generalIndexes = $this->autoGeneralIndexesFromTone($definition->catalogConfiguration(), $before, $after, $generalIndexes);
+        $generalIndexes = $this->autoGeneralIndexesFromTone($configuration, $before, $after, $generalIndexes);
         $causeIds = $this->structuredCauseIds($input);
         $topLevelCauseIds = collect(is_array($raw['cause_ids'] ?? null) ? $raw['cause_ids'] : [])
             ->map(static fn (mixed $id): int => (int) $id)
@@ -394,7 +402,7 @@ final readonly class MedicalSessionTestWriter
         }
 
         $validationInput = $input;
-        if (! (bool) ($definition->catalogConfiguration()['general_index_enabled'] ?? true)) {
+        if (! (bool) ($configuration['general_index_enabled'] ?? true)) {
             unset($validationInput['general_index']);
         } else {
             $validationInput['general_index'] = $generalIndexes;
@@ -410,7 +418,7 @@ final readonly class MedicalSessionTestWriter
             ]));
         }
         $priorityRegions = $this->stringList($raw['priority_regions'] ?? $input['priority_regions'] ?? []);
-        $catalogVersion = $definition->catalogConfiguration()['version'] ?? null;
+        $catalogVersion = $configuration['version'] ?? null;
         $payloadVersion = is_int($catalogVersion) && $catalogVersion > 0 ? $catalogVersion : 1;
         $payload = [
             'version' => $payloadVersion,
@@ -423,6 +431,8 @@ final readonly class MedicalSessionTestWriter
             'primary_cause_id' => $primaryCauseIds[0] ?? null,
             'priority' => (bool) ($raw['priority'] ?? $input['priority'] ?? false),
             'priority_regions' => $priorityRegions,
+            'hypothesis_keys' => $this->stringList($input['hypothesis_keys'] ?? []),
+            'staff_medication_note' => $staffMedicationNote,
             'complex_case' => $complexCaseKeys !== [],
             'complex_case_keys' => $complexCaseKeys,
             'correction_point' => $this->optionalString($input['correction_point'] ?? $this->nestedString($input, 'correction_point')),
@@ -555,6 +565,75 @@ final readonly class MedicalSessionTestWriter
         return (int) $value;
     }
 
+    /** @param array<string,mixed> $configuration
+     * @param array<string,mixed> $input
+     */
+    private function validateTagSelections(int $organizationId, array $configuration, array $input): void
+    {
+        $allowedIds = [];
+        if (($configuration['tag_source'] ?? null) === 'problem_tags') {
+            $tagNames = is_array($configuration['tag_names'] ?? null)
+                ? array_values(array_filter(array_map(static fn (mixed $name): string => trim((string) $name), $configuration['tag_names'])))
+                : [];
+            if ($tagNames !== []) {
+                $allowedIds = MedicalProblemTag::query()
+                    ->where('organization_id', $organizationId)
+                    ->where('is_active', true)
+                    ->whereIn('name', $tagNames)
+                    ->pluck('id')
+                    ->map(static fn (mixed $id): int => (int) $id)
+                    ->all();
+            }
+        }
+
+        $invalid = false;
+        $walk = function (mixed $value) use (&$walk, &$invalid, $allowedIds): void {
+            if (! is_array($value)) {
+                return;
+            }
+            if (array_key_exists('tag_keys', $value)) {
+                $selected = $value['tag_keys'];
+                if ($selected !== null && $selected !== []) {
+                    if (! is_array($selected)
+                        || collect($selected)->contains(static fn (mixed $id): bool => ! is_numeric($id) || ! in_array((int) $id, $allowedIds, true))) {
+                        $invalid = true;
+
+                        return;
+                    }
+                }
+            }
+            foreach ($value as $child) {
+                if (is_array($child)) {
+                    $walk($child);
+                }
+            }
+        };
+        $walk($input);
+
+        if ($invalid) {
+            throw ValidationException::withMessages(['test_results' => 'Выберите теги только из активного справочника этого теста.']);
+        }
+    }
+
+    /** @param array<string,mixed> $configuration */
+    private function staffMedicationNote(array $configuration, mixed $value): ?string
+    {
+        $note = $value;
+        if ($note === null || $note === '') {
+            return null;
+        }
+        if (($configuration['staff_medication_note_enabled'] ?? false) !== true) {
+            throw ValidationException::withMessages(['test_results' => 'Внутренняя запись о препаратах недоступна для этого теста.']);
+        }
+        if (! is_string($note) || mb_strlen($note) > 2000) {
+            throw ValidationException::withMessages(['test_results' => 'Внутренняя запись о препаратах слишком длинная.']);
+        }
+
+        $note = trim($note);
+
+        return $note === '' ? null : $note;
+    }
+
     /** @param array<string, mixed>|null $phase */
     private function hasStructuredMeasurement(?array $phase): bool
     {
@@ -571,6 +650,10 @@ final readonly class MedicalSessionTestWriter
                 return true;
             }
         }
+        if ((is_array($phase['tag_keys'] ?? null) && $phase['tag_keys'] !== [])
+            || (is_array($phase['entity_records'] ?? null) && $phase['entity_records'] !== [])) {
+            return true;
+        }
         if (($phase['marked'] ?? false) === true) {
             return true;
         }
@@ -583,7 +666,7 @@ final readonly class MedicalSessionTestWriter
             }
         }
 
-        foreach (['rows', 'feelings', 'subtests', 'provoking_points'] as $field) {
+        foreach (['rows', 'feelings', 'subtests', 'provoking_points', 'entity_records'] as $field) {
             if (! is_array($phase[$field] ?? null)) {
                 continue;
             }

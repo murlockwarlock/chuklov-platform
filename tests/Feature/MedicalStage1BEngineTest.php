@@ -15,8 +15,9 @@ final class MedicalStage1BEngineTest extends TestCase
     {
         $definitions = MedicalStage1BCatalogPreset::definitions();
 
-        self::assertCount(33, $definitions);
+        self::assertCount(37, $definitions);
         self::assertSame([
+            'medical_test_035',
             'medical_test_001',
             'medical_test_005',
             'medical_test_006',
@@ -28,28 +29,29 @@ final class MedicalStage1BEngineTest extends TestCase
             'medical_test_036',
         ], MedicalStage1BCatalogPreset::defaultSelection());
 
-        self::assertSame('Миотатический рефлекс, сгибатель плеча', $definitions[0]['name']);
-        self::assertSame(MedicalTestType::T1->value, $definitions[0]['type']);
-        self::assertSame('Энергоструктуры', $definitions[30]['name']);
-        self::assertSame(MedicalTestType::T12->value, $definitions[30]['type']);
-        self::assertSame(['31.2', '31.3'], $definitions[30]['configuration']['default_subtests']);
-        self::assertSame('Энергопотенциал', $definitions[31]['name']);
-        self::assertSame(MedicalTestType::T12->value, $definitions[31]['type']);
-        self::assertSame('main', $definitions[31]['set']);
-        self::assertSame(0, $definitions[31]['configuration']['range']['min']);
-        self::assertSame(1000, $definitions[31]['configuration']['range']['max']);
-        self::assertSame(500, $definitions[31]['configuration']['rules']['energy_threshold']);
-        self::assertSame('Специализированный тест по точке боли', $definitions[32]['name']);
-        self::assertSame(MedicalTestType::T6->value, $definitions[32]['type']);
-        self::assertSame('specialized', $definitions[32]['set']);
+        $byKey = collect($definitions)->keyBy('key');
+        self::assertSame('Миотатический рефлекс, сгибатель плеча', $byKey['medical_test_001']['name']);
+        self::assertSame(MedicalTestType::T1->value, $byKey['medical_test_001']['type']);
+        self::assertSame('Энергоструктуры', $byKey['medical_test_031']['name']);
+        self::assertSame(MedicalTestType::T12->value, $byKey['medical_test_031']['type']);
+        self::assertSame(['31.2', '31.3'], $byKey['medical_test_031']['configuration']['default_subtests']);
+        self::assertSame('Энергопотенциал', $byKey['medical_test_036']['name']);
+        self::assertSame(MedicalTestType::T12->value, $byKey['medical_test_036']['type']);
+        self::assertSame('main', $byKey['medical_test_036']['set']);
+        self::assertSame(0, $byKey['medical_test_036']['configuration']['range']['min']);
+        self::assertSame(1000, $byKey['medical_test_036']['configuration']['range']['max']);
+        self::assertSame(500, $byKey['medical_test_036']['configuration']['rules']['energy_threshold']);
+        self::assertSame('Специализированный тест по точке боли', $byKey['medical_test_037']['name']);
+        self::assertSame(MedicalTestType::T6->value, $byKey['medical_test_037']['type']);
+        self::assertSame('specialized', $byKey['medical_test_037']['set']);
         self::assertSame(
             ['37.1'],
-            array_column($definitions[32]['configuration']['subtests'], 'key'),
+            array_column($byKey['medical_test_037']['configuration']['subtests'], 'key'),
         );
-        self::assertCount(9, $definitions[14]['configuration']['subtests'][1]['rows']);
-        self::assertSame('25.6', $definitions[24]['configuration']['subtests'][8]['key']);
-        self::assertSame('Тест Томайера (наклон вперёд)', $definitions[24]['configuration']['subtests'][8]['label']);
-        self::assertSame('Расстояние до пола', $definitions[24]['configuration']['subtests'][8]['rows'][0]['label']);
+        self::assertCount(9, $byKey['medical_test_015']['configuration']['subtests'][1]['rows']);
+        self::assertSame('25.6', $byKey['medical_test_025']['configuration']['subtests'][8]['key']);
+        self::assertSame('Тест Томайера (наклон вперёд)', $byKey['medical_test_025']['configuration']['subtests'][8]['label']);
+        self::assertSame('Расстояние до пола', $byKey['medical_test_025']['configuration']['subtests'][8]['rows'][0]['label']);
     }
 
     public function test_registry_has_an_explicit_rule_for_each_type(): void
