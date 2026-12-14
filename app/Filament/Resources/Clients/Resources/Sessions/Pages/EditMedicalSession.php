@@ -2757,6 +2757,7 @@ class EditMedicalSession extends LocalizedEditRecord
                     ->grouped()
                     ->inline()
                     ->live()
+                    ->extraAttributes(['class' => 'c2-priority-tag-group'])
                     ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
                         $ids = self::positiveIds($state);
                         if (count($ids) > 2) {

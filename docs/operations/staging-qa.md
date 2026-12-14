@@ -60,6 +60,37 @@ rotate credentials, disable MFA, or inject server-side sessions as browser proof
 Do not create new QA accounts or infrastructure unless the existing path cannot
 exercise the requested capability and the owner authorizes the exception.
 
+### Auth-aware staging runner
+
+Staging browser journeys must use `scripts/staging-qa-auth.mjs` for CRM auth
+preflight and step recovery. The helper reads the existing private profile,
+password, enrolled TOTP secret, and browser state from
+`$HOME/.codex/private/chuklov-staging-qa/`; it never accepts credentials or OTP
+values in command arguments and never prints them. It verifies the normal
+authenticated CRM destination, detects `/admin/login` as an authentication
+failure rather than an empty CRM page, performs the ordinary password plus
+fresh-TOTP login for the QA staff identity referenced by the private profile,
+and saves the refreshed browser state with mode `0600`.
+
+Use the saved state first, then wrap each bounded journey step so an expired
+session is re-authenticated and the interrupted step resumes:
+
+```js
+import { ensureCrmQaAuthenticated, withCrmQaAuthentication } from './staging-qa-auth.mjs';
+
+await ensureCrmQaAuthenticated(page, { targetUrl: stagingEditUrl });
+await withCrmQaAuthentication(page, () => performIdempotentStep(), {
+    targetUrl: stagingEditUrl,
+    resume: () => resumeStepFromVisibleState(),
+});
+```
+
+The `resume` callback must inspect the visible state and continue from the
+last completed action. Do not blindly repeat a payment, message, destructive
+operation, or other non-idempotent side effect after re-authentication. A
+failed MFA challenge remains a blocked access condition and must be reported;
+the runner must not create an account, bypass the login, or weaken MFA.
+
 For passwordless Portal acceptance, use a separate synthetic Client and the
 configured staging QA email domain. Request a code through the Portal UI, retrieve
 only that recipient's message from staging Mailpit through SSH, and enter the code
