@@ -49,7 +49,7 @@ final class SessionForm
                             ->required()
                             ->seconds(false)
                             ->placeholder(__('Выберите дату и время сеанса'))
-                            ->live(),
+                            ->live(onBlur: true),
                         Select::make('specialist_id')
                             ->label(__('Специалист'))
                             ->required()
@@ -60,7 +60,7 @@ final class SessionForm
                             ->options(static fn (): array => self::specialistResults(''))
                             ->getSearchResultsUsing(static fn (string $search): array => self::specialistResults($search))
                             ->getOptionLabelUsing(static fn (mixed $value): ?string => self::specialistLabel($value))
-                            ->live(),
+                            ->live(onBlur: true),
                         Select::make('booking_id')
                             ->label(__('Запись на приём (необязательно)'))
                             ->helperText(__('Связан только с записями этого клиента и выбранного специалиста.'))
