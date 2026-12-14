@@ -526,7 +526,7 @@ final class ClinicalTestProtocol
                     ->inline()
                     ->live()
                     ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
-                        self::syncInlineTagState($get, $set, 'tag_ids', $state, true);
+                        self::syncInlineTagState($get, $set, 'tag_ids', $state);
                     })
                     ->helperText(__('Одно касание выбирает тег, повторное касание снимает выбор.'))
                     ->visible(fn (Get $get): bool => self::inlineRelatedTagOptions($get) !== [])
@@ -542,7 +542,7 @@ final class ClinicalTestProtocol
                             ->inline()
                             ->live()
                             ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
-                                self::syncInlineTagState($get, $set, 'global_tag_ids', $state, true);
+                                self::syncInlineTagState($get, $set, 'global_tag_ids', $state);
                             })
                             ->visible(fn (Get $get): bool => self::inlineGlobalTagOptions($get) !== [])
                             ->columnSpanFull(),
