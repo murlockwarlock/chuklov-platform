@@ -2253,7 +2253,6 @@ class EditMedicalSession extends LocalizedEditRecord
                 Section::make(__('3. Первопричина нарушений и причины нарушений'))
                     ->description(__('Частота тега показывает повторяемость отметки по тестам, но сама по себе не является медицинской первопричиной.'))
                     ->schema([
-                        $this->priorityTagSelection(),
                         Repeater::make('root_causes')
                             ->label(__('Первопричина нарушений'))
                             ->schema([
