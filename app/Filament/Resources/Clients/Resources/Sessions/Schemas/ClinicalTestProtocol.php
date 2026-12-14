@@ -595,21 +595,34 @@ final class ClinicalTestProtocol
 
     private static function inlineRelatedTagOptions(Get $get): array
     {
+        $started = microtime(true);
         $test = self::definition((int) $get('test_id'));
 
-        return $test instanceof MedicalTestDefinition
+        $options = $test instanceof MedicalTestDefinition
             ? self::relatedTagOptions($test, self::positiveIds($get('structured.tag_ids')))
             : [];
+
+        error_log('C2_TRACE_TAG_OPTIONS related '.(int) round((microtime(true) - $started) * 1000));
+
+        return $options;
     }
 
     private static function inlineGlobalTagOptions(Get $get): array
     {
-        return self::globalTagOptions(self::positiveIds($get('structured.global_tag_ids')));
+        $started = microtime(true);
+        $options = self::globalTagOptions(self::positiveIds($get('structured.global_tag_ids')));
+        error_log('C2_TRACE_TAG_OPTIONS global '.(int) round((microtime(true) - $started) * 1000));
+
+        return $options;
     }
 
     private static function inlineDirectoryTagOptions(string $search, Get $get): array
     {
-        return self::directoryTagOptions($search, self::positiveIds($get('structured.global_tag_ids')));
+        $started = microtime(true);
+        $options = self::directoryTagOptions($search, self::positiveIds($get('structured.global_tag_ids')));
+        error_log('C2_TRACE_TAG_OPTIONS directory '.(int) round((microtime(true) - $started) * 1000));
+
+        return $options;
     }
 
     private static function inlineTagSelectionAvailable(Get $get): bool
@@ -1701,10 +1714,15 @@ final class ClinicalTestProtocol
             return null;
         }
 
-        return MedicalTestDefinition::query()
+        $started = microtime(true);
+        $definition = MedicalTestDefinition::query()
             ->where('organization_id', app(OrganizationContext::class)->id())
             ->whereKey($id)
             ->first();
+
+        error_log('C2_TRACE_DEFINITION '.$id.' '.(int) round((microtime(true) - $started) * 1000));
+
+        return $definition;
     }
 
     /** @param array<string, mixed> $state */
