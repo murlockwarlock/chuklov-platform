@@ -535,7 +535,7 @@ final class ClinicalTestProtocol
                             ->multiple()
                             ->searchable()
                             ->optionsLimit(50)
-                            ->live()
+                            ->live(onBlur: true)
                             ->helperText(__('Можно найти и выбрать любой активный тег. Неактивные сохранённые теги можно снять, но нельзя выбрать заново.'))
                             ->columnSpanFull(),
                     ])
