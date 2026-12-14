@@ -148,6 +148,7 @@ final class ClinicalTestProtocol
             ->label(__('Клинические тесты'))
             ->schema(self::testSchema())
             ->default(self::defaultState())
+            ->generateUuidUsing(false)
             ->itemLabel(fn (array $state): string => self::itemLabel($state))
             ->addable(false)
             ->deletable(true)
