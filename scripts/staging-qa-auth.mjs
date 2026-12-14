@@ -133,7 +133,7 @@ export async function ensureCrmQaAuthenticated(page, options = {}) {
     const target = options.targetUrl === undefined ? undefined : targetUrl(config.origin, options.targetUrl);
 
     if (target && page.url() !== target && !(await isCrmLoginPage(page))) {
-        await page.goto(target, { waitUntil: 'domcontentloaded', timeout: options.timeout ?? 30000 });
+        await page.goto(target, { waitUntil: 'commit', timeout: options.timeout ?? 30000 });
     }
     if (!(await isCrmLoginPage(page))) {
         return { reauthenticated: false, origin: config.origin };
@@ -141,7 +141,7 @@ export async function ensureCrmQaAuthenticated(page, options = {}) {
 
     const result = await authenticateCrmQa(page, options);
     if (target) {
-        await page.goto(target, { waitUntil: 'domcontentloaded', timeout: options.timeout ?? 30000 });
+        await page.goto(target, { waitUntil: 'commit', timeout: options.timeout ?? 30000 });
         if (await isCrmLoginPage(page)) {
             throw new StagingQaAuthenticationError('CRM QA target still requires authentication after re-authentication');
         }
