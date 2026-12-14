@@ -577,6 +577,28 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertSame($tests[0][2]->getKey(), $state[0]['before_value_id']);
     }
 
+    public function test_exact_problem_tag_options_are_not_limited_or_filled_with_unrelated_tags(): void
+    {
+        [$organization] = $this->fixture();
+        $tags = collect(range(1, 55))->map(fn (int $number): MedicalProblemTag => MedicalProblemTag::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Тег справочника '.$number,
+            'is_active' => true,
+            'sort_order' => $number,
+        ]));
+        $requested = [$tags[52]->getKey(), $tags[54]->getKey()];
+
+        $options = app(MedicalClinicalCatalog::class)->problemTagOptionsForIds(
+            (int) $organization->getKey(),
+            $requested,
+        );
+
+        self::assertCount(2, $options);
+        self::assertSame($requested, array_values(array_intersect($requested, array_map('intval', array_keys($options)))));
+        self::assertSame('Тег справочника 53', $options[$requested[0]]);
+        self::assertSame('Тег справочника 55', $options[$requested[1]]);
+    }
+
     /** @return array{Organization, User} */
     private function fixture(): array
     {

@@ -10,6 +10,7 @@ use App\Modules\Sessions\Application\ApplyMedicalCauseToTests;
 use App\Modules\Sessions\Application\DTOs\MedicalSpecializedTestSuggestionData;
 use App\Modules\Sessions\Application\MedicalCauseDirectory;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
+use App\Modules\Sessions\Application\MedicalSessionTagSelection;
 use App\Modules\Sessions\Application\SaveMedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Enums\MedicalTestType;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
@@ -532,8 +533,20 @@ final class ClinicalTestProtocol
                 Section::make(__('Глобальные теги и поиск по справочнику'))
                     ->description(__('Глобальные теги доступны в каждом тесте. Поиск ниже охватывает весь справочник.'))
                     ->schema([
+                        ToggleButtons::make('structured.global_tag_ids')
+                            ->label(__('Глобальные теги'))
+                            ->options(fn (Get $get): array => self::inlineGlobalTagOptions($get))
+                            ->multiple()
+                            ->grouped()
+                            ->inline()
+                            ->live(onBlur: true)
+                            ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
+                                self::syncInlineTagState($get, $set, 'global_tag_ids', $state);
+                            })
+                            ->visible(fn (Get $get): bool => self::inlineGlobalTagOptions($get) !== [])
+                            ->columnSpanFull(),
                         Select::make('structured.global_tag_ids')
-                            ->label(__('Теги из справочника'))
+                            ->label(__('Поиск по всему справочнику'))
                             ->options(fn (Get $get): array => self::inlineDirectoryTagOptions('', $get))
                             ->multiple()
                             ->searchable()
@@ -559,7 +572,13 @@ final class ClinicalTestProtocol
     {
         $structured = $get('structured');
         $structured = is_array($structured) ? $structured : [];
-        $structured[$key] = self::positiveIds($state);
+        $selectedIds = self::positiveIds($state);
+        $oppositeKey = $key === 'tag_ids' ? 'global_tag_ids' : 'tag_ids';
+        $structured[$key] = $selectedIds;
+        $structured[$oppositeKey] = array_values(array_diff(
+            self::positiveIds($structured[$oppositeKey] ?? []),
+            $selectedIds,
+        ));
         $set('structured', $structured);
     }
 
@@ -647,29 +666,11 @@ final class ClinicalTestProtocol
      */
     private static function normalizeTagFields(MedicalTestDefinition $test, array $structured): array
     {
-        $selectedIds = self::structuredTagIds($structured);
-        $configuration = self::sessionConfiguration($test);
-        $relatedIds = self::positiveIds($configuration['tag_ids'] ?? []);
-        if ($relatedIds === [] && is_array($configuration['tag_names'] ?? null)) {
-            $relatedIds = app(MedicalClinicalCatalog::class)->problemTagIdsByNames(
-                app(OrganizationContext::class)->id(),
-                $configuration['tag_names'],
-            );
-        }
-        $metadata = app(MedicalClinicalCatalog::class)->problemTagMetadata(
+        return app(MedicalSessionTagSelection::class)->normalize(
+            $test,
+            $structured,
             app(OrganizationContext::class)->id(),
-            $selectedIds,
         );
-        $relatedSelected = array_values(array_filter(
-            $selectedIds,
-            static fn (int $id): bool => in_array($id, $relatedIds, true)
-                && ! (bool) ($metadata[$id]['is_global'] ?? false),
-        ));
-
-        $structured['tag_ids'] = $relatedSelected;
-        $structured['global_tag_ids'] = array_values(array_diff($selectedIds, $relatedSelected));
-
-        return $structured;
     }
 
     /** @param array<string, mixed> $payload

@@ -349,6 +349,24 @@ final class MedicalClinicalCatalog
             ->all();
     }
 
+    /** @return array<int, string> */
+    public function problemTagOptionsForIds(int $organizationId, array $ids): array
+    {
+        $ids = $this->positiveIds($ids);
+        if ($ids === []) {
+            return [];
+        }
+
+        return MedicalProblemTag::query()
+            ->where('organization_id', $organizationId)
+            ->whereIn('id', $ids)
+            ->get(['id', 'name', 'group_name', 'is_active', 'is_global', 'direction_key'])
+            ->mapWithKeys(fn (MedicalProblemTag $tag): array => [
+                (int) $tag->getKey() => $this->problemTagLabel($tag),
+            ])
+            ->all();
+    }
+
     /** @return array<int, array{id:int,name:string,is_global:bool,is_active:bool,direction_key:?string}> */
     public function problemTagMetadata(int $organizationId, array $ids): array
     {

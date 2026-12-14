@@ -22,6 +22,8 @@ final readonly class MedicalSessionTestWriter
         private MedicalEncryptorInterface $encryptor,
         private MedicalClinicalTypeEngine $typeEngine,
         private MedicalClientRootCauseSynchronizer $clientRootCauseSynchronizer,
+        private AggregateMedicalSessionCauses $tagAggregator,
+        private MedicalSessionTagSelection $tagSelection,
     ) {}
 
     /**
@@ -63,6 +65,7 @@ final readonly class MedicalSessionTestWriter
             $preservedTagIds,
         );
         $normalizedTests = $this->annotateHistory($normalizedTests, $previousSnapshots);
+        $currentSessionTagIds = $this->tagIdsFromTestResults($normalizedTests);
         $existingRootCauseIds = $session->rootCauses()
             ->whereNotNull('medical_cause_definition_id')
             ->pluck('medical_cause_definition_id')
@@ -85,9 +88,14 @@ final readonly class MedicalSessionTestWriter
         ]));
         $availableRootTagIds = array_values(array_unique([
             ...$existingRootCauseTagIds,
-            ...$this->activeProblemTagIds($organizationId),
+            ...$currentSessionTagIds,
         ]));
-        $normalizedRoots = $this->normalizeRootCauses($rootCauses, $availableRootCauseIds, $availableRootTagIds);
+        $normalizedRoots = $this->normalizeRootCauses(
+            $rootCauses,
+            $availableRootCauseIds,
+            $availableRootTagIds,
+            $currentSessionTagIds,
+        );
 
         $kept = [];
         foreach ($normalizedTests as $test) {
@@ -172,11 +180,17 @@ final readonly class MedicalSessionTestWriter
                 ->filter(static fn (int $id): bool => $id > 0)
                 ->all(),
         ]));
+        $currentSessionTagIds = $this->currentSessionTagIds($session);
         $availableTagIds = array_values(array_unique([
             ...$existingRootCauseTagIds,
-            ...$this->activeProblemTagIds($organizationId),
+            ...$currentSessionTagIds,
         ]));
-        $normalizedRoots = $this->normalizeRootCauses($rootCauses, $availableCauseIds, $availableTagIds);
+        $normalizedRoots = $this->normalizeRootCauses(
+            $rootCauses,
+            $availableCauseIds,
+            $availableTagIds,
+            $currentSessionTagIds,
+        );
 
         $session->rootCauses()->delete();
         foreach ($normalizedRoots as $root) {
@@ -297,18 +311,6 @@ final readonly class MedicalSessionTestWriter
         return $ids;
     }
 
-    /** @return list<int> */
-    private function activeProblemTagIds(int $organizationId): array
-    {
-        return MedicalProblemTag::query()
-            ->where('organization_id', $organizationId)
-            ->where('is_active', true)
-            ->pluck('id')
-            ->map(static fn (mixed $id): int => (int) $id)
-            ->values()
-            ->all();
-    }
-
     /** @return array<int, array{after_count:int,cause_ids:list<int>,session_id:int}> */
     private function previousTestSnapshots(MedicalSession $session): array
     {
@@ -391,6 +393,31 @@ final readonly class MedicalSessionTestWriter
         return is_array($decoded) ? $decoded : null;
     }
 
+    /** @param array<int, mixed> $testResults
+     * @return list<int>
+     */
+    private function tagIdsFromTestResults(array $testResults): array
+    {
+        return array_values(array_unique(array_map(
+            static fn (array $item): int => (int) $item['tag_id'],
+            $this->tagAggregator->tags($testResults),
+        )));
+    }
+
+    /** @return list<int> */
+    private function currentSessionTagIds(MedicalSession $session): array
+    {
+        $testResults = $session->testResults()
+            ->get()
+            ->map(fn (MedicalSessionTestResult $result): array => [
+                'test_id' => (int) $result->medical_test_definition_id,
+                'structured' => $this->decryptStructuredPayload($session, $result),
+            ])
+            ->all();
+
+        return $this->tagIdsFromTestResults($testResults);
+    }
+
     /** @return list<string> */
     private function stringList(mixed $value): array
     {
@@ -434,7 +461,9 @@ final readonly class MedicalSessionTestWriter
         $after = $this->structuredPhase($input['after'] ?? null);
         $configuration = $definition->catalogConfiguration();
         $this->validateTagSelections($organizationId, $configuration, $input, $preservedTagIds);
-        $tagIds = $this->structuredTagIds($input);
+        $normalizedTagState = $this->tagSelection->normalize($definition, $input, $organizationId);
+        $tagIds = $this->positiveIds($normalizedTagState['tag_ids'] ?? []);
+        $globalTagIds = $this->positiveIds($normalizedTagState['global_tag_ids'] ?? []);
         $staffMedicationNote = $this->staffMedicationNote($configuration, $input['staff_medication_note'] ?? null);
         $generalIndexes = $this->generalIndexes($input);
         $generalIndexes = $this->autoGeneralIndexesFromTone($configuration, $before, $after, $generalIndexes);
@@ -482,6 +511,7 @@ final readonly class MedicalSessionTestWriter
             'primary_cause_ids' => $primaryCauseIds,
             'primary_cause_id' => $primaryCauseIds[0] ?? null,
             'tag_ids' => $tagIds,
+            'global_tag_ids' => $globalTagIds,
             'priority' => (bool) ($raw['priority'] ?? $input['priority'] ?? false),
             'priority_regions' => $priorityRegions,
             'hypothesis_keys' => $this->stringList($input['hypothesis_keys'] ?? []),
@@ -1229,9 +1259,10 @@ final readonly class MedicalSessionTestWriter
      * @param  array<int, mixed>  $roots
      * @param  list<int>  $availableCauseIds
      * @param  list<int>  $availableTagIds
+     * @param  list<int>  $currentSessionTagIds
      * @return array<int, array{cause_id:int|null,tag_id:int|null,free_text:string|null,influences:list<int>,region:string|null,status:string|null,sort_order:int,is_primary:bool}>
      */
-    private function normalizeRootCauses(array $roots, array $availableCauseIds, array $availableTagIds): array
+    private function normalizeRootCauses(array $roots, array $availableCauseIds, array $availableTagIds, array $currentSessionTagIds): array
     {
         if (count($roots) > 20) {
             throw ValidationException::withMessages(['root_causes' => 'Можно выбрать не более двадцати первопричин.']);
@@ -1247,6 +1278,13 @@ final readonly class MedicalSessionTestWriter
                 throw ValidationException::withMessages(['root_causes' => 'Один и тот же тег нельзя добавить в первопричины повторно.']);
             }
             $tagIds[$root['tag_id']] = true;
+        }
+        $currentTagIds = array_values(array_intersect(
+            array_map('intval', array_keys($tagIds)),
+            $currentSessionTagIds,
+        ));
+        if (count($currentTagIds) > 2) {
+            throw ValidationException::withMessages(['root_causes' => 'Можно подтвердить не более двух главных тегов текущего сеанса.']);
         }
         $primaryIndexes = array_keys(array_filter($normalized, static fn (array $root): bool => (
             $root['tag_id'] === null && $root['is_primary']

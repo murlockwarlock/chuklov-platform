@@ -718,27 +718,32 @@ final class SessionForm
             $testResults = $get('../../test_results');
         }
         $summary = app(AggregateMedicalSessionCauses::class)->tags(is_array($testResults) ? $testResults : []);
-        $ids = array_column($summary, 'tag_id');
+        $ids = array_values(array_unique(array_map(
+            static fn (array $item): int => (int) $item['tag_id'],
+            $summary,
+        )));
         if ($currentId !== null && $currentId > 0) {
             $ids[] = $currentId;
         }
-        $selected = self::positiveIds($get('priority_tag_ids'));
-        $ids = array_values(array_unique([...$ids, ...$selected]));
+        $ids = array_values(array_unique($ids));
         if ($ids === []) {
             return [];
         }
 
-        $options = app(MedicalClinicalCatalog::class)->problemTagSearchOptions(
+        $labels = app(MedicalClinicalCatalog::class)->problemTagOptionsForIds(
             app(OrganizationContext::class)->id(),
-            '',
             $ids,
         );
-        $summaryByTag = collect($summary)->keyBy('tag_id');
-        foreach ($options as $tagId => $label) {
-            $item = $summaryByTag->get((int) $tagId);
-            if (is_array($item)) {
-                $options[$tagId] = $label.__(' · в тестах: :count', ['count' => $item['test_count']]);
+        $options = [];
+        foreach ($summary as $item) {
+            $tagId = (int) $item['tag_id'];
+            if (! isset($labels[$tagId])) {
+                continue;
             }
+            $options[$tagId] = $labels[$tagId].__(' · в тестах: :count', ['count' => $item['test_count']]);
+        }
+        if ($currentId !== null && $currentId > 0 && isset($labels[$currentId]) && ! isset($options[$currentId])) {
+            $options[$currentId] = $labels[$currentId];
         }
 
         return $options;
@@ -749,16 +754,30 @@ final class SessionForm
     {
         $roots = $get('root_causes');
         $roots = is_array($roots) ? array_values(array_filter($roots, 'is_array')) : [];
+        $testResults = $get('test_results');
+        if (! is_array($testResults)) {
+            $testResults = $get('../../test_results');
+        }
+        $currentTagIds = array_values(array_map(
+            static fn (array $item): int => (int) $item['tag_id'],
+            app(AggregateMedicalSessionCauses::class)->tags(is_array($testResults) ? $testResults : []),
+        ));
         $existingByTag = [];
         $withoutTags = [];
+        $historicalTagRoots = [];
         foreach ($roots as $root) {
             $tagId = (int) ($root['tag_id'] ?? 0);
             if ($tagId > 0) {
-                $existingByTag[$tagId] = $root;
+                if (in_array($tagId, $currentTagIds, true)) {
+                    $existingByTag[$tagId] = $root;
+                } else {
+                    $historicalTagRoots[] = $root;
+                }
             } else {
                 $withoutTags[] = $root;
             }
         }
+        $withoutTags = [...$withoutTags, ...$historicalTagRoots];
         foreach ($selectedIds as $tagId) {
             $withoutTags[] = $existingByTag[$tagId] ?? [
                 'cause_id' => null,

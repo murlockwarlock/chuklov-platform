@@ -25,6 +25,7 @@ use App\Modules\Specialists\Domain\Models\Specialist;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 final class MedicalStage1BStructuredSessionTest extends TestCase
@@ -297,8 +298,14 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
         self::assertNotNull($reloaded);
         self::assertSame([
             $linkedTag->getKey(),
-            $globalTag->getKey(),
         ], $reloaded->testResults[0]->structuredPayload['tag_ids']);
+        self::assertSame([
+            $globalTag->getKey(),
+        ], $reloaded->testResults[0]->structuredPayload['global_tag_ids']);
+        self::assertSame([
+            $linkedTag->getKey(),
+            $globalTag->getKey(),
+        ], $reloaded->testResults[0]->structuredPayload['before']['rows'][0]['tag_keys']);
         self::assertSame($globalTag->getKey(), $reloaded->rootCauses[0]->tagId);
         self::assertFalse($reloaded->rootCauses[0]->isPrimary);
         self::assertSame(0, MedicalClientRootCause::query()->where('client_id', $client->getKey())->count());
@@ -314,7 +321,23 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
             rootCauseHypothesis: null,
             protocol: null,
             result: null,
-            testResults: $testResults,
+            testResults: [[
+                'test_id' => $definition->getKey(),
+                'structured' => [
+                    'tag_ids' => [],
+                    'global_tag_ids' => [],
+                    'before' => ['rows' => [[
+                        'key' => 'region',
+                        'index' => 1,
+                        'tag_keys' => [$linkedTag->getKey()],
+                    ]]],
+                    'after' => ['rows' => [[
+                        'key' => 'region',
+                        'index' => 0,
+                        'tag_keys' => [$linkedTag->getKey()],
+                    ]]],
+                ],
+            ]],
             testResultsProvided: true,
             rootCauses: $rootCauses,
             rootCausesProvided: true,
@@ -323,6 +346,123 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
         self::assertSame(1, MedicalSession::findOrFail($session->id)->testResults()->count());
         self::assertSame(1, MedicalSession::findOrFail($session->id)->rootCauses()->count());
         self::assertSame(0, MedicalClientRootCause::query()->where('client_id', $client->getKey())->count());
+        $deselected = app(GetSession::class)->handle($admin, MedicalSession::findOrFail($session->id), $client);
+        self::assertNotNull($deselected);
+        self::assertSame([], $deselected->testResults[0]->structuredPayload['tag_ids']);
+        self::assertSame([], $deselected->testResults[0]->structuredPayload['global_tag_ids']);
+        self::assertSame([
+            $linkedTag->getKey(),
+        ], $deselected->testResults[0]->structuredPayload['before']['rows'][0]['tag_keys']);
+        self::assertSame($globalTag->getKey(), $deselected->rootCauses[0]->tagId);
+        self::assertSame([
+            ['tag_id' => $linkedTag->getKey(), 'test_count' => 1, 'is_primary' => false],
+        ], app(AggregateMedicalSessionCauses::class)->tags([[
+            'test_id' => $definition->getKey(),
+            'structured' => $deselected->testResults[0]->structuredPayload,
+        ]]));
+    }
+
+    public function test_only_current_session_tags_can_be_confirmed_and_no_more_than_two_are_allowed(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $tags = collect(range(1, 4))->map(fn (int $number): MedicalProblemTag => MedicalProblemTag::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Тег проверки '.$number,
+            'is_global' => true,
+            'is_active' => true,
+            'sort_order' => $number,
+        ]));
+        $definition = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_c2_server_rules',
+            'name' => 'Тест серверных правил C-2',
+            'section' => 'Основные тесты',
+            'test_type' => 'T1',
+            'catalog_config' => [
+                'version' => 1,
+                'tag_source' => 'problem_tags',
+                'tag_selection_enabled' => true,
+                'rows' => [['key' => 'region', 'label' => 'Регион', 'index_enabled' => true]],
+                'rules' => ['index_violation' => [1, 2, 3]],
+            ],
+            'catalog_set' => 'main',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $testResults = [[
+            'test_id' => $definition->getKey(),
+            'structured' => [
+                'global_tag_ids' => $tags->take(3)->pluck('id')->all(),
+                'before' => ['rows' => [['key' => 'region', 'index' => 1]]],
+                'after' => ['rows' => [['key' => 'region', 'index' => 0]]],
+            ],
+        ]];
+
+        $session = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::parse('2026-12-11 13:00:00', 'UTC'),
+            testResults: $testResults,
+            rootCauses: $tags->take(2)->map(static fn (MedicalProblemTag $tag): array => [
+                'tag_id' => $tag->getKey(),
+            ])->all(),
+        ));
+        self::assertCount(2, $session->rootCauses);
+
+        $this->expectException(ValidationException::class);
+        app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::parse('2026-12-11 14:00:00', 'UTC'),
+            testResults: $testResults,
+            rootCauses: $tags->take(3)->map(static fn (MedicalProblemTag $tag): array => [
+                'tag_id' => $tag->getKey(),
+            ])->all(),
+        ));
+    }
+
+    public function test_a_root_tag_not_marked_in_the_current_session_is_rejected(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $tags = collect(range(1, 2))->map(fn (int $number): MedicalProblemTag => MedicalProblemTag::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Неподтверждённый тег '.$number,
+            'is_global' => true,
+            'is_active' => true,
+            'sort_order' => $number,
+        ]));
+        $definition = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_c2_current_tag_guard',
+            'name' => 'Проверка текущего тега C-2',
+            'section' => 'Основные тесты',
+            'test_type' => 'T1',
+            'catalog_config' => [
+                'version' => 1,
+                'tag_source' => 'problem_tags',
+                'tag_selection_enabled' => true,
+                'rows' => [['key' => 'region', 'label' => 'Регион', 'index_enabled' => true]],
+                'rules' => ['index_violation' => [1, 2, 3]],
+            ],
+            'catalog_set' => 'main',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+
+        $this->expectException(ValidationException::class);
+        app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::parse('2026-12-12 14:00:00', 'UTC'),
+            testResults: [[
+                'test_id' => $definition->getKey(),
+                'structured' => [
+                    'global_tag_ids' => [$tags[0]->getKey()],
+                    'before' => ['rows' => [['key' => 'region', 'index' => 1]]],
+                    'after' => ['rows' => [['key' => 'region', 'index' => 0]]],
+                ],
+            ]],
+            rootCauses: [['tag_id' => $tags[1]->getKey()]],
+        ));
     }
 
     /** @return array{Organization, User, Client, Specialist} */
