@@ -595,9 +595,6 @@ final class ClinicalTestProtocol
         $globalIds = self::positiveIds($structured['global_tag_ids'] ?? []);
         $structured['global_tag_search_ids'] = $globalIds;
         $set('structured', $structured);
-        $set('structured.'.$key, $selectedIds);
-        $set('structured.'.$oppositeKey, $oppositeIds);
-        $set('structured.global_tag_search_ids', $globalIds);
         error_log('C2_TRACE_SYNC_DONE');
     }
 
