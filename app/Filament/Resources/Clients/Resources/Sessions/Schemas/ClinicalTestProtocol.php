@@ -533,6 +533,7 @@ final class ClinicalTestProtocol
                             ->options(fn (Get $get): array => self::inlineDirectoryTagOptions('', $get))
                             ->multiple()
                             ->searchable()
+                            ->preload()
                             ->optionsLimit(50)
                             ->helperText(__('Можно найти и выбрать любой активный тег. Неактивные сохранённые теги можно снять, но нельзя выбрать заново.'))
                             ->columnSpanFull(),
