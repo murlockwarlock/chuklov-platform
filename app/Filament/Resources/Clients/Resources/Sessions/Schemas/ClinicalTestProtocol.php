@@ -525,6 +525,9 @@ final class ClinicalTestProtocol
                     ->grouped()
                     ->inline()
                     ->live()
+                    ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
+                        self::syncInlineTagState($get, $set, 'tag_ids', $state, true);
+                    })
                     ->helperText(__('Одно касание выбирает тег, повторное касание снимает выбор.'))
                     ->visible(fn (Get $get): bool => self::inlineRelatedTagOptions($get) !== [])
                     ->columnSpanFull(),
@@ -538,6 +541,9 @@ final class ClinicalTestProtocol
                             ->grouped()
                             ->inline()
                             ->live()
+                            ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
+                                self::syncInlineTagState($get, $set, 'global_tag_ids', $state, true);
+                            })
                             ->visible(fn (Get $get): bool => self::inlineGlobalTagOptions($get) !== [])
                             ->columnSpanFull(),
                         Select::make('structured.global_tag_search_ids')
@@ -573,10 +579,24 @@ final class ClinicalTestProtocol
             ->columnSpanFull();
     }
 
-    private static function syncInlineTagState(Get $get, Component $livewire, string $key, mixed $state): void
+    private static function syncInlineTagState(Get $get, Set $set, string $key, mixed $state, bool $refreshSearchState = false): void
     {
-        error_log('C2_TRACE_SYNC_START');
-        error_log('C2_TRACE_SYNC_DONE');
+        $structured = $get('structured');
+        $structured = is_array($structured) ? $structured : [];
+        $selectedIds = self::positiveIds($state);
+        $oppositeKey = $key === 'tag_ids' ? 'global_tag_ids' : 'tag_ids';
+        $structured[$key] = $selectedIds;
+        $oppositeIds = array_values(array_diff(
+            self::positiveIds($structured[$oppositeKey] ?? []),
+            $selectedIds,
+        ));
+        $structured[$oppositeKey] = $oppositeIds;
+        $globalIds = self::positiveIds($structured['global_tag_ids'] ?? []);
+        $structured['global_tag_search_ids'] = $globalIds;
+        $set('structured', $structured);
+        $set('structured.'.$key, $selectedIds);
+        $set('structured.'.$oppositeKey, $oppositeIds);
+        $set('structured.global_tag_search_ids', $globalIds, false, $refreshSearchState);
     }
 
     private static function inlineRelatedTagOptions(Get $get): array

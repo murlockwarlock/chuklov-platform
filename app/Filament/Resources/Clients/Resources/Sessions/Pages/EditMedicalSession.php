@@ -2253,6 +2253,7 @@ class EditMedicalSession extends LocalizedEditRecord
                 Section::make(__('3. Первопричина нарушений и причины нарушений'))
                     ->description(__('Частота тега показывает повторяемость отметки по тестам, но сама по себе не является медицинской первопричиной.'))
                     ->schema([
+                        $this->priorityTagSelection(),
                         Repeater::make('root_causes')
                             ->label(__('Первопричина нарушений'))
                             ->schema([
@@ -2413,21 +2414,6 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->autosaveReady = true;
     }
 
-    public function dehydrate(): void
-    {
-        error_log('C2_TRACE_DEHYDRATE');
-    }
-
-    public function rendering(...$arguments): void
-    {
-        error_log('C2_TRACE_RENDERING');
-    }
-
-    public function rendered(...$arguments): void
-    {
-        error_log('C2_TRACE_RENDERED');
-    }
-
     public function updatedData(mixed $value, string $key): void
     {
         if (! $this->autosaveReady || $this->autosaveInProgress || $key === 'expected_snapshot' || str_starts_with($key, 'test_results')) {
@@ -2444,20 +2430,16 @@ class EditMedicalSession extends LocalizedEditRecord
             return;
         }
 
-        error_log('C2_TRACE_AUTOSAVE_START');
         $state = $formData ?? $this->data;
         $this->data = SessionForm::withStableLineageKeys(is_array($state) ? $state : []);
         $this->autosaveInProgress = true;
         try {
             if ($formData === null) {
-                error_log('C2_TRACE_AUTOSAVE_BEFORE_SAVE');
                 $this->save(false, false);
-                error_log('C2_TRACE_AUTOSAVE_AFTER_SAVE');
             } else {
                 $this->handleRecordUpdate($this->getRecord(), $this->data);
             }
             Notification::make()->success()->title(__('Изменения сохранены'))->send();
-            error_log('C2_TRACE_AUTOSAVE_AFTER_NOTIFICATION');
         } catch (ValidationException $exception) {
             if ($this->retryAutosaveAfterSnapshotConflict($exception, $changedKey, $changedValue)) {
                 return;
@@ -2472,7 +2454,6 @@ class EditMedicalSession extends LocalizedEditRecord
             ]);
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($mapped->errors())->flatten()->first())->send();
         } finally {
-            error_log('C2_TRACE_AUTOSAVE_FINALLY');
             $this->autosaveInProgress = false;
         }
     }
@@ -2812,11 +2793,6 @@ class EditMedicalSession extends LocalizedEditRecord
     /** @return array<int, string> */
     private function priorityTagOptions(Get $get, ?int $currentId = null): array
     {
-        static $traceCount = 0;
-        $traceCount++;
-        if ($traceCount <= 10) {
-            error_log('C2_TRACE_PRIORITY_START_'.$traceCount);
-        }
         $testResults = $get('test_results');
         if (! is_array($testResults)) {
             $testResults = $get('../../test_results');
@@ -2831,9 +2807,6 @@ class EditMedicalSession extends LocalizedEditRecord
         }
         $ids = array_values(array_unique($ids));
         if ($ids === []) {
-            if ($traceCount <= 10) {
-                error_log('C2_TRACE_PRIORITY_DONE_'.$traceCount);
-            }
             return [];
         }
 
@@ -2851,10 +2824,6 @@ class EditMedicalSession extends LocalizedEditRecord
         }
         if ($currentId !== null && $currentId > 0 && isset($labels[$currentId]) && ! isset($options[$currentId])) {
             $options[$currentId] = $labels[$currentId];
-        }
-
-        if ($traceCount <= 10) {
-            error_log('C2_TRACE_PRIORITY_DONE_'.$traceCount);
         }
 
         return $options;
