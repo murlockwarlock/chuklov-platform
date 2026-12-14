@@ -2414,6 +2414,21 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->autosaveReady = true;
     }
 
+    public function rendering(): void
+    {
+        error_log('C2_TRACE_RENDERING '.microtime(true));
+    }
+
+    public function rendered(): void
+    {
+        error_log('C2_TRACE_RENDERED '.microtime(true));
+    }
+
+    public function dehydrate(): void
+    {
+        error_log('C2_TRACE_DEHYDRATE '.microtime(true));
+    }
+
     public function updatedData(mixed $value, string $key): void
     {
         if (! $this->autosaveReady || $this->autosaveInProgress || $key === 'expected_snapshot' || str_starts_with($key, 'test_results')) {
@@ -2435,7 +2450,9 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->autosaveInProgress = true;
         try {
             if ($formData === null) {
+                error_log('C2_TRACE_AUTOSAVE_BEFORE_SAVE '.microtime(true));
                 $this->save(false, false);
+                error_log('C2_TRACE_AUTOSAVE_AFTER_SAVE '.microtime(true));
             } else {
                 $this->handleRecordUpdate($this->getRecord(), $this->data);
             }
@@ -2454,6 +2471,7 @@ class EditMedicalSession extends LocalizedEditRecord
             ]);
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($mapped->errors())->flatten()->first())->send();
         } finally {
+            error_log('C2_TRACE_AUTOSAVE_FINALLY '.microtime(true));
             $this->autosaveInProgress = false;
         }
     }
