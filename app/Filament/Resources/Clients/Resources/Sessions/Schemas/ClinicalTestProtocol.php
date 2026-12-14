@@ -556,6 +556,15 @@ final class ClinicalTestProtocol
                             ->dehydrated(false)
                             ->live(onBlur: true)
                             ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
+                                $structured = $get('structured');
+                                $canonicalIds = is_array($structured)
+                                    ? self::positiveIds($structured['global_tag_ids'] ?? [])
+                                    : [];
+                                $selectedIds = self::positiveIds($state);
+                                if ($canonicalIds === $selectedIds) {
+                                    return;
+                                }
+
                                 self::syncInlineTagState($get, $set, 'global_tag_ids', $state);
                             })
                             ->optionsLimit(50)
