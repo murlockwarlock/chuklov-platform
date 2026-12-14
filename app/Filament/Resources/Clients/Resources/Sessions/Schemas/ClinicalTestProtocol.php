@@ -124,6 +124,7 @@ final class ClinicalTestProtocol
                     ? $result['structured']
                     : self::blankStructured($test);
                 $structured = self::normalizeTagFields($test, $structured);
+                $structured['global_tag_search_ids'] = self::positiveIds($structured['global_tag_ids'] ?? []);
                 $structured['review_again'] = (bool) ($result['review_again'] ?? $structured['review_again'] ?? false);
 
                 return [
@@ -545,13 +546,14 @@ final class ClinicalTestProtocol
                             })
                             ->visible(fn (Get $get): bool => self::inlineGlobalTagOptions($get) !== [])
                             ->columnSpanFull(),
-                        Select::make('structured.global_tag_ids')
+                        Select::make('structured.global_tag_search_ids')
                             ->label(__('Поиск по всему справочнику'))
                             ->options(fn (Get $get): array => self::inlineDirectoryTagOptions('', $get))
                             ->multiple()
                             ->searchable()
                             ->preload()
                             ->dynamicOptions(false)
+                            ->dehydrated(false)
                             ->live(onBlur: true)
                             ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
                                 self::syncInlineTagState($get, $set, 'global_tag_ids', $state);
@@ -579,6 +581,7 @@ final class ClinicalTestProtocol
             self::positiveIds($structured[$oppositeKey] ?? []),
             $selectedIds,
         ));
+        $structured['global_tag_search_ids'] = self::positiveIds($structured['global_tag_ids'] ?? []);
         $set('structured', $structured);
     }
 
