@@ -2447,6 +2447,7 @@ class EditMedicalSession extends LocalizedEditRecord
                 $this->handleRecordUpdate($this->getRecord(), $this->data);
             }
             Notification::make()->success()->title(__('Изменения сохранены'))->send();
+            error_log('C2_TRACE_AUTOSAVE_AFTER_NOTIFICATION');
         } catch (ValidationException $exception) {
             if ($this->retryAutosaveAfterSnapshotConflict($exception, $changedKey, $changedValue)) {
                 return;
@@ -2461,6 +2462,7 @@ class EditMedicalSession extends LocalizedEditRecord
             ]);
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($mapped->errors())->flatten()->first())->send();
         } finally {
+            error_log('C2_TRACE_AUTOSAVE_FINALLY');
             $this->autosaveInProgress = false;
         }
     }
