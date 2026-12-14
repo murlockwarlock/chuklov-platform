@@ -2796,6 +2796,11 @@ class EditMedicalSession extends LocalizedEditRecord
     /** @return array<int, string> */
     private function priorityTagOptions(Get $get, ?int $currentId = null): array
     {
+        static $traceCount = 0;
+        $traceCount++;
+        if ($traceCount <= 10) {
+            error_log('C2_TRACE_PRIORITY_START_'.$traceCount);
+        }
         $testResults = $get('test_results');
         if (! is_array($testResults)) {
             $testResults = $get('../../test_results');
@@ -2810,6 +2815,9 @@ class EditMedicalSession extends LocalizedEditRecord
         }
         $ids = array_values(array_unique($ids));
         if ($ids === []) {
+            if ($traceCount <= 10) {
+                error_log('C2_TRACE_PRIORITY_DONE_'.$traceCount);
+            }
             return [];
         }
 
@@ -2827,6 +2835,10 @@ class EditMedicalSession extends LocalizedEditRecord
         }
         if ($currentId !== null && $currentId > 0 && isset($labels[$currentId]) && ! isset($options[$currentId])) {
             $options[$currentId] = $labels[$currentId];
+        }
+
+        if ($traceCount <= 10) {
+            error_log('C2_TRACE_PRIORITY_DONE_'.$traceCount);
         }
 
         return $options;
