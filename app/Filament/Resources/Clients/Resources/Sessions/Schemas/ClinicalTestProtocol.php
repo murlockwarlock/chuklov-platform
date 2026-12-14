@@ -577,12 +577,17 @@ final class ClinicalTestProtocol
         $selectedIds = self::positiveIds($state);
         $oppositeKey = $key === 'tag_ids' ? 'global_tag_ids' : 'tag_ids';
         $structured[$key] = $selectedIds;
-        $structured[$oppositeKey] = array_values(array_diff(
+        $oppositeIds = array_values(array_diff(
             self::positiveIds($structured[$oppositeKey] ?? []),
             $selectedIds,
         ));
-        $structured['global_tag_search_ids'] = self::positiveIds($structured['global_tag_ids'] ?? []);
+        $structured[$oppositeKey] = $oppositeIds;
+        $globalIds = self::positiveIds($structured['global_tag_ids'] ?? []);
+        $structured['global_tag_search_ids'] = $globalIds;
         $set('structured', $structured);
+        $set('structured.'.$key, $selectedIds);
+        $set('structured.'.$oppositeKey, $oppositeIds);
+        $set('structured.global_tag_search_ids', $globalIds);
     }
 
     private static function inlineRelatedTagOptions(Get $get): array
