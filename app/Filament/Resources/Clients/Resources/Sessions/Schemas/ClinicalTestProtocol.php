@@ -522,7 +522,7 @@ final class ClinicalTestProtocol
                     ->multiple()
                     ->grouped()
                     ->inline()
-                    ->live()
+                    ->live(onBlur: true)
                     ->helperText(__('Одно касание выбирает тег, повторное касание снимает выбор.'))
                     ->visible(fn (Get $get): bool => self::inlineRelatedTagOptions($get) !== [])
                     ->columnSpanFull(),
