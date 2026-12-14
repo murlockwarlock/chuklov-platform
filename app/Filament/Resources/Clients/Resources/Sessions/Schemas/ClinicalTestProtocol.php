@@ -526,7 +526,7 @@ final class ClinicalTestProtocol
                     ->inline()
                     ->live()
                     ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
-                        self::syncInlineTagState($get, $set, 'tag_ids', $state, true);
+                        self::syncInlineTagState($get, $set, 'tag_ids', $state);
                     })
                     ->helperText(__('Одно касание выбирает тег, повторное касание снимает выбор.'))
                     ->visible(fn (Get $get): bool => self::inlineRelatedTagOptions($get) !== [])
@@ -542,7 +542,7 @@ final class ClinicalTestProtocol
                             ->inline()
                             ->live()
                             ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
-                                self::syncInlineTagState($get, $set, 'global_tag_ids', $state, true);
+                                self::syncInlineTagState($get, $set, 'global_tag_ids', $state);
                             })
                             ->visible(fn (Get $get): bool => self::inlineGlobalTagOptions($get) !== [])
                             ->columnSpanFull(),
@@ -579,7 +579,7 @@ final class ClinicalTestProtocol
             ->columnSpanFull();
     }
 
-    private static function syncInlineTagState(Get $get, Set $set, string $key, mixed $state, bool $refreshSearchState = false): void
+    private static function syncInlineTagState(Get $get, Set $set, string $key, mixed $state): void
     {
         $structured = $get('structured');
         $structured = is_array($structured) ? $structured : [];
@@ -596,7 +596,7 @@ final class ClinicalTestProtocol
         $set('structured', $structured);
         $set('structured.'.$key, $selectedIds);
         $set('structured.'.$oppositeKey, $oppositeIds);
-        $set('structured.global_tag_search_ids', $globalIds, false, $refreshSearchState);
+        $set('structured.global_tag_search_ids', $globalIds);
     }
 
     private static function inlineRelatedTagOptions(Get $get): array
