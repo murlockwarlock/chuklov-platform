@@ -523,6 +523,9 @@ final class ClinicalTestProtocol
                     ->grouped()
                     ->inline()
                     ->live()
+                    ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
+                        self::syncInlineTagState($get, $set, 'tag_ids', $state);
+                    })
                     ->helperText(__('Одно касание выбирает тег, повторное касание снимает выбор.'))
                     ->visible(fn (Get $get): bool => self::inlineRelatedTagOptions($get) !== [])
                     ->columnSpanFull(),
@@ -537,6 +540,9 @@ final class ClinicalTestProtocol
                             ->preload()
                             ->dynamicOptions(false)
                             ->live()
+                            ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
+                                self::syncInlineTagState($get, $set, 'global_tag_ids', $state);
+                            })
                             ->optionsLimit(50)
                             ->helperText(__('Можно найти и выбрать любой активный тег. Неактивные сохранённые теги можно снять, но нельзя выбрать заново.'))
                             ->columnSpanFull(),
@@ -547,6 +553,14 @@ final class ClinicalTestProtocol
             ])
             ->visible(fn (Get $get): bool => self::inlineTagSelectionAvailable($get))
             ->columnSpanFull();
+    }
+
+    private static function syncInlineTagState(Get $get, Set $set, string $key, mixed $state): void
+    {
+        $structured = $get('structured');
+        $structured = is_array($structured) ? $structured : [];
+        $structured[$key] = self::positiveIds($state);
+        $set('structured', $structured);
     }
 
     private static function inlineRelatedTagOptions(Get $get): array
