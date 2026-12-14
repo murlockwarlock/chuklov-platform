@@ -524,7 +524,13 @@ final class ClinicalTestProtocol
                     ->multiple()
                     ->grouped()
                     ->inline()
-                    ->live()
+                    ->afterStateUpdatedJs(<<<'JS'
+                        const selected = new Set((Array.isArray($state) ? $state : []).map(value => String(value)))
+                        const global = Array.isArray($get('structured.global_tag_ids')) ? $get('structured.global_tag_ids') : []
+                        const nextGlobal = global.filter(value => ! selected.has(String(value)))
+                        $set('structured.global_tag_ids', nextGlobal)
+                        $set('structured.global_tag_search_ids', nextGlobal)
+                        JS)
                     ->helperText(__('Одно касание выбирает тег, повторное касание снимает выбор.'))
                     ->visible(fn (Get $get): bool => self::inlineRelatedTagOptions($get) !== [])
                     ->columnSpanFull(),
@@ -537,7 +543,12 @@ final class ClinicalTestProtocol
                             ->multiple()
                             ->grouped()
                             ->inline()
-                            ->live()
+                            ->afterStateUpdatedJs(<<<'JS'
+                                const selected = new Set((Array.isArray($state) ? $state : []).map(value => String(value)))
+                                const related = Array.isArray($get('structured.tag_ids')) ? $get('structured.tag_ids') : []
+                                $set('structured.tag_ids', related.filter(value => ! selected.has(String(value))))
+                                $set('structured.global_tag_search_ids', Array.from(selected))
+                                JS)
                             ->visible(fn (Get $get): bool => self::inlineGlobalTagOptions($get) !== [])
                             ->columnSpanFull(),
                         Select::make('structured.global_tag_search_ids')
@@ -548,19 +559,13 @@ final class ClinicalTestProtocol
                             ->preload()
                             ->dynamicOptions(false)
                             ->dehydrated(false)
-                            ->live()
-                            ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
-                                $structured = $get('structured');
-                                $canonicalIds = is_array($structured)
-                                    ? self::positiveIds($structured['global_tag_ids'] ?? [])
-                                    : [];
-                                $selectedIds = self::positiveIds($state);
-                                if ($canonicalIds === $selectedIds) {
-                                    return;
-                                }
-
-                                self::syncInlineTagState($get, $set, 'global_tag_ids', $state);
-                            })
+                            ->afterStateUpdatedJs(<<<'JS'
+                                const selected = Array.isArray($state) ? $state : []
+                                const selectedIds = new Set(selected.map(value => String(value)))
+                                const related = Array.isArray($get('structured.tag_ids')) ? $get('structured.tag_ids') : []
+                                $set('structured.tag_ids', related.filter(value => ! selectedIds.has(String(value))))
+                                $set('structured.global_tag_ids', Array.from(new Set(selected)))
+                                JS)
                             ->optionsLimit(50)
                             ->helperText(__('Можно найти и выбрать любой активный тег. Неактивные сохранённые теги можно снять, но нельзя выбрать заново.'))
                             ->columnSpanFull(),
@@ -573,56 +578,23 @@ final class ClinicalTestProtocol
             ->columnSpanFull();
     }
 
-    private static function syncInlineTagState(Get $get, Set $set, string $key, mixed $state, bool $refreshSearchState = false): void
-    {
-        $structured = $get('structured');
-        $structured = is_array($structured) ? $structured : [];
-        $selectedIds = self::positiveIds($state);
-        $oppositeKey = $key === 'tag_ids' ? 'global_tag_ids' : 'tag_ids';
-        $structured[$key] = $selectedIds;
-        $oppositeIds = array_values(array_diff(
-            self::positiveIds($structured[$oppositeKey] ?? []),
-            $selectedIds,
-        ));
-        $structured[$oppositeKey] = $oppositeIds;
-        $globalIds = self::positiveIds($structured['global_tag_ids'] ?? []);
-        $structured['global_tag_search_ids'] = $globalIds;
-        $set('structured', $structured);
-        $set('structured.'.$key, $selectedIds);
-        $set('structured.'.$oppositeKey, $oppositeIds);
-        $set('structured.global_tag_search_ids', $globalIds, false, $refreshSearchState);
-    }
-
     private static function inlineRelatedTagOptions(Get $get): array
     {
-        $started = microtime(true);
         $test = self::definition((int) $get('test_id'));
 
-        $options = $test instanceof MedicalTestDefinition
+        return $test instanceof MedicalTestDefinition
             ? self::relatedTagOptions($test, self::positiveIds($get('structured.tag_ids')))
             : [];
-
-        error_log('C2_TRACE_TAG_OPTIONS related '.(int) round((microtime(true) - $started) * 1000));
-
-        return $options;
     }
 
     private static function inlineGlobalTagOptions(Get $get): array
     {
-        $started = microtime(true);
-        $options = self::globalTagOptions(self::positiveIds($get('structured.global_tag_ids')));
-        error_log('C2_TRACE_TAG_OPTIONS global '.(int) round((microtime(true) - $started) * 1000));
-
-        return $options;
+        return self::globalTagOptions(self::positiveIds($get('structured.global_tag_ids')));
     }
 
     private static function inlineDirectoryTagOptions(string $search, Get $get): array
     {
-        $started = microtime(true);
-        $options = self::directoryTagOptions($search, self::positiveIds($get('structured.global_tag_ids')));
-        error_log('C2_TRACE_TAG_OPTIONS directory '.(int) round((microtime(true) - $started) * 1000));
-
-        return $options;
+        return self::directoryTagOptions($search, self::positiveIds($get('structured.global_tag_ids')));
     }
 
     private static function inlineTagSelectionAvailable(Get $get): bool
@@ -1714,15 +1686,10 @@ final class ClinicalTestProtocol
             return null;
         }
 
-        $started = microtime(true);
-        $definition = MedicalTestDefinition::query()
+        return MedicalTestDefinition::query()
             ->where('organization_id', app(OrganizationContext::class)->id())
             ->whereKey($id)
             ->first();
-
-        error_log('C2_TRACE_DEFINITION '.$id.' '.(int) round((microtime(true) - $started) * 1000));
-
-        return $definition;
     }
 
     /** @param array<string, mixed> $state */
