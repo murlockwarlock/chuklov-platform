@@ -525,8 +525,8 @@ final class ClinicalTestProtocol
                     ->grouped()
                     ->inline()
                     ->live()
-                    ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
-                        self::syncInlineTagState($get, $set, 'tag_ids', $state);
+                    ->afterStateUpdated(static function (Get $get, Component $livewire, mixed $state): void {
+                        self::syncInlineTagState($get, $livewire, 'tag_ids', $state);
                     })
                     ->helperText(__('Одно касание выбирает тег, повторное касание снимает выбор.'))
                     ->visible(fn (Get $get): bool => self::inlineRelatedTagOptions($get) !== [])
@@ -541,8 +541,8 @@ final class ClinicalTestProtocol
                             ->grouped()
                             ->inline()
                             ->live()
-                            ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
-                                self::syncInlineTagState($get, $set, 'global_tag_ids', $state);
+                            ->afterStateUpdated(static function (Get $get, Component $livewire, mixed $state): void {
+                                self::syncInlineTagState($get, $livewire, 'global_tag_ids', $state);
                             })
                             ->visible(fn (Get $get): bool => self::inlineGlobalTagOptions($get) !== [])
                             ->columnSpanFull(),
@@ -579,23 +579,35 @@ final class ClinicalTestProtocol
             ->columnSpanFull();
     }
 
-    private static function syncInlineTagState(Get $get, Set $set, string $key, mixed $state): void
+    private static function syncInlineTagState(Get $get, Component $livewire, string $key, mixed $state): void
     {
         error_log('C2_TRACE_SYNC_START');
-        $structured = $get('structured');
-        $structured = is_array($structured) ? $structured : [];
+        $testId = (int) $get('test_id');
         $selectedIds = self::positiveIds($state);
         $oppositeKey = $key === 'tag_ids' ? 'global_tag_ids' : 'tag_ids';
-        $structured[$key] = $selectedIds;
-        $oppositeIds = array_values(array_diff(
-            self::positiveIds($structured[$oppositeKey] ?? []),
-            $selectedIds,
-        ));
-        $structured[$oppositeKey] = $oppositeIds;
-        $globalIds = self::positiveIds($structured['global_tag_ids'] ?? []);
-        $structured['global_tag_search_ids'] = $globalIds;
-        $set('structured.'.$oppositeKey, $oppositeIds);
-        $set('structured.global_tag_search_ids', $globalIds);
+        $testResults = is_array($livewire->data['test_results'] ?? null)
+            ? $livewire->data['test_results']
+            : [];
+        foreach ($testResults as $index => $testResult) {
+            if (! is_array($testResult) || (int) ($testResult['test_id'] ?? 0) !== $testId) {
+                continue;
+            }
+            $structured = is_array($testResult['structured'] ?? null)
+                ? $testResult['structured']
+                : [];
+            $oppositeIds = array_values(array_diff(
+                self::positiveIds($structured[$oppositeKey] ?? []),
+                $selectedIds,
+            ));
+            $structured[$key] = $selectedIds;
+            $structured[$oppositeKey] = $oppositeIds;
+            $globalIds = $oppositeKey === 'global_tag_ids'
+                ? $oppositeIds
+                : self::positiveIds($structured['global_tag_ids'] ?? []);
+            $structured['global_tag_search_ids'] = $globalIds;
+            $livewire->data['test_results'][$index]['structured'] = $structured;
+            break;
+        }
         error_log('C2_TRACE_SYNC_DONE');
     }
 
