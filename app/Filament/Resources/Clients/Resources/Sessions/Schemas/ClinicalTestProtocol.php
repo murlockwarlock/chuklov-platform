@@ -530,9 +530,8 @@ final class ClinicalTestProtocol
                     ->description(__('Глобальные теги доступны в каждом тесте. Поиск ниже охватывает весь справочник.'))
                     ->schema([
                         Select::make('structured.global_tag_ids')
-                            ->label(__('Глобальные теги'))
-                            ->options(fn (Get $get): array => self::inlineGlobalTagOptions($get))
-                            ->getSearchResultsUsing(fn (string $search, Get $get): array => self::inlineDirectoryTagOptions($search, $get))
+                            ->label(__('Теги из справочника'))
+                            ->options(fn (Get $get): array => self::inlineDirectoryTagOptions('', $get))
                             ->multiple()
                             ->searchable()
                             ->optionsLimit(50)
@@ -613,6 +612,13 @@ final class ClinicalTestProtocol
     /** @param list<int>|array<int, mixed> $selectedIds */
     private static function directoryTagOptions(string $search, array $selectedIds = []): array
     {
+        if (trim($search) === '') {
+            return app(MedicalClinicalCatalog::class)->problemTagDirectoryOptions(
+                app(OrganizationContext::class)->id(),
+                $selectedIds,
+            );
+        }
+
         return app(MedicalClinicalCatalog::class)->problemTagSearchOptions(
             app(OrganizationContext::class)->id(),
             $search,
