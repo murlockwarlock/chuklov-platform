@@ -2430,12 +2430,15 @@ class EditMedicalSession extends LocalizedEditRecord
             return;
         }
 
+        error_log('C2_TRACE_AUTOSAVE_START');
         $state = $formData ?? $this->data;
         $this->data = SessionForm::withStableLineageKeys(is_array($state) ? $state : []);
         $this->autosaveInProgress = true;
         try {
             if ($formData === null) {
+                error_log('C2_TRACE_AUTOSAVE_BEFORE_SAVE');
                 $this->save(false, false);
+                error_log('C2_TRACE_AUTOSAVE_AFTER_SAVE');
             } else {
                 $this->handleRecordUpdate($this->getRecord(), $this->data);
             }

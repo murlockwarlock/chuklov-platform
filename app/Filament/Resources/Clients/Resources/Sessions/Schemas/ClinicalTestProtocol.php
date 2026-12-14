@@ -581,6 +581,7 @@ final class ClinicalTestProtocol
 
     private static function syncInlineTagState(Get $get, Set $set, string $key, mixed $state): void
     {
+        error_log('C2_TRACE_SYNC_START');
         $structured = $get('structured');
         $structured = is_array($structured) ? $structured : [];
         $selectedIds = self::positiveIds($state);
@@ -597,6 +598,7 @@ final class ClinicalTestProtocol
         $set('structured.'.$key, $selectedIds);
         $set('structured.'.$oppositeKey, $oppositeIds);
         $set('structured.global_tag_search_ids', $globalIds);
+        error_log('C2_TRACE_SYNC_DONE');
     }
 
     private static function inlineRelatedTagOptions(Get $get): array
