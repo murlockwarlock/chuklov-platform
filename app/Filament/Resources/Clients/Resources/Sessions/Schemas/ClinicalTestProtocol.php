@@ -582,32 +582,6 @@ final class ClinicalTestProtocol
     private static function syncInlineTagState(Get $get, Component $livewire, string $key, mixed $state): void
     {
         error_log('C2_TRACE_SYNC_START');
-        $testId = (int) $get('test_id');
-        $selectedIds = self::positiveIds($state);
-        $oppositeKey = $key === 'tag_ids' ? 'global_tag_ids' : 'tag_ids';
-        $testResults = is_array($livewire->data['test_results'] ?? null)
-            ? $livewire->data['test_results']
-            : [];
-        foreach ($testResults as $index => $testResult) {
-            if (! is_array($testResult) || (int) ($testResult['test_id'] ?? 0) !== $testId) {
-                continue;
-            }
-            $structured = is_array($testResult['structured'] ?? null)
-                ? $testResult['structured']
-                : [];
-            $oppositeIds = array_values(array_diff(
-                self::positiveIds($structured[$oppositeKey] ?? []),
-                $selectedIds,
-            ));
-            $structured[$key] = $selectedIds;
-            $structured[$oppositeKey] = $oppositeIds;
-            $globalIds = $oppositeKey === 'global_tag_ids'
-                ? $oppositeIds
-                : self::positiveIds($structured['global_tag_ids'] ?? []);
-            $structured['global_tag_search_ids'] = $globalIds;
-            $livewire->data['test_results'][$index]['structured'] = $structured;
-            break;
-        }
         error_log('C2_TRACE_SYNC_DONE');
     }
 
