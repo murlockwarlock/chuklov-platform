@@ -2418,6 +2418,16 @@ class EditMedicalSession extends LocalizedEditRecord
         error_log('C2_TRACE_DEHYDRATE');
     }
 
+    public function rendering(...$arguments): void
+    {
+        error_log('C2_TRACE_RENDERING');
+    }
+
+    public function rendered(...$arguments): void
+    {
+        error_log('C2_TRACE_RENDERED');
+    }
+
     public function updatedData(mixed $value, string $key): void
     {
         if (! $this->autosaveReady || $this->autosaveInProgress || $key === 'expected_snapshot' || str_starts_with($key, 'test_results')) {
