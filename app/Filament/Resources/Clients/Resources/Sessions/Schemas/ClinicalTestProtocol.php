@@ -524,7 +524,7 @@ final class ClinicalTestProtocol
                     ->multiple()
                     ->grouped()
                     ->inline()
-                    ->live(onBlur: true)
+                    ->live()
                     ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
                         self::syncInlineTagState($get, $set, 'tag_ids', $state, true);
                     })
@@ -540,7 +540,7 @@ final class ClinicalTestProtocol
                             ->multiple()
                             ->grouped()
                             ->inline()
-                            ->live(onBlur: true)
+                            ->live()
                             ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
                                 self::syncInlineTagState($get, $set, 'global_tag_ids', $state, true);
                             })
@@ -554,7 +554,7 @@ final class ClinicalTestProtocol
                             ->preload()
                             ->dynamicOptions(false)
                             ->dehydrated(false)
-                            ->live(onBlur: true)
+                            ->live()
                             ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
                                 $structured = $get('structured');
                                 $canonicalIds = is_array($structured)
