@@ -543,7 +543,7 @@ final class ClinicalTestProtocol
                     ->multiple()
                     ->grouped()
                     ->inline()
-                    ->live()
+                    ->live(onBlur: true)
                     ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
                         $selected = self::positiveIds($state);
                         $global = self::positiveIds($get('tag_selection.global_tag_ids'));
@@ -563,7 +563,7 @@ final class ClinicalTestProtocol
                             ->multiple()
                             ->grouped()
                             ->inline()
-                            ->live()
+                            ->live(onBlur: true)
                             ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
                                 $selected = self::positiveIds($state);
                                 $related = self::positiveIds($get('tag_selection.tag_ids'));
@@ -579,7 +579,7 @@ final class ClinicalTestProtocol
                             ->searchable()
                             ->preload()
                             ->dynamicOptions(false)
-                            ->live()
+                            ->live(onBlur: true)
                             ->dehydrated(false)
                             ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
                                 $selected = self::positiveIds($state);
