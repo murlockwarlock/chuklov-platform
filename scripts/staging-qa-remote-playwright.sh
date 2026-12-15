@@ -62,10 +62,10 @@ remote_output="$2"
 image="$3"
 
 docker run --rm -i --init --ipc=host \
-    --mount "type=bind,src=$remote_runner,dst=/runner.mjs,readonly" \
+    --mount "type=bind,src=$remote_runner,dst=/tmp/runner.mjs,readonly" \
     --mount "type=bind,src=$remote_output,dst=/out" \
     "$image" \
-    bash -lc 'cd /tmp && npm install --no-save --silent playwright-core@1.62.1 && node /runner.mjs'
+    bash -lc 'cd /tmp && npm install --no-save --silent playwright-core@1.62.1 && node /tmp/runner.mjs'
 REMOTE
 
 scp -r "${ssh_options[@]}" "$remote:$remote_output/." "$evidence_directory/"
