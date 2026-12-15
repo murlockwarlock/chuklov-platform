@@ -130,6 +130,8 @@ class EditMedicalSession extends LocalizedEditRecord
 
     protected ?array $livewireDataBeforeSave = null;
 
+    protected array $pendingTagSelectionUpdates = [];
+
     protected function getHeaderActions(): array
     {
         return [
@@ -2420,18 +2422,28 @@ class EditMedicalSession extends LocalizedEditRecord
     #[Exposed]
     public function save(bool $shouldRedirect = true, bool $shouldSendSavedNotification = true): void
     {
-        $this->livewireDataBeforeSave = is_array($this->data) ? $this->data : [];
+        $this->livewireDataBeforeSave = self::applyPendingTagSelectionUpdates(
+            is_array($this->data) ? $this->data : [],
+            $this->pendingTagSelectionUpdates,
+        );
 
         try {
             parent::save($shouldRedirect, $shouldSendSavedNotification);
         } finally {
             $this->livewireDataBeforeSave = null;
+            $this->pendingTagSelectionUpdates = [];
         }
     }
 
     public function updatedData(mixed $value, string $key): void
     {
-        if (! $this->autosaveReady || $this->autosaveInProgress || $key === 'expected_snapshot' || str_starts_with($key, 'test_results')) {
+        if (str_starts_with($key, 'test_results')) {
+            $this->capturePendingTagSelectionUpdate($value, $key);
+
+            return;
+        }
+
+        if (! $this->autosaveReady || $this->autosaveInProgress || $key === 'expected_snapshot') {
             return;
         }
 
@@ -3349,5 +3361,62 @@ class EditMedicalSession extends LocalizedEditRecord
         }
 
         return $data;
+    }
+
+    private function capturePendingTagSelectionUpdate(mixed $value, string $key): void
+    {
+        $segments = explode('.', $key);
+        if (count($segments) !== 4 || $segments[0] !== 'test_results' || $segments[2] !== 'structured') {
+            return;
+        }
+
+        $field = $segments[3];
+        if (! in_array($field, ['tag_ids', 'global_tag_ids', 'selected_tag_ids'], true)) {
+            return;
+        }
+
+        $this->pendingTagSelectionUpdates[$segments[1]][$field] = self::normalizeSelectionValues($value);
+    }
+
+    /** @param array<string, mixed> $data
+     * @param array<string, array<string, list<int>>> $updates
+     * @return array<string, mixed>
+     */
+    private static function applyPendingTagSelectionUpdates(array $data, array $updates): array
+    {
+        foreach ($updates as $rowKey => $fields) {
+            if (! is_array($data['test_results'][$rowKey] ?? null)) {
+                continue;
+            }
+
+            $structured = is_array($data['test_results'][$rowKey]['structured'] ?? null)
+                ? $data['test_results'][$rowKey]['structured']
+                : [];
+            foreach ($fields as $field => $value) {
+                if (in_array($field, ['tag_ids', 'global_tag_ids', 'selected_tag_ids'], true)) {
+                    $structured[$field] = $value;
+                }
+            }
+            $data['test_results'][$rowKey]['structured'] = $structured;
+        }
+
+        return $data;
+    }
+
+    /** @return list<int> */
+    private static function normalizeSelectionValues(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        if (array_keys($value) === [0, 1] && is_array($value[1]) && array_key_exists('s', $value[1])) {
+            return self::normalizeSelectionValues($value[0]);
+        }
+
+        return array_values(array_filter(
+            array_map(static fn (mixed $id): int => is_numeric($id) ? (int) $id : 0, $value),
+            static fn (int $id): bool => $id > 0,
+        ));
     }
 }
