@@ -2678,7 +2678,7 @@ class EditMedicalSession extends LocalizedEditRecord
         }
 
         $livewireData = $this->livewireDataBeforeSave ?? (is_array($this->data) ? $this->data : []);
-        $data = self::mergeCurrentTagSelections($data, $livewireData);
+        $data = self::mergeCurrentTagSelections($data, $livewireData, $this->pendingTagSelectionUpdates);
         $data = SessionForm::withStableLineageKeys($data);
         $this->data = $data;
 
@@ -3316,9 +3316,10 @@ class EditMedicalSession extends LocalizedEditRecord
 
     /** @param array<string, mixed> $data
      * @param array<string, mixed> $livewireData
+     * @param array<string, array<string, list<int>>> $pendingTagSelectionUpdates
      * @return array<string, mixed>
      */
-    private static function mergeCurrentTagSelections(array $data, array $livewireData): array
+    private static function mergeCurrentTagSelections(array $data, array $livewireData, array $pendingTagSelectionUpdates = []): array
     {
         $currentRows = is_array($livewireData['test_results'] ?? null)
             ? $livewireData['test_results']
@@ -3349,9 +3350,16 @@ class EditMedicalSession extends LocalizedEditRecord
                 continue;
             }
 
-            $structured = is_array($row['structured'] ?? null) ? $row['structured'] : [];
+            $submittedStructured = is_array($row['structured'] ?? null) ? $row['structured'] : [];
+            $structured = array_replace_recursive($current, $submittedStructured);
             foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids'] as $field) {
-                if (array_key_exists($field, $current)) {
+                if (array_key_exists($field, $pendingTagSelectionUpdates[(string) $key] ?? [])) {
+                    $structured[$field] = $pendingTagSelectionUpdates[(string) $key][$field];
+                } elseif (array_key_exists($field, $submittedStructured)) {
+                    $structured[$field] = is_array($submittedStructured[$field])
+                        ? array_values($submittedStructured[$field])
+                        : $submittedStructured[$field];
+                } elseif (array_key_exists($field, $current)) {
                     $structured[$field] = is_array($current[$field])
                         ? array_values($current[$field])
                         : $current[$field];
