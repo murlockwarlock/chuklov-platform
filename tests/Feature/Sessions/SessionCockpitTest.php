@@ -30,6 +30,7 @@ use App\Modules\MedicalProfiles\Application\DTOs\UpdateMedicalProfileCommand;
 use App\Modules\MedicalProfiles\Application\UpdateMedicalProfile;
 use App\Modules\MedicalProfiles\Domain\Contracts\MedicalEncryptorInterface;
 use App\Modules\MedicalProfiles\Domain\Models\MedicalFrequencyPeriodUnit;
+use App\Modules\MedicalProfiles\Domain\Models\MedicalProblemTag;
 use App\Modules\Organizations\Application\OrganizationAuthorizer;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Domain\Enums\OrganizationFeature;
@@ -985,6 +986,72 @@ final class SessionCockpitTest extends TestCase
         self::assertEquals(13, $reloadedTest->structuredPayload['after']['rows'][0]['measurement'] ?? null);
         self::assertTrue($reloadedTest->priority);
         self::assertSame(['otto'], $reloadedTest->priorityRegions);
+    }
+
+    public function test_filament_tag_state_dehydrates_after_repeater_item_selection_changes(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+
+        $tag = MedicalProblemTag::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Тег для проверки состояния',
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $definition = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'filament_tag_state_roundtrip',
+            'name' => 'Проверка состояния тегов',
+            'section' => 'Основные тесты',
+            'test_type' => 'T1',
+            'catalog_config' => [
+                'version' => 1,
+                'tag_source' => 'problem_tags',
+                'tag_selection_enabled' => true,
+                'tag_ids' => [$tag->getKey()],
+                'rows' => [['key' => 'region', 'label' => 'Регион', 'index_enabled' => true]],
+                'rules' => ['index_violation' => [1, 2, 3]],
+            ],
+            'catalog_set' => 'main',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $session = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::parse('2026-12-15 14:00:00', 'UTC'),
+            testResults: [[
+                'test_id' => $definition->getKey(),
+                'structured' => [
+                    'tag_ids' => [$tag->getKey()],
+                    'before' => ['rows' => [['key' => 'region', 'index' => 1]]],
+                    'after' => ['rows' => [['key' => 'region', 'index' => 0]]],
+                ],
+            ]],
+        ));
+
+        $component = Livewire::actingAs($admin)->test(EditMedicalSession::class, [
+            'parentRecord' => $client,
+            'record' => $session->getKey(),
+        ]);
+        $itemKey = collect($component->get('data.test_results'))
+            ->filter(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey())
+            ->keys()
+            ->first();
+
+        self::assertIsString($itemKey);
+        $component->set("data.test_results.{$itemKey}.structured.tag_ids", []);
+        $state = $component->instance()->form->getState();
+        $stateRow = collect($state['test_results'] ?? [])
+            ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
+
+        self::assertSame([], $stateRow['structured']['tag_ids'] ?? null);
+        $component->call('save', false, false)->assertHasNoErrors();
+
+        $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
+        self::assertNotNull($reloaded);
+        self::assertSame([], $reloaded->testResults[0]->structuredPayload['tag_ids'] ?? null);
     }
 
     public function test_session_pain_frequency_and_time_are_optional_with_safe_defaults(): void
