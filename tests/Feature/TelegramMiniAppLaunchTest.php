@@ -100,6 +100,7 @@ final class TelegramMiniAppLaunchTest extends TestCase
         $organization = $this->organizationWithClientRecords();
         $regularClient = Client::factory()->forOrganization($organization)->create(['full_name' => 'Regular Portal Client']);
         $miniAppClient = Client::factory()->forOrganization($organization)->create(['full_name' => 'Mini App Client']);
+        $admin = User::factory()->forOrganization($organization)->create();
         $regularSessionId = Str::random(40);
         $miniAppSessionId = Str::random(40);
         $regularCookie = (string) config('session.cookie');
@@ -107,7 +108,10 @@ final class TelegramMiniAppLaunchTest extends TestCase
 
         self::assertNotSame($regularCookie, $miniAppCookie);
 
-        $this->seedClientSession($regularCookie, $regularSessionId, $regularClient->getKey());
+        $this->seedSession($regularCookie, $regularSessionId, [
+            'client_portal.client_id' => $regularClient->getKey(),
+            auth('web')->getName() => $admin->getAuthIdentifier(),
+        ]);
         $this->seedClientSession($miniAppCookie, $miniAppSessionId, $miniAppClient->getKey());
 
         $cookies = [
@@ -129,7 +133,7 @@ final class TelegramMiniAppLaunchTest extends TestCase
         $crmResponse = $this->withRequestCookies([
             ...$cookies,
             ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE => ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
-        ])->get('/admin/login');
+        ])->get('/admin');
         $crmResponse->assertOk();
         self::assertNotNull($crmResponse->baseRequest);
         self::assertSame($regularSessionId, $crmResponse->baseRequest->session()->getId());
@@ -565,13 +569,21 @@ final class TelegramMiniAppLaunchTest extends TestCase
 
     private function seedClientSession(string $cookieName, string $sessionId, int $clientId): void
     {
+        $this->seedSession($cookieName, $sessionId, ['client_portal.client_id' => $clientId]);
+    }
+
+    /** @param array<string, mixed> $values */
+    private function seedSession(string $cookieName, string $sessionId, array $values): void
+    {
         $session = app('session')->driver();
         $originalName = $session->getName();
         $session->flush();
         $session->setName($cookieName);
         $session->setId($sessionId);
         $session->start();
-        $session->put('client_portal.client_id', $clientId);
+        foreach ($values as $key => $value) {
+            $session->put($key, $value);
+        }
         $session->save();
         $session->flush();
         $session->setName($originalName);
