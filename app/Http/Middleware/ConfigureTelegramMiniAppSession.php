@@ -4,10 +4,17 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\Response;
 
 final class ConfigureTelegramMiniAppSession
 {
+    public const MINI_APP_CONTEXT_COOKIE = 'chuklov-mini-app-context';
+
+    public const MINI_APP_CONTEXT_HEADER = 'X-Client-Context';
+
+    public const MINI_APP_CONTEXT_VALUE = 'telegram-mini-app';
+
     public const MINI_APP_XSRF_COOKIE = 'XSRF-TOKEN-MINI-APP';
 
     public static function miniAppSessionCookie(): string
@@ -29,7 +36,7 @@ final class ConfigureTelegramMiniAppSession
             'session.same_site' => config('session.same_site'),
             'session.partitioned' => config('session.partitioned'),
         ];
-        $isMiniApp = $request->cookies->has($sessionCookie) || $this->isMiniAppEntry($request);
+        $isMiniApp = $this->isMiniAppRequest($request, $sessionCookie);
 
         $session->setName($isMiniApp ? $sessionCookie : $regularSessionCookie);
 
@@ -43,11 +50,53 @@ final class ConfigureTelegramMiniAppSession
         }
 
         try {
-            return $next($request);
+            $response = $next($request);
+
+            if ($this->establishesMiniAppContext($request)) {
+                $response->headers->setCookie($this->miniAppContextCookie());
+            }
+
+            return $response;
         } finally {
             $session->setName($originalSessionName);
             config($originalSessionConfig);
         }
+    }
+
+    private function isMiniAppRequest(Request $request, string $sessionCookie): bool
+    {
+        if ($this->isMiniAppEntry($request) || $this->hasMiniAppContextHeader($request)) {
+            return true;
+        }
+
+        return $request->cookies->has($sessionCookie)
+            && $request->cookies->get(self::MINI_APP_CONTEXT_COOKIE) === self::MINI_APP_CONTEXT_VALUE;
+    }
+
+    private function establishesMiniAppContext(Request $request): bool
+    {
+        return $this->isMiniAppEntry($request) || $this->hasMiniAppContextHeader($request);
+    }
+
+    private function hasMiniAppContextHeader(Request $request): bool
+    {
+        return $request->headers->get(self::MINI_APP_CONTEXT_HEADER) === self::MINI_APP_CONTEXT_VALUE;
+    }
+
+    private function miniAppContextCookie(): Cookie
+    {
+        return new Cookie(
+            self::MINI_APP_CONTEXT_COOKIE,
+            self::MINI_APP_CONTEXT_VALUE,
+            0,
+            (string) config('session.path'),
+            config('session.domain'),
+            true,
+            true,
+            false,
+            'none',
+            true,
+        );
     }
 
     private function isMiniAppEntry(Request $request): bool

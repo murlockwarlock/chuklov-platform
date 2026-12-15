@@ -30,6 +30,7 @@ use App\Modules\Specialists\Domain\Models\Specialist;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use SergiX44\Nutgram\Nutgram;
 use SergiX44\Nutgram\Testing\FakeNutgram;
@@ -85,6 +86,53 @@ final class TelegramMiniAppLaunchTest extends TestCase
         self::assertFalse($miniAppXsrfCookie->isHttpOnly());
         self::assertSame('none', $miniAppXsrfCookie->getSameSite());
         self::assertTrue($miniAppXsrfCookie->isPartitioned());
+
+        $miniAppContextCookie = $miniAppCookies[ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE];
+        self::assertTrue($miniAppContextCookie->isSecure());
+        self::assertTrue($miniAppContextCookie->isHttpOnly());
+        self::assertSame('none', $miniAppContextCookie->getSameSite());
+        self::assertTrue($miniAppContextCookie->isPartitioned());
+    }
+
+    public function test_mini_app_cookie_alone_does_not_override_a_regular_portal_session(): void
+    {
+        $organization = $this->organizationWithClientRecords();
+        $regularClient = Client::factory()->forOrganization($organization)->create(['full_name' => 'Regular Portal Client']);
+        $miniAppClient = Client::factory()->forOrganization($organization)->create(['full_name' => 'Mini App Client']);
+        $regularSessionId = Str::uuid()->toString();
+        $miniAppSessionId = Str::uuid()->toString();
+        $regularCookie = (string) config('session.cookie');
+        $miniAppCookie = ConfigureTelegramMiniAppSession::miniAppSessionCookie();
+
+        $this->seedClientSession($regularCookie, $regularSessionId, $regularClient->getKey());
+        $this->seedClientSession($miniAppCookie, $miniAppSessionId, $miniAppClient->getKey());
+
+        $cookies = [$regularCookie => $regularSessionId, $miniAppCookie => $miniAppSessionId];
+
+        $this->withCookies($cookies)
+            ->get(route('portal.home'))
+            ->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
+                ->component('Portal/Home')
+                ->where('portal.clientName', $regularClient->full_name));
+
+        $this->withCookies([
+            ...$cookies,
+            ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE => ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
+        ])
+            ->get(route('portal.home'))
+            ->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
+                ->component('Portal/Home')
+                ->where('portal.clientName', $miniAppClient->full_name));
+
+        $this->withCookies($cookies)
+            ->withHeader(
+                ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_HEADER,
+                ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
+            )
+            ->get(route('portal.home'))
+            ->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
+                ->component('Portal/Home')
+                ->where('portal.clientName', $miniAppClient->full_name));
     }
 
     public function test_mini_app_session_survives_the_auth_redirect_without_changing_regular_portal_policy(): void
@@ -452,5 +500,17 @@ final class TelegramMiniAppLaunchTest extends TestCase
         }
 
         return $values;
+    }
+
+    private function seedClientSession(string $cookieName, string $sessionId, int $clientId): void
+    {
+        $session = app('session')->driver();
+        $originalName = $session->getName();
+        $session->setName($cookieName);
+        $session->setId($sessionId);
+        $session->start();
+        $session->put('client_portal.client_id', $clientId);
+        $session->save();
+        $session->setName($originalName);
     }
 }

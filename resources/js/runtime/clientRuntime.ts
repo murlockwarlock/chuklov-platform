@@ -1,5 +1,9 @@
 export type ClientRuntimeMode = 'web' | 'telegram-mini-app';
 
+export const TELEGRAM_MINI_APP_CONTEXT_HEADER = 'X-Client-Context';
+
+export const TELEGRAM_MINI_APP_CONTEXT_VALUE = 'telegram-mini-app';
+
 declare global {
     interface Window {
         Telegram?: {

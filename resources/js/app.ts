@@ -1,12 +1,26 @@
-import { createInertiaApp } from '@inertiajs/vue3';
+import { createInertiaApp, http } from '@inertiajs/vue3';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { createApp, h, type DefineComponent } from 'vue';
-import { getTelegramInitData } from './runtime/clientRuntime';
+import {
+    getTelegramInitData,
+    TELEGRAM_MINI_APP_CONTEXT_HEADER,
+    TELEGRAM_MINI_APP_CONTEXT_VALUE,
+} from './runtime/clientRuntime';
 
 const isTelegramMiniApp =
     getTelegramInitData() !== null ||
     (typeof window !== 'undefined' &&
         new URLSearchParams(window.location.search).has('telegram_entry'));
+
+if (isTelegramMiniApp) {
+    http.onRequest((config) => ({
+        ...config,
+        headers: {
+            ...config.headers,
+            [TELEGRAM_MINI_APP_CONTEXT_HEADER]: TELEGRAM_MINI_APP_CONTEXT_VALUE,
+        },
+    }));
+}
 
 createInertiaApp({
     http: {
