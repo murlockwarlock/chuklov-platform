@@ -552,6 +552,7 @@ final class ClinicalTestProtocol
                     ->multiple()
                     ->grouped()
                     ->inline()
+                    ->live()
                     ->afterStateUpdatedJs(<<<'JS'
                         const selected = new Set((Array.isArray($state) ? $state : []).map(value => String(value)))
                         const global = Array.isArray($get('structured.global_tag_ids')) ? $get('structured.global_tag_ids') : []
@@ -571,6 +572,7 @@ final class ClinicalTestProtocol
                             ->multiple()
                             ->grouped()
                             ->inline()
+                            ->live()
                             ->afterStateUpdatedJs(<<<'JS'
                                 const selected = new Set((Array.isArray($state) ? $state : []).map(value => String(value)))
                                 const related = Array.isArray($get('structured.tag_ids')) ? $get('structured.tag_ids') : []
@@ -586,6 +588,7 @@ final class ClinicalTestProtocol
                             ->searchable()
                             ->preload()
                             ->dynamicOptions(false)
+                            ->live()
                             ->dehydrated(false)
                             ->afterStateUpdatedJs(<<<'JS'
                                 const selected = Array.isArray($state) ? $state : []
