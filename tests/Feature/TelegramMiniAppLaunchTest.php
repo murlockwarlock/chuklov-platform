@@ -120,6 +120,11 @@ final class TelegramMiniAppLaunchTest extends TestCase
             ->component('Portal/Home')
             ->where('portal.clientName', $regularClient->full_name));
 
+        $crmResponse = $this->withRequestCookies($cookies)->get('/admin/login');
+        $crmResponse->assertOk();
+        self::assertNotNull($crmResponse->baseRequest);
+        self::assertSame($regularSessionId, $crmResponse->baseRequest->session()->getId());
+
         $miniContextResponse = $this->withRequestCookies([
             ...$cookies,
             ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE => ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
