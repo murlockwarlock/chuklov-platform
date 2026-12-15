@@ -1025,6 +1025,7 @@ final class SessionCockpitTest extends TestCase
                 'test_id' => $definition->getKey(),
                 'structured' => [
                     'tag_ids' => [$tag->getKey()],
+                    'general_index' => ['before' => 0, 'after' => 0],
                     'before' => ['rows' => [['key' => 'region', 'index' => 1]]],
                     'after' => ['rows' => [['key' => 'region', 'index' => 0]]],
                 ],
