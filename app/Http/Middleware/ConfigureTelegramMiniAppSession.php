@@ -65,6 +65,10 @@ final class ConfigureTelegramMiniAppSession
 
     private function isMiniAppRequest(Request $request): bool
     {
+        if (! $this->isClientPortalRequest($request)) {
+            return false;
+        }
+
         if ($this->isMiniAppEntry($request) || $this->hasMiniAppContextHeader($request)) {
             return true;
         }
@@ -74,7 +78,18 @@ final class ConfigureTelegramMiniAppSession
 
     private function establishesMiniAppContext(Request $request): bool
     {
-        return $this->isMiniAppEntry($request) || $this->hasMiniAppContextHeader($request);
+        return $this->isClientPortalRequest($request)
+            && ($this->isMiniAppEntry($request) || $this->hasMiniAppContextHeader($request));
+    }
+
+    private function isClientPortalRequest(Request $request): bool
+    {
+        if ($request->is('admin', 'admin/*', 'livewire', 'livewire/*')) {
+            return false;
+        }
+
+        return $request->path() === '/'
+            || $request->is('portal', 'portal/*', 'r/*', 'gift-certificates', 'gift-certificates/*');
     }
 
     private function hasMiniAppContextHeader(Request $request): bool

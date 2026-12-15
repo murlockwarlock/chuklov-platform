@@ -94,7 +94,7 @@ final class TelegramMiniAppLaunchTest extends TestCase
         self::assertTrue($miniAppContextCookie->isPartitioned());
     }
 
-    public function test_mini_app_cookie_alone_does_not_override_a_regular_portal_session(): void
+    public function test_mini_app_context_does_not_override_non_portal_sessions(): void
     {
         $organization = $this->organizationWithClientRecords();
         $regularClient = Client::factory()->forOrganization($organization)->create(['full_name' => 'Regular Portal Client']);
@@ -109,7 +109,12 @@ final class TelegramMiniAppLaunchTest extends TestCase
         $this->seedClientSession($regularCookie, $regularSessionId, $regularClient->getKey());
         $this->seedClientSession($miniAppCookie, $miniAppSessionId, $miniAppClient->getKey());
 
-        $cookies = [$regularCookie => $regularSessionId, $miniAppCookie => $miniAppSessionId];
+        $cookies = [
+            $regularCookie => $regularSessionId,
+            $miniAppCookie => $miniAppSessionId,
+            'XSRF-TOKEN' => 'regular-xsrf-token',
+            ConfigureTelegramMiniAppSession::MINI_APP_XSRF_COOKIE => 'mini-app-xsrf-token',
+        ];
 
         $regularPortalResponse = $this->withRequestCookies($cookies)->get(route('portal.home'));
         self::assertNotNull($regularPortalResponse->baseRequest);
@@ -120,10 +125,21 @@ final class TelegramMiniAppLaunchTest extends TestCase
             ->component('Portal/Home')
             ->where('portal.clientName', $regularClient->full_name));
 
-        $crmResponse = $this->withRequestCookies($cookies)->get('/admin/login');
+        $crmResponse = $this->withRequestCookies([
+            ...$cookies,
+            ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE => ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
+        ])->get('/admin/login');
         $crmResponse->assertOk();
         self::assertNotNull($crmResponse->baseRequest);
         self::assertSame($regularSessionId, $crmResponse->baseRequest->session()->getId());
+        self::assertSame($regularCookie, $crmResponse->baseRequest->session()->getName());
+
+        $livewireResponse = $this->withRequestCookies([
+            ...$cookies,
+            ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE => ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
+        ])->post('/livewire/update', [], ['X-Livewire' => 'true']);
+        self::assertNotNull($livewireResponse->baseRequest);
+        self::assertSame($regularCookie, $livewireResponse->baseRequest->session()->getName());
 
         $miniContextResponse = $this->withRequestCookies([
             ...$cookies,
