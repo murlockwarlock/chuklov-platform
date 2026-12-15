@@ -2650,6 +2650,7 @@ class EditMedicalSession extends LocalizedEditRecord
             return parent::handleRecordUpdate($record, $data);
         }
 
+        $data = self::mergeCurrentTagSelections($data, is_array($this->data) ? $this->data : []);
         $data = SessionForm::withStableLineageKeys($data);
         $this->data = $data;
 
@@ -3283,5 +3284,54 @@ class EditMedicalSession extends LocalizedEditRecord
         }
 
         return $normalized;
+    }
+
+    /** @param array<string, mixed> $data
+     * @param array<string, mixed> $livewireData
+     * @return array<string, mixed>
+     */
+    private static function mergeCurrentTagSelections(array $data, array $livewireData): array
+    {
+        $currentRows = is_array($livewireData['test_results'] ?? null)
+            ? $livewireData['test_results']
+            : [];
+        if (! is_array($data['test_results'] ?? null) || $currentRows === []) {
+            return $data;
+        }
+
+        $currentByTestId = [];
+        foreach ($currentRows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $testId = (int) ($row['test_id'] ?? 0);
+            $structured = $row['structured'] ?? null;
+            if ($testId > 0 && is_array($structured)) {
+                $currentByTestId[$testId] = $structured;
+            }
+        }
+
+        foreach ($data['test_results'] as $key => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $testId = (int) ($row['test_id'] ?? 0);
+            $current = $currentByTestId[$testId] ?? null;
+            if ($testId <= 0 || ! is_array($current)) {
+                continue;
+            }
+
+            $structured = is_array($row['structured'] ?? null) ? $row['structured'] : [];
+            foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids'] as $field) {
+                if (array_key_exists($field, $current)) {
+                    $structured[$field] = is_array($current[$field])
+                        ? array_values($current[$field])
+                        : $current[$field];
+                }
+            }
+            $data['test_results'][$key]['structured'] = $structured;
+        }
+
+        return $data;
     }
 }
