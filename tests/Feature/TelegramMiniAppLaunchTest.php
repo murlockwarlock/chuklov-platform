@@ -109,11 +109,14 @@ final class TelegramMiniAppLaunchTest extends TestCase
 
         $cookies = [$regularCookie => $regularSessionId, $miniAppCookie => $miniAppSessionId];
 
-        $this->withRequestCookies($cookies)
-            ->get(route('portal.home'))
-            ->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
-                ->component('Portal/Home')
-                ->where('portal.clientName', $regularClient->full_name));
+        $regularPortalResponse = $this->withRequestCookies($cookies)->get(route('portal.home'));
+        self::assertNotNull($regularPortalResponse->baseRequest);
+        self::assertFalse($regularPortalResponse->baseRequest->headers->has(ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_HEADER));
+        self::assertFalse($regularPortalResponse->baseRequest->cookies->has(ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE));
+        self::assertFalse(is_string($regularPortalResponse->baseRequest->query('telegram_entry')));
+        $regularPortalResponse->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
+            ->component('Portal/Home')
+            ->where('portal.clientName', $regularClient->full_name));
 
         $this->withRequestCookies([
             ...$cookies,
