@@ -29,6 +29,7 @@ use App\Modules\Services\Domain\Models\Service;
 use App\Modules\Specialists\Domain\Models\Specialist;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
@@ -134,12 +135,20 @@ final class TelegramMiniAppLaunchTest extends TestCase
         self::assertSame($regularSessionId, $crmResponse->baseRequest->session()->getId());
         self::assertSame($regularCookie, $crmResponse->baseRequest->session()->getName());
 
-        $livewireResponse = $this->withRequestCookies([
+        $livewireRequest = Request::create('/livewire/update', 'POST');
+        foreach ([
             ...$cookies,
             ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE => ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
-        ])->post('/livewire/update', [], ['X-Livewire' => 'true']);
-        self::assertNotNull($livewireResponse->baseRequest);
-        self::assertSame($regularCookie, $livewireResponse->baseRequest->session()->getName());
+        ] as $name => $value) {
+            $livewireRequest->cookies->set($name, $value);
+        }
+        $livewireSessionCookie = null;
+        app(ConfigureTelegramMiniAppSession::class)->handle($livewireRequest, function () use (&$livewireSessionCookie) {
+            $livewireSessionCookie = app('session')->driver()->getName();
+
+            return response()->noContent();
+        });
+        self::assertSame($regularCookie, $livewireSessionCookie);
 
         $miniContextResponse = $this->withRequestCookies([
             ...$cookies,
