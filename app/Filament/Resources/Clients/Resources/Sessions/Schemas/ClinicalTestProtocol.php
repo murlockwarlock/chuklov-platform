@@ -528,8 +528,13 @@ final class ClinicalTestProtocol
                         const selected = new Set((Array.isArray($state) ? $state : []).map(value => String(value)))
                         const global = Array.isArray($get('structured.global_tag_ids')) ? $get('structured.global_tag_ids') : []
                         const nextGlobal = global.filter(value => ! selected.has(String(value)))
-                        $set('structured.global_tag_ids', nextGlobal)
-                        $set('structured.global_tag_search_ids', nextGlobal)
+                        const structured = $get('structured')
+                        $set('structured', {
+                            ...(structured && typeof structured === 'object' ? structured : {}),
+                            tag_ids: Array.from(selected),
+                            global_tag_ids: nextGlobal,
+                            global_tag_search_ids: nextGlobal,
+                        })
                         JS)
                     ->helperText(__('Одно касание выбирает тег, повторное касание снимает выбор.'))
                     ->visible(fn (Get $get): bool => self::inlineRelatedTagOptions($get) !== [])
@@ -546,8 +551,13 @@ final class ClinicalTestProtocol
                             ->afterStateUpdatedJs(<<<'JS'
                                 const selected = new Set((Array.isArray($state) ? $state : []).map(value => String(value)))
                                 const related = Array.isArray($get('structured.tag_ids')) ? $get('structured.tag_ids') : []
-                                $set('structured.tag_ids', related.filter(value => ! selected.has(String(value))))
-                                $set('structured.global_tag_search_ids', Array.from(selected))
+                                const structured = $get('structured')
+                                $set('structured', {
+                                    ...(structured && typeof structured === 'object' ? structured : {}),
+                                    tag_ids: related.filter(value => ! selected.has(String(value))),
+                                    global_tag_ids: Array.from(selected),
+                                    global_tag_search_ids: Array.from(selected),
+                                })
                                 JS)
                             ->visible(fn (Get $get): bool => self::inlineGlobalTagOptions($get) !== [])
                             ->columnSpanFull(),
@@ -563,8 +573,14 @@ final class ClinicalTestProtocol
                                 const selected = Array.isArray($state) ? $state : []
                                 const selectedIds = new Set(selected.map(value => String(value)))
                                 const related = Array.isArray($get('structured.tag_ids')) ? $get('structured.tag_ids') : []
-                                $set('structured.tag_ids', related.filter(value => ! selectedIds.has(String(value))))
-                                $set('structured.global_tag_ids', Array.from(new Set(selected)))
+                                const structured = $get('structured')
+                                const globalTagIds = Array.from(new Set(selected))
+                                $set('structured', {
+                                    ...(structured && typeof structured === 'object' ? structured : {}),
+                                    tag_ids: related.filter(value => ! selectedIds.has(String(value))),
+                                    global_tag_ids: globalTagIds,
+                                    global_tag_search_ids: globalTagIds,
+                                })
                                 JS)
                             ->optionsLimit(50)
                             ->helperText(__('Можно найти и выбрать любой активный тег. Неактивные сохранённые теги можно снять, но нельзя выбрать заново.'))
