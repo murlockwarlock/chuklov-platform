@@ -12,6 +12,7 @@ use App\Modules\Sessions\Application\AggregateMedicalSessionCauses;
 use App\Modules\Sessions\Application\CreateSession;
 use App\Modules\Sessions\Application\DTOs\CreateSessionCommand;
 use App\Modules\Sessions\Application\GetSession;
+use App\Modules\Sessions\Application\MedicalSessionTagSelection;
 use App\Modules\Sessions\Application\UpdateSession;
 use App\Modules\Sessions\Application\DTOs\UpdateSessionCommand;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
@@ -280,7 +281,7 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
                 'before' => ['rows' => [[
                     'key' => 'region',
                     'index' => 1,
-                    'tag_keys' => [$linkedTag->getKey(), $globalTag->getKey(), $historicalTag->getKey()],
+                    'tag_keys' => [$globalTag->getKey(), $historicalTag->getKey()],
                 ]]],
                 'after' => ['rows' => [[
                     'key' => 'region',
@@ -310,10 +311,13 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
             $globalTag->getKey(),
         ], $reloaded->testResults[0]->structuredPayload['global_tag_ids']);
         self::assertSame([
-            $linkedTag->getKey(),
             $globalTag->getKey(),
             $historicalTag->getKey(),
         ], $reloaded->testResults[0]->structuredPayload['before']['rows'][0]['tag_keys']);
+        self::assertSame([
+            $linkedTag->getKey(),
+        ], $reloaded->testResults[0]->structuredPayload['after']['rows'][0]['tag_keys']);
+        self::assertSame([], $reloaded->testResults[0]->structuredPayload[MedicalSessionTagSelection::MIRROR_IDS_KEY]);
         self::assertSame($globalTag->getKey(), $reloaded->rootCauses[0]->tagId);
         self::assertFalse($reloaded->rootCauses[0]->isPrimary);
         self::assertSame(0, MedicalClientRootCause::query()->where('client_id', $client->getKey())->count());
@@ -338,12 +342,12 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
                     'before' => ['rows' => [[
                         'key' => 'region',
                         'index' => 1,
-                        'tag_keys' => [$linkedTag->getKey(), $historicalTag->getKey()],
+                        'tag_keys' => [$globalTag->getKey(), $historicalTag->getKey()],
                     ]]],
                     'after' => ['rows' => [[
                         'key' => 'region',
                         'index' => 0,
-                        'tag_keys' => [$historicalTag->getKey()],
+                        'tag_keys' => [$linkedTag->getKey()],
                     ]]],
                 ],
             ]],
@@ -360,14 +364,17 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
         self::assertSame([], $deselected->testResults[0]->structuredPayload['tag_ids']);
         self::assertSame([], $deselected->testResults[0]->structuredPayload['global_tag_ids']);
         self::assertSame([
-            $linkedTag->getKey(),
+            $globalTag->getKey(),
             $historicalTag->getKey(),
         ], $deselected->testResults[0]->structuredPayload['before']['rows'][0]['tag_keys']);
         self::assertSame([
-            $historicalTag->getKey(),
+            $linkedTag->getKey(),
         ], $deselected->testResults[0]->structuredPayload['after']['rows'][0]['tag_keys']);
+        self::assertSame([], $deselected->testResults[0]->structuredPayload[MedicalSessionTagSelection::MIRROR_IDS_KEY]);
         self::assertSame($globalTag->getKey(), $deselected->rootCauses[0]->tagId);
         self::assertSame([
+            ['tag_id' => $linkedTag->getKey(), 'test_count' => 1, 'is_primary' => false],
+            ['tag_id' => $globalTag->getKey(), 'test_count' => 1, 'is_primary' => false],
             ['tag_id' => $historicalTag->getKey(), 'test_count' => 1, 'is_primary' => false],
         ], app(AggregateMedicalSessionCauses::class)->tags([[
             'test_id' => $definition->getKey(),

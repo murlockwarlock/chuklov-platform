@@ -67,16 +67,16 @@ final class AggregateMedicalSessionCausesTest extends TestCase
         ], $summary);
     }
 
-    public function test_technical_nested_tag_mirrors_are_ignored_after_common_selection_is_removed(): void
+    public function test_common_and_nested_marks_with_the_same_tag_are_independent(): void
     {
         $summary = (new AggregateMedicalSessionCauses)->tags([
             [
                 'test_id' => 31,
                 'structured' => [
-                    'tag_ids' => [],
+                    'tag_ids' => [9],
                     'global_tag_ids' => [],
-                    'tag_selection_mirror_ids' => [9],
-                    'before' => ['rows' => [['tag_keys' => [9, 10]]]],
+                    'before' => ['rows' => [['tag_keys' => [10]]]],
+                    'after' => ['rows' => [['tag_keys' => [9]]]],
                 ],
             ],
             [
@@ -88,6 +88,7 @@ final class AggregateMedicalSessionCausesTest extends TestCase
         ]);
 
         self::assertSame([
+            ['tag_id' => 9, 'test_count' => 1, 'is_primary' => false],
             ['tag_id' => 10, 'test_count' => 2, 'is_primary' => false],
         ], $summary);
     }

@@ -16,28 +16,21 @@ final readonly class MedicalSessionTagSelection
     public function normalize(MedicalTestDefinition $test, array $structured, int $organizationId): array
     {
         $hasExplicitSelection = $this->hasExplicitSelection($structured);
-        $nestedIds = $this->nestedTagIds($structured);
+        $sources = self::sources($structured);
+        $nestedIds = $sources['nested'];
         $metadata = $this->selectionMetadata($structured);
         $legacyNestedIds = $metadata[self::LEGACY_NESTED_IDS_KEY];
         $mirrorIds = $metadata[self::MIRROR_IDS_KEY];
-        if ($hasExplicitSelection) {
-            $mirrorIds = array_values(array_unique([
-                ...$mirrorIds,
-                ...array_diff(array_intersect(
-                    $this->topLevelTagIds($structured),
-                    $nestedIds,
-                ), $legacyNestedIds),
-            ]));
-        } else {
+        if (! $hasExplicitSelection) {
             $legacyNestedIds = array_values(array_unique([...$legacyNestedIds, ...$nestedIds]));
         }
         $legacyNestedIds = array_values(array_intersect($legacyNestedIds, $nestedIds));
         $mirrorIds = array_values(array_intersect($mirrorIds, $nestedIds));
         $selectedIds = $hasExplicitSelection
-            ? $this->topLevelTagIds($structured)
+            ? $sources['common']
             : $nestedIds;
         $configuration = $test->catalogConfiguration();
-        $relatedIds = $this->positiveIds($configuration['tag_ids'] ?? []);
+        $relatedIds = self::positiveIds($configuration['tag_ids'] ?? []);
         if ($relatedIds === [] && is_array($configuration['tag_names'] ?? null)) {
             $relatedIds = $this->catalog->problemTagIdsByNames($organizationId, $configuration['tag_names']);
         }
@@ -60,25 +53,52 @@ final readonly class MedicalSessionTagSelection
     /** @return array{tag_selection_mirror_ids:list<int>,tag_selection_legacy_nested_ids:list<int>} */
     public function selectionMetadata(array $structured): array
     {
-        $nestedIds = $this->nestedTagIds($structured);
-        $legacyNestedIds = $this->positiveIds($structured[self::LEGACY_NESTED_IDS_KEY] ?? []);
-        $mirrorIds = $this->positiveIds($structured[self::MIRROR_IDS_KEY] ?? []);
+        $nestedIds = self::sources($structured)['nested'];
+        $legacyNestedIds = self::positiveIds($structured[self::LEGACY_NESTED_IDS_KEY] ?? []);
+        $mirrorIds = self::positiveIds($structured[self::MIRROR_IDS_KEY] ?? []);
         if (! $this->hasExplicitSelection($structured)) {
             $legacyNestedIds = array_values(array_unique([...$legacyNestedIds, ...$nestedIds]));
-        } else {
-            $mirrorIds = array_values(array_unique([
-                ...$mirrorIds,
-                ...array_diff(array_intersect(
-                    $this->topLevelTagIds($structured),
-                    $nestedIds,
-                ), $legacyNestedIds),
-            ]));
         }
 
         return [
             self::MIRROR_IDS_KEY => array_values(array_intersect($mirrorIds, $nestedIds)),
             self::LEGACY_NESTED_IDS_KEY => array_values(array_intersect($legacyNestedIds, $nestedIds)),
         ];
+    }
+
+    /**
+     * @return array{common:list<int>,nested:list<int>,primary:list<int>}
+     */
+    public static function sources(array $structured): array
+    {
+        return [
+            'common' => self::idsAtKeys($structured, ['tag_ids', 'global_tag_ids', 'selected_tag_ids']),
+            'nested' => self::nestedTagIds($structured),
+            'primary' => self::recursiveIdsAtKeys($structured, ['primary_tag_id', 'primary_tag_ids']),
+        ];
+    }
+
+    /**
+     * @return array{common:list<int>,nested:list<int>,primary:list<int>}
+     */
+    public static function sourcesForTest(array $test): array
+    {
+        $structured = is_array($test['structured'] ?? null)
+            ? $test['structured']
+            : (is_array($test['structured_payload'] ?? null) ? $test['structured_payload'] : $test);
+        $sources = self::sources($structured);
+        foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids'] as $key) {
+            if (array_key_exists($key, $test)) {
+                $sources['common'] = self::mergeIds($sources['common'], self::positiveIds($test[$key]));
+            }
+        }
+        foreach (['primary_tag_id', 'primary_tag_ids'] as $key) {
+            if (array_key_exists($key, $test)) {
+                $sources['primary'] = self::mergeIds($sources['primary'], self::positiveIds($test[$key]));
+            }
+        }
+
+        return $sources;
     }
 
     private function hasExplicitSelection(array $structured): bool
@@ -89,25 +109,14 @@ final readonly class MedicalSessionTagSelection
     }
 
     /** @return list<int> */
-    private function topLevelTagIds(array $structured): array
-    {
-        $ids = [];
-        foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids'] as $key) {
-            $ids = [...$ids, ...$this->positiveIds($structured[$key] ?? [])];
-        }
-
-        return array_values(array_unique($ids));
-    }
-
-    /** @return list<int> */
-    private function nestedTagIds(array $structured): array
+    private static function nestedTagIds(array $structured): array
     {
         $ids = [];
         $walk = function (mixed $value) use (&$walk, &$ids): void {
             if (! is_array($value)) {
                 return;
             }
-            $ids = [...$ids, ...$this->positiveIds($value['tag_keys'] ?? [])];
+            $ids = [...$ids, ...self::positiveIds($value['tag_keys'] ?? [])];
             foreach ($value as $child) {
                 if (is_array($child)) {
                     $walk($child);
@@ -120,8 +129,54 @@ final readonly class MedicalSessionTagSelection
         return array_values(array_unique($ids));
     }
 
+    /** @param list<string> $keys
+     * @return list<int>
+     */
+    private static function idsAtKeys(array $structured, array $keys): array
+    {
+        $ids = [];
+        foreach ($keys as $key) {
+            $ids = self::mergeIds($ids, self::positiveIds($structured[$key] ?? []));
+        }
+
+        return $ids;
+    }
+
+    /** @param list<string> $keys
+     * @return list<int>
+     */
+    private static function recursiveIdsAtKeys(array $structured, array $keys): array
+    {
+        $ids = [];
+        $walk = function (mixed $value, ?string $key = null) use (&$walk, &$ids, $keys): void {
+            if ($key !== null && in_array($key, $keys, true)) {
+                $ids = self::mergeIds($ids, self::positiveIds($value));
+
+                return;
+            }
+            if (! is_array($value)) {
+                return;
+            }
+            foreach ($value as $childKey => $child) {
+                $walk($child, is_string($childKey) ? $childKey : null);
+            }
+        };
+        $walk($structured);
+
+        return $ids;
+    }
+
+    /** @param list<int> $left
+     * @param list<int> $right
+     * @return list<int>
+     */
+    private static function mergeIds(array $left, array $right): array
+    {
+        return array_values(array_unique([...$left, ...$right]));
+    }
+
     /** @return list<int> */
-    private function positiveIds(mixed $value): array
+    private static function positiveIds(mixed $value): array
     {
         if (! is_array($value)) {
             return [];

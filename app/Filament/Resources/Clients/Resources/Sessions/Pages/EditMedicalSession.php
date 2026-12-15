@@ -101,7 +101,6 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
-use Filament\Support\Components\Attributes\Exposed;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
@@ -127,10 +126,6 @@ class EditMedicalSession extends LocalizedEditRecord
     public bool $autosaveReady = false;
 
     protected bool $autosaveInProgress = false;
-
-    protected ?array $livewireDataBeforeSave = null;
-
-    protected array $pendingTagSelectionUpdates = [];
 
     protected function getHeaderActions(): array
     {
@@ -2419,33 +2414,9 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->autosaveReady = true;
     }
 
-    #[Exposed]
-    public function save(bool $shouldRedirect = true, bool $shouldSendSavedNotification = true): void
-    {
-        foreach (self::tagSelectionUpdatesFromLivewireRequest() as $rowKey => $fields) {
-            foreach ($fields as $field => $value) {
-                $this->pendingTagSelectionUpdates[$rowKey][$field] = $value;
-            }
-        }
-
-        $this->livewireDataBeforeSave = self::applyPendingTagSelectionUpdates(
-            is_array($this->data) ? $this->data : [],
-            $this->pendingTagSelectionUpdates,
-        );
-
-        try {
-            parent::save($shouldRedirect, $shouldSendSavedNotification);
-        } finally {
-            $this->livewireDataBeforeSave = null;
-            $this->pendingTagSelectionUpdates = [];
-        }
-    }
-
     public function updatedData(mixed $value, string $key): void
     {
         if (str_starts_with($key, 'test_results')) {
-            $this->capturePendingTagSelectionUpdate($value, $key);
-
             return;
         }
 
@@ -2683,8 +2654,6 @@ class EditMedicalSession extends LocalizedEditRecord
             return parent::handleRecordUpdate($record, $data);
         }
 
-        $livewireData = $this->livewireDataBeforeSave ?? (is_array($this->data) ? $this->data : []);
-        $data = self::mergeCurrentTagSelections($data, $livewireData, $this->pendingTagSelectionUpdates);
         $data = SessionForm::withStableLineageKeys($data);
         $this->data = $data;
 
@@ -3320,173 +3289,4 @@ class EditMedicalSession extends LocalizedEditRecord
         return $normalized;
     }
 
-    /** @param array<string, mixed> $data
-     * @param array<string, mixed> $livewireData
-     * @param array<string, array<string, list<int>>> $pendingTagSelectionUpdates
-     * @return array<string, mixed>
-     */
-    private static function mergeCurrentTagSelections(array $data, array $livewireData, array $pendingTagSelectionUpdates = []): array
-    {
-        $currentRows = is_array($livewireData['test_results'] ?? null)
-            ? $livewireData['test_results']
-            : [];
-        if (! is_array($data['test_results'] ?? null) || $currentRows === []) {
-            return $data;
-        }
-
-        $currentByTestId = [];
-        foreach ($currentRows as $row) {
-            if (! is_array($row)) {
-                continue;
-            }
-            $testId = (int) ($row['test_id'] ?? 0);
-            $structured = $row['structured'] ?? null;
-            if ($testId > 0 && is_array($structured)) {
-                $currentByTestId[$testId] = $structured;
-            }
-        }
-
-        foreach ($data['test_results'] as $key => $row) {
-            if (! is_array($row)) {
-                continue;
-            }
-            $testId = (int) ($row['test_id'] ?? 0);
-            $current = $currentByTestId[$testId] ?? null;
-            if ($testId <= 0 || ! is_array($current)) {
-                continue;
-            }
-
-            $submittedStructured = is_array($row['structured'] ?? null) ? $row['structured'] : [];
-            $structured = is_array($row['structured'] ?? null)
-                ? array_replace_recursive($current, $submittedStructured)
-                : $current;
-            foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids'] as $field) {
-                if (array_key_exists($field, $pendingTagSelectionUpdates[(string) $key] ?? [])) {
-                    $structured[$field] = $pendingTagSelectionUpdates[(string) $key][$field];
-                } elseif (array_key_exists($field, $submittedStructured)) {
-                    $structured[$field] = is_array($submittedStructured[$field])
-                        ? array_values($submittedStructured[$field])
-                        : $submittedStructured[$field];
-                } elseif (array_key_exists($field, $current)) {
-                    $structured[$field] = is_array($current[$field])
-                        ? array_values($current[$field])
-                        : $current[$field];
-                }
-            }
-            $data['test_results'][$key]['structured'] = $structured;
-        }
-
-        return $data;
-    }
-
-    private function capturePendingTagSelectionUpdate(mixed $value, string $key): void
-    {
-        $segments = explode('.', $key);
-        if (count($segments) !== 4 || $segments[0] !== 'test_results' || $segments[2] !== 'structured') {
-            return;
-        }
-
-        $field = $segments[3];
-        if (! in_array($field, ['tag_ids', 'global_tag_ids', 'selected_tag_ids'], true)) {
-            return;
-        }
-
-        $this->pendingTagSelectionUpdates[$segments[1]][$field] = self::normalizeSelectionValues($value);
-    }
-
-    /** @return array<string, array<string, list<int>>> */
-    private static function tagSelectionUpdatesFromLivewireRequest(): array
-    {
-        $updates = [];
-        $components = request()->input('components');
-        if (! is_array($components)) {
-            return $updates;
-        }
-
-        foreach ($components as $component) {
-            if (! is_array($component) || ! is_array($component['updates'] ?? null)) {
-                continue;
-            }
-
-            foreach ($component['updates'] as $path => $value) {
-                $segments = explode('.', (string) $path);
-                if (count($segments) === 5
-                    && $segments[0] === 'data'
-                    && $segments[1] === 'test_results'
-                    && $segments[3] === 'structured'
-                    && in_array($segments[4], ['tag_ids', 'global_tag_ids', 'selected_tag_ids'], true)) {
-                    $updates[$segments[2]][$segments[4]] = self::normalizeSelectionValues($value);
-
-                    continue;
-                }
-
-                if (count($segments) !== 4
-                    || $segments[0] !== 'data'
-                    || $segments[1] !== 'test_results'
-                    || $segments[3] !== 'structured') {
-                    continue;
-                }
-
-                $structured = self::unwrapLivewireValue($value);
-                if (! is_array($structured)) {
-                    continue;
-                }
-                foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids'] as $field) {
-                    if (array_key_exists($field, $structured)) {
-                        $updates[$segments[2]][$field] = self::normalizeSelectionValues($structured[$field]);
-                    }
-                }
-            }
-        }
-
-        return $updates;
-    }
-
-    /** @param array<string, mixed> $data
-     * @param array<string, array<string, list<int>>> $updates
-     * @return array<string, mixed>
-     */
-    private static function applyPendingTagSelectionUpdates(array $data, array $updates): array
-    {
-        foreach ($updates as $rowKey => $fields) {
-            if (! is_array($data['test_results'][$rowKey] ?? null)) {
-                continue;
-            }
-
-            $structured = is_array($data['test_results'][$rowKey]['structured'] ?? null)
-                ? $data['test_results'][$rowKey]['structured']
-                : [];
-            foreach ($fields as $field => $value) {
-                if (in_array($field, ['tag_ids', 'global_tag_ids', 'selected_tag_ids'], true)) {
-                    $structured[$field] = $value;
-                }
-            }
-            $data['test_results'][$rowKey]['structured'] = $structured;
-        }
-
-        return $data;
-    }
-
-    /** @return list<int> */
-    private static function normalizeSelectionValues(mixed $value): array
-    {
-        $value = self::unwrapLivewireValue($value);
-        if (! is_array($value)) {
-            return [];
-        }
-
-        return array_values(array_filter(
-            array_map(static fn (mixed $id): int => is_numeric($id) ? (int) $id : 0, $value),
-            static fn (int $id): bool => $id > 0,
-        ));
-    }
-
-    private static function unwrapLivewireValue(mixed $value): mixed
-    {
-        if (is_array($value) && array_keys($value) === [0, 1] && is_array($value[1]) && array_key_exists('s', $value[1])) {
-            return self::unwrapLivewireValue($value[0]);
-        }
-
-        return $value;
-    }
 }

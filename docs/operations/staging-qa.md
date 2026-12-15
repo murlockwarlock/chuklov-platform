@@ -45,6 +45,42 @@ controls, rendered screenshots, responsive widths, and the resulting staging
 state. Move large matrices, parallel runs, and heavy browser suites to an
 approved remote runner.
 
+### One-shot remote Playwright container
+
+When a requested WebKit or browser run must not execute on the Mac, use the
+existing staging Docker host as a disposable runner. There is no persistent
+runner to discover: the container is created for one journey and removed with
+`--rm`. This procedure was exercised for PR #97 on 2026-12-15 with
+`mcr.microsoft.com/playwright:v1.62.1-noble`; the Mac only opened the SSH
+control connection.
+
+Keep the scenario runner and screenshots outside the repository. Copy only the
+runner script to a temporary path on the staging host, then stream its JSON
+input through SSH into the container:
+
+```bash
+set -a
+source /path/to/.env.staging-deploy
+set +a
+
+private_input_command_that_reads_the_existing_QA_profile_without_printing_secrets \
+  | scripts/staging-qa-remote-playwright.sh \
+      /private/path/to/runner.mjs \
+      /private/path/to/evidence/
+```
+
+The helper copies the runner to a temporary remote path, runs the disposable
+container, copies `/out` back, and removes both remote paths even on failure.
+The private input is a pipe, not a command argument, and must not be written to
+the remote filesystem or logs. The runner must use the existing QA identity,
+try its saved browser state first, detect `/admin/login` as an auth failure,
+perform the ordinary password plus fresh enrolled TOTP login when needed, and
+resume the interrupted idempotent step from visible state. It must close the
+browser and context in `finally`. Use one browser and one worker for a focused
+journey. Verify the deployed `current/REVISION` before starting and keep the
+container one-shot; do not register a new account, bypass MFA, or create a
+persistent remote service.
+
 ## Existing identities and browser access
 
 Use the `chuklov-staging-qa` skill and the private profile under

@@ -419,7 +419,18 @@ final class ClinicalTestProtocol
             Hidden::make('before_value_id')->dehydrated()->nullable(),
             Hidden::make('after_value_id')->dehydrated()->nullable(),
             Hidden::make('cause_ids')->dehydrated()->default([]),
-            Hidden::make('structured')->dehydrated()->nullable(),
+            Hidden::make('structured')
+                ->dehydrated()
+                ->dehydrateStateUsing(function (Get $get, mixed $state): array {
+                    $structured = is_array($state) ? $state : [];
+                    foreach (['tag_ids', 'global_tag_ids'] as $field) {
+                        $selected = $get('structured.'.$field);
+                        $structured[$field] = self::positiveIds($selected);
+                    }
+
+                    return $structured;
+                })
+                ->nullable(),
             Hidden::make('review_again')->dehydrated(),
             Hidden::make('previous_after')->dehydrated(),
             Placeholder::make('test_status')
@@ -528,13 +539,8 @@ final class ClinicalTestProtocol
                         const selected = new Set((Array.isArray($state) ? $state : []).map(value => String(value)))
                         const global = Array.isArray($get('structured.global_tag_ids')) ? $get('structured.global_tag_ids') : []
                         const nextGlobal = global.filter(value => ! selected.has(String(value)))
-                        const structured = $get('structured')
-                        $set('structured', {
-                            ...(structured && typeof structured === 'object' ? structured : {}),
-                            tag_ids: Array.from(selected),
-                            global_tag_ids: nextGlobal,
-                            global_tag_search_ids: nextGlobal,
-                        })
+                        $set('structured.global_tag_ids', nextGlobal)
+                        $set('structured.global_tag_search_ids', nextGlobal)
                         JS)
                     ->helperText(__('Одно касание выбирает тег, повторное касание снимает выбор.'))
                     ->visible(fn (Get $get): bool => self::inlineRelatedTagOptions($get) !== [])
@@ -551,13 +557,8 @@ final class ClinicalTestProtocol
                             ->afterStateUpdatedJs(<<<'JS'
                                 const selected = new Set((Array.isArray($state) ? $state : []).map(value => String(value)))
                                 const related = Array.isArray($get('structured.tag_ids')) ? $get('structured.tag_ids') : []
-                                const structured = $get('structured')
-                                $set('structured', {
-                                    ...(structured && typeof structured === 'object' ? structured : {}),
-                                    tag_ids: related.filter(value => ! selected.has(String(value))),
-                                    global_tag_ids: Array.from(selected),
-                                    global_tag_search_ids: Array.from(selected),
-                                })
+                                $set('structured.tag_ids', related.filter(value => ! selected.has(String(value))))
+                                $set('structured.global_tag_search_ids', Array.from(selected))
                                 JS)
                             ->visible(fn (Get $get): bool => self::inlineGlobalTagOptions($get) !== [])
                             ->columnSpanFull(),
@@ -573,14 +574,9 @@ final class ClinicalTestProtocol
                                 const selected = Array.isArray($state) ? $state : []
                                 const selectedIds = new Set(selected.map(value => String(value)))
                                 const related = Array.isArray($get('structured.tag_ids')) ? $get('structured.tag_ids') : []
-                                const structured = $get('structured')
                                 const globalTagIds = Array.from(new Set(selected))
-                                $set('structured', {
-                                    ...(structured && typeof structured === 'object' ? structured : {}),
-                                    tag_ids: related.filter(value => ! selectedIds.has(String(value))),
-                                    global_tag_ids: globalTagIds,
-                                    global_tag_search_ids: globalTagIds,
-                                })
+                                $set('structured.tag_ids', related.filter(value => ! selectedIds.has(String(value))))
+                                $set('structured.global_tag_ids', globalTagIds)
                                 JS)
                             ->optionsLimit(50)
                             ->helperText(__('Можно найти и выбрать любой активный тег. Неактивные сохранённые теги можно снять, но нельзя выбрать заново.'))
