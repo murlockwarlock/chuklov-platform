@@ -120,14 +120,21 @@ final class TelegramMiniAppLaunchTest extends TestCase
             ->component('Portal/Home')
             ->where('portal.clientName', $regularClient->full_name));
 
-        $this->withRequestCookies([
+        $miniContextResponse = $this->withRequestCookies([
             ...$cookies,
             ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE => ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
         ])
-            ->get(route('portal.home'))
-            ->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
-                ->component('Portal/Home')
-                ->where('portal.clientName', $miniAppClient->full_name));
+            ->get(route('portal.home'));
+        self::assertNotNull($miniContextResponse->baseRequest);
+        self::assertSame($miniAppSessionId, $miniContextResponse->baseRequest->cookies->get($miniAppCookie));
+        self::assertSame(
+            ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
+            $miniContextResponse->baseRequest->cookies->get(ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE),
+        );
+        self::assertSame($miniAppClient->getKey(), $miniContextResponse->baseRequest->session()->get('client_portal.client_id'));
+        $miniContextResponse->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
+            ->component('Portal/Home')
+            ->where('portal.clientName', $miniAppClient->full_name));
 
         $this->withRequestCookies($cookies)
             ->withHeader(
