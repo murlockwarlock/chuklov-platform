@@ -52,11 +52,20 @@ trap cleanup_remote EXIT
 scp "${ssh_options[@]}" "$runner" "$remote:$remote_runner"
 ssh "${ssh_options[@]}" "$remote" mkdir -m 700 "$remote_output"
 
-ssh "${ssh_options[@]}" "$remote" \
-    docker run --rm -i --init --ipc=host \
+ssh "${ssh_options[@]}" "$remote" bash -s -- \
+    "$remote_runner" \
+    "$remote_output" \
+    "$image" <<'REMOTE'
+set -Eeuo pipefail
+remote_runner="$1"
+remote_output="$2"
+image="$3"
+
+docker run --rm -i --init --ipc=host \
     --mount "type=bind,src=$remote_runner,dst=/runner.mjs,readonly" \
     --mount "type=bind,src=$remote_output,dst=/out" \
     "$image" \
     bash -lc 'cd /tmp && npm install --no-save --silent playwright-core@1.62.1 && node /runner.mjs'
+REMOTE
 
 scp -r "${ssh_options[@]}" "$remote:$remote_output/." "$evidence_directory/"
