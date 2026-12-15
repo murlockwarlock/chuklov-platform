@@ -36,7 +36,7 @@ final class ConfigureTelegramMiniAppSession
             'session.same_site' => config('session.same_site'),
             'session.partitioned' => config('session.partitioned'),
         ];
-        $isMiniApp = $this->isMiniAppRequest($request, $sessionCookie);
+        $isMiniApp = $this->isMiniAppRequest($request);
 
         $session->setName($isMiniApp ? $sessionCookie : $regularSessionCookie);
 
@@ -63,14 +63,13 @@ final class ConfigureTelegramMiniAppSession
         }
     }
 
-    private function isMiniAppRequest(Request $request, string $sessionCookie): bool
+    private function isMiniAppRequest(Request $request): bool
     {
         if ($this->isMiniAppEntry($request) || $this->hasMiniAppContextHeader($request)) {
             return true;
         }
 
-        return $request->cookies->has($sessionCookie)
-            && $request->cookies->get(self::MINI_APP_CONTEXT_COOKIE) === self::MINI_APP_CONTEXT_VALUE;
+        return $request->cookies->has(self::MINI_APP_CONTEXT_COOKIE);
     }
 
     private function establishesMiniAppContext(Request $request): bool
