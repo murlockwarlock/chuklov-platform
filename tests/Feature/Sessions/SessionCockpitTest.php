@@ -947,7 +947,7 @@ final class SessionCockpitTest extends TestCase
             ->keys()
             ->first();
 
-        self::assertNotNull($itemKey);
+        self::assertIsString($itemKey);
         $item = $results[$itemKey];
         $structured = $item['structured'];
         $structured['general_index'] = ['before' => 2, 'after' => 0];
@@ -1041,7 +1041,7 @@ final class SessionCockpitTest extends TestCase
             ->keys()
             ->first();
 
-        self::assertIsString($itemKey);
+        self::assertNotNull($itemKey);
         $component->set("data.test_results.{$itemKey}.structured.tag_ids", []);
         $state = $component->instance()->form->getState();
         $stateRow = collect($state['test_results'] ?? [])
