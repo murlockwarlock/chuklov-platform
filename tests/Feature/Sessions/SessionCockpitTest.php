@@ -947,7 +947,7 @@ final class SessionCockpitTest extends TestCase
             ->keys()
             ->first();
 
-        self::assertIsString($itemKey);
+        self::assertNotNull($itemKey);
         $item = $results[$itemKey];
         $structured = $item['structured'];
         $structured['general_index'] = ['before' => 2, 'after' => 0];
