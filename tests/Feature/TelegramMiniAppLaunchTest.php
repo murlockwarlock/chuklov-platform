@@ -505,6 +505,7 @@ final class TelegramMiniAppLaunchTest extends TestCase
 
     private function withRequestCookies(array $cookies): static
     {
+        $this->defaultHeaders = [];
         $this->defaultCookies = [];
         $this->unencryptedCookies = [];
 
@@ -513,6 +514,7 @@ final class TelegramMiniAppLaunchTest extends TestCase
 
     private function withResponseCookies(array $cookies): static
     {
+        $this->defaultHeaders = [];
         $this->defaultCookies = [];
         $this->unencryptedCookies = [];
 
