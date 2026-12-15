@@ -246,6 +246,13 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
             'is_active' => true,
             'sort_order' => 2,
         ]);
+        $historicalTag = MedicalProblemTag::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Историческая отметка строки',
+            'is_global' => true,
+            'is_active' => true,
+            'sort_order' => 3,
+        ]);
         $definition = MedicalTestDefinition::query()->create([
             'organization_id' => $organization->getKey(),
             'key' => 'medical_test_c2_tags',
@@ -273,7 +280,7 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
                 'before' => ['rows' => [[
                     'key' => 'region',
                     'index' => 1,
-                    'tag_keys' => [$linkedTag->getKey(), $globalTag->getKey()],
+                    'tag_keys' => [$linkedTag->getKey(), $globalTag->getKey(), $historicalTag->getKey()],
                 ]]],
                 'after' => ['rows' => [[
                     'key' => 'region',
@@ -305,6 +312,7 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
         self::assertSame([
             $linkedTag->getKey(),
             $globalTag->getKey(),
+            $historicalTag->getKey(),
         ], $reloaded->testResults[0]->structuredPayload['before']['rows'][0]['tag_keys']);
         self::assertSame($globalTag->getKey(), $reloaded->rootCauses[0]->tagId);
         self::assertFalse($reloaded->rootCauses[0]->isPrimary);
@@ -312,6 +320,7 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
         self::assertSame([
             ['tag_id' => $linkedTag->getKey(), 'test_count' => 1, 'is_primary' => false],
             ['tag_id' => $globalTag->getKey(), 'test_count' => 1, 'is_primary' => false],
+            ['tag_id' => $historicalTag->getKey(), 'test_count' => 1, 'is_primary' => false],
         ], app(AggregateMedicalSessionCauses::class)->tags($testResults));
 
         app(UpdateSession::class)->handle($admin, MedicalSession::findOrFail($session->id), new UpdateSessionCommand(
@@ -329,12 +338,12 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
                     'before' => ['rows' => [[
                         'key' => 'region',
                         'index' => 1,
-                        'tag_keys' => [$linkedTag->getKey()],
+                        'tag_keys' => [$linkedTag->getKey(), $historicalTag->getKey()],
                     ]]],
                     'after' => ['rows' => [[
                         'key' => 'region',
                         'index' => 0,
-                        'tag_keys' => [$linkedTag->getKey()],
+                        'tag_keys' => [$historicalTag->getKey()],
                     ]]],
                 ],
             ]],
@@ -352,10 +361,14 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
         self::assertSame([], $deselected->testResults[0]->structuredPayload['global_tag_ids']);
         self::assertSame([
             $linkedTag->getKey(),
+            $historicalTag->getKey(),
         ], $deselected->testResults[0]->structuredPayload['before']['rows'][0]['tag_keys']);
+        self::assertSame([
+            $historicalTag->getKey(),
+        ], $deselected->testResults[0]->structuredPayload['after']['rows'][0]['tag_keys']);
         self::assertSame($globalTag->getKey(), $deselected->rootCauses[0]->tagId);
         self::assertSame([
-            ['tag_id' => $linkedTag->getKey(), 'test_count' => 1, 'is_primary' => false],
+            ['tag_id' => $historicalTag->getKey(), 'test_count' => 1, 'is_primary' => false],
         ], app(AggregateMedicalSessionCauses::class)->tags([[
             'test_id' => $definition->getKey(),
             'structured' => $deselected->testResults[0]->structuredPayload,

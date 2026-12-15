@@ -29,13 +29,44 @@ final readonly class AggregateMedicalSessionCauses
      */
     public function tags(array $testResults): array
     {
-        return $this->aggregate(
-            testResults: $testResults,
-            valueKeys: ['tag_ids', 'global_tag_ids', 'selected_tag_ids', 'tag_keys'],
-            primaryKeys: ['primary_tag_id', 'primary_tag_ids'],
-            outputKey: 'tag_id',
-            primaryFirst: false,
-        );
+        $summary = [];
+        foreach ($this->buckets($testResults) as $bucket) {
+            $values = [];
+            $primaryValues = [];
+            $mirrorIds = [];
+            foreach ($bucket as $test) {
+                $payload = $test['structured'] ?? $test['structured_payload'] ?? $test;
+                $this->walkTagMirrors($payload, $mirrorIds);
+                foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids', 'tag_selection_mirror_ids'] as $valueKey) {
+                    if (array_key_exists($valueKey, $test)) {
+                        $this->walkTagMirrors($test[$valueKey], $mirrorIds, $valueKey);
+                    }
+                }
+            }
+            foreach ($bucket as $test) {
+                $payload = $test['structured'] ?? $test['structured_payload'] ?? $test;
+                $this->walkTagValues($payload, $values, $primaryValues, $mirrorIds);
+                foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids'] as $valueKey) {
+                    if (array_key_exists($valueKey, $test)) {
+                        $this->walkTagValues($test[$valueKey], $values, $primaryValues, $mirrorIds, $valueKey);
+                    }
+                }
+            }
+
+            foreach (array_keys($values) as $valueId) {
+                $summary[$valueId] ??= ['tag_id' => $valueId, 'test_count' => 0, 'is_primary' => false];
+                $summary[$valueId]['test_count']++;
+                if (isset($primaryValues[$valueId])) {
+                    $summary[$valueId]['is_primary'] = true;
+                }
+            }
+        }
+
+        usort($summary, static fn (array $left, array $right): int => (
+            [$right['test_count'], $left['tag_id']] <=> [$left['test_count'], $right['tag_id']]
+        ));
+
+        return array_values($summary);
     }
 
     /**
@@ -47,13 +78,8 @@ final readonly class AggregateMedicalSessionCauses
     private function aggregate(array $testResults, array $valueKeys, array $primaryKeys, string $outputKey, bool $primaryFirst): array
     {
         $buckets = [];
-        foreach (array_values($testResults) as $index => $test) {
-            if (! is_array($test)) {
-                continue;
-            }
-            $testId = is_numeric($test['test_id'] ?? null) ? (int) $test['test_id'] : 0;
-            $bucketKey = $testId > 0 ? 'test:'.$testId : 'row:'.$index;
-            $buckets[$bucketKey][] = $test;
+        foreach ($this->buckets($testResults) as $bucketKey => $bucket) {
+            $buckets[$bucketKey] = $bucket;
         }
 
         $summary = [];
@@ -112,5 +138,87 @@ final readonly class AggregateMedicalSessionCauses
         });
 
         return array_values($summary);
+    }
+
+    /** @param array<int, mixed> $testResults
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function buckets(array $testResults): array
+    {
+        $buckets = [];
+        foreach (array_values($testResults) as $index => $test) {
+            if (! is_array($test)) {
+                continue;
+            }
+            $testId = is_numeric($test['test_id'] ?? null) ? (int) $test['test_id'] : 0;
+            $bucketKey = $testId > 0 ? 'test:'.$testId : 'row:'.$index;
+            $buckets[$bucketKey][] = $test;
+        }
+
+        return $buckets;
+    }
+
+    /** @param array<int, mixed> $mirrorIds */
+    private function walkTagMirrors(mixed $value, array &$mirrorIds, ?string $key = null): void
+    {
+        if ($key === 'tag_selection_mirror_ids') {
+            foreach (is_array($value) ? $value : [$value] as $id) {
+                if (is_numeric($id) && (int) $id > 0) {
+                    $mirrorIds[(int) $id] = true;
+                }
+            }
+
+            return;
+        }
+        if (! is_array($value)) {
+            return;
+        }
+        foreach ($value as $childKey => $child) {
+            $this->walkTagMirrors($child, $mirrorIds, is_string($childKey) ? $childKey : null);
+        }
+    }
+
+    /** @param array<int, mixed> $values
+     * @param array<int, mixed> $primaryValues
+     * @param array<int, mixed> $mirrorIds
+     */
+    private function walkTagValues(mixed $value, array &$values, array &$primaryValues, array $mirrorIds, ?string $key = null): void
+    {
+        if ($key === 'tag_selection_mirror_ids') {
+            return;
+        }
+        if (in_array($key, ['tag_ids', 'global_tag_ids', 'selected_tag_ids'], true)) {
+            foreach (is_array($value) ? $value : [$value] as $id) {
+                if (is_numeric($id) && (int) $id > 0) {
+                    $values[(int) $id] = true;
+                }
+            }
+
+            return;
+        }
+        if ($key === 'tag_keys') {
+            foreach (is_array($value) ? $value : [$value] as $id) {
+                if (is_numeric($id) && (int) $id > 0 && ! isset($mirrorIds[(int) $id])) {
+                    $values[(int) $id] = true;
+                }
+            }
+
+            return;
+        }
+        if (in_array($key, ['primary_tag_id', 'primary_tag_ids'], true)) {
+            foreach (is_array($value) ? $value : [$value] as $id) {
+                if (is_numeric($id) && (int) $id > 0) {
+                    $primaryValues[(int) $id] = true;
+                }
+            }
+
+            return;
+        }
+        if (! is_array($value)) {
+            return;
+        }
+        foreach ($value as $childKey => $child) {
+            $this->walkTagValues($child, $values, $primaryValues, $mirrorIds, is_string($childKey) ? $childKey : null);
+        }
     }
 }

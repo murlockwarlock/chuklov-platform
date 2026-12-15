@@ -37,10 +37,13 @@ final readonly class MedicalSessionTestWriter
         $existing = $session->testResults()->with('causes')->get()->keyBy('medical_test_definition_id');
         $preservedTestIds = $existing->keys()->map(static fn (mixed $id): int => (int) $id)->all();
         $preservedTagIds = [];
+        $preservedTagSelection = [];
         foreach ($existing as $definitionId => $result) {
-            $preservedTagIds[(int) $definitionId] = $this->structuredTagIds(
-                $this->decryptStructuredPayload($session, $result),
-            );
+            $structuredPayload = $this->decryptStructuredPayload($session, $result);
+            $preservedTagIds[(int) $definitionId] = $this->structuredTagIds($structuredPayload);
+            $preservedTagSelection[(int) $definitionId] = $structuredPayload === null
+                ? []
+                : $this->tagSelection->selectionMetadata($structuredPayload);
         }
         $preservedValueIds = $existing
             ->flatMap(static fn (MedicalSessionTestResult $result): array => [$result->before_value_id, $result->after_value_id])
@@ -63,6 +66,7 @@ final readonly class MedicalSessionTestWriter
             $preservedValueIds,
             $preservedCauseIds,
             $preservedTagIds,
+            $preservedTagSelection,
         );
         $normalizedTests = $this->annotateHistory($normalizedTests, $previousSnapshots);
         $currentSessionTagIds = $this->tagIdsFromTestResults($normalizedTests);
@@ -205,9 +209,10 @@ final readonly class MedicalSessionTestWriter
      * @param  array<int, int>  $preservedValueIds
      * @param  array<int, int>  $preservedCauseIds
      * @param  array<int, list<int>>  $preservedTagIds
+     * @param  array<int, array{tag_selection_mirror_ids:list<int>,tag_selection_legacy_nested_ids:list<int>>>  $preservedTagSelection
      * @return array<int, array{test_id:int,before_value_id:int|null,after_value_id:int|null,cause_ids:array<int, int>,structured_payload:array<string,mixed>|null,before_violation_count:int,after_violation_count:int,review_again:bool,is_priority:bool,priority_regions:array<int,string>,is_stabilized:bool,is_complex_case:bool,new_cause_ids:array<int,int> }>
      */
-    private function normalizeTests(int $organizationId, array $tests, array $preservedTestIds, array $preservedValueIds, array $preservedCauseIds, array $preservedTagIds): array
+    private function normalizeTests(int $organizationId, array $tests, array $preservedTestIds, array $preservedValueIds, array $preservedCauseIds, array $preservedTagIds, array $preservedTagSelection): array
     {
         $normalized = [];
         $seen = [];
@@ -231,6 +236,7 @@ final readonly class MedicalSessionTestWriter
                 $raw,
                 $preservedCauseIds,
                 $preservedTagIds[$testId] ?? [],
+                $preservedTagSelection[$testId] ?? [],
             );
             $causeIds = collect(is_array($raw['cause_ids'] ?? null) ? $raw['cause_ids'] : [])
                 ->map(static fn (mixed $id): int => (int) $id)
@@ -438,9 +444,10 @@ final readonly class MedicalSessionTestWriter
      * @param  array<string, mixed>  $raw
      * @param  array<int, int>  $preservedCauseIds
      * @param  list<int>  $preservedTagIds
+     * @param  array{tag_selection_mirror_ids?:list<int>,tag_selection_legacy_nested_ids?:list<int>}  $preservedTagSelection
      * @return array<string, mixed>|null
      */
-    private function structuredPayload(int $organizationId, MedicalTestDefinition $definition, array $raw, array $preservedCauseIds = [], array $preservedTagIds = []): ?array
+    private function structuredPayload(int $organizationId, MedicalTestDefinition $definition, array $raw, array $preservedCauseIds = [], array $preservedTagIds = [], array $preservedTagSelection = []): ?array
     {
         $hasPayload = array_key_exists('structured', $raw) || array_key_exists('structured_payload', $raw);
         if (! $hasPayload) {
@@ -450,6 +457,15 @@ final readonly class MedicalSessionTestWriter
         $input = $raw['structured'] ?? $raw['structured_payload'];
         if (! is_array($input)) {
             throw ValidationException::withMessages(['test_results' => 'Структурированный результат теста заполнен неверно.']);
+        }
+        foreach ([
+            MedicalSessionTagSelection::MIRROR_IDS_KEY,
+            MedicalSessionTagSelection::LEGACY_NESTED_IDS_KEY,
+        ] as $key) {
+            $input[$key] = $this->positiveIds([
+                ...(is_array($input[$key] ?? null) ? $input[$key] : []),
+                ...(is_array($preservedTagSelection[$key] ?? null) ? $preservedTagSelection[$key] : []),
+            ]);
         }
 
         $type = $definition->type();
@@ -512,6 +528,8 @@ final readonly class MedicalSessionTestWriter
             'primary_cause_id' => $primaryCauseIds[0] ?? null,
             'tag_ids' => $tagIds,
             'global_tag_ids' => $globalTagIds,
+            MedicalSessionTagSelection::MIRROR_IDS_KEY => $this->positiveIds($normalizedTagState[MedicalSessionTagSelection::MIRROR_IDS_KEY] ?? []),
+            MedicalSessionTagSelection::LEGACY_NESTED_IDS_KEY => $this->positiveIds($normalizedTagState[MedicalSessionTagSelection::LEGACY_NESTED_IDS_KEY] ?? []),
             'priority' => (bool) ($raw['priority'] ?? $input['priority'] ?? false),
             'priority_regions' => $priorityRegions,
             'hypothesis_keys' => $this->stringList($input['hypothesis_keys'] ?? []),

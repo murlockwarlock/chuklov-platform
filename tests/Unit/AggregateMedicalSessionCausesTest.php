@@ -66,4 +66,29 @@ final class AggregateMedicalSessionCausesTest extends TestCase
             ['cause_id' => 8, 'test_count' => 2, 'is_primary' => false],
         ], $summary);
     }
+
+    public function test_technical_nested_tag_mirrors_are_ignored_after_common_selection_is_removed(): void
+    {
+        $summary = (new AggregateMedicalSessionCauses)->tags([
+            [
+                'test_id' => 31,
+                'structured' => [
+                    'tag_ids' => [],
+                    'global_tag_ids' => [],
+                    'tag_selection_mirror_ids' => [9],
+                    'before' => ['rows' => [['tag_keys' => [9, 10]]]],
+                ],
+            ],
+            [
+                'test_id' => 32,
+                'structured' => [
+                    'before' => ['rows' => [['tag_keys' => [10]]]],
+                ],
+            ],
+        ]);
+
+        self::assertSame([
+            ['tag_id' => 10, 'test_count' => 2, 'is_primary' => false],
+        ], $summary);
+    }
 }

@@ -6,14 +6,36 @@ use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 
 final readonly class MedicalSessionTagSelection
 {
+    public const MIRROR_IDS_KEY = 'tag_selection_mirror_ids';
+
+    public const LEGACY_NESTED_IDS_KEY = 'tag_selection_legacy_nested_ids';
+
     public function __construct(private MedicalClinicalCatalog $catalog) {}
 
     /** @return array<string, mixed> */
     public function normalize(MedicalTestDefinition $test, array $structured, int $organizationId): array
     {
-        $selectedIds = $this->hasExplicitSelection($structured)
+        $hasExplicitSelection = $this->hasExplicitSelection($structured);
+        $nestedIds = $this->nestedTagIds($structured);
+        $metadata = $this->selectionMetadata($structured);
+        $legacyNestedIds = $metadata[self::LEGACY_NESTED_IDS_KEY];
+        $mirrorIds = $metadata[self::MIRROR_IDS_KEY];
+        if ($hasExplicitSelection) {
+            $mirrorIds = array_values(array_unique([
+                ...$mirrorIds,
+                ...array_diff(array_intersect(
+                    $this->topLevelTagIds($structured),
+                    $nestedIds,
+                ), $legacyNestedIds),
+            ]));
+        } else {
+            $legacyNestedIds = array_values(array_unique([...$legacyNestedIds, ...$nestedIds]));
+        }
+        $legacyNestedIds = array_values(array_intersect($legacyNestedIds, $nestedIds));
+        $mirrorIds = array_values(array_intersect($mirrorIds, $nestedIds));
+        $selectedIds = $hasExplicitSelection
             ? $this->topLevelTagIds($structured)
-            : $this->nestedTagIds($structured);
+            : $nestedIds;
         $configuration = $test->catalogConfiguration();
         $relatedIds = $this->positiveIds($configuration['tag_ids'] ?? []);
         if ($relatedIds === [] && is_array($configuration['tag_names'] ?? null)) {
@@ -28,9 +50,35 @@ final readonly class MedicalSessionTagSelection
 
         $structured['tag_ids'] = $relatedSelected;
         $structured['global_tag_ids'] = array_values(array_diff($selectedIds, $relatedSelected));
+        $structured[self::MIRROR_IDS_KEY] = $mirrorIds;
+        $structured[self::LEGACY_NESTED_IDS_KEY] = $legacyNestedIds;
         unset($structured['selected_tag_ids']);
 
         return $structured;
+    }
+
+    /** @return array{tag_selection_mirror_ids:list<int>,tag_selection_legacy_nested_ids:list<int>} */
+    public function selectionMetadata(array $structured): array
+    {
+        $nestedIds = $this->nestedTagIds($structured);
+        $legacyNestedIds = $this->positiveIds($structured[self::LEGACY_NESTED_IDS_KEY] ?? []);
+        $mirrorIds = $this->positiveIds($structured[self::MIRROR_IDS_KEY] ?? []);
+        if (! $this->hasExplicitSelection($structured)) {
+            $legacyNestedIds = array_values(array_unique([...$legacyNestedIds, ...$nestedIds]));
+        } else {
+            $mirrorIds = array_values(array_unique([
+                ...$mirrorIds,
+                ...array_diff(array_intersect(
+                    $this->topLevelTagIds($structured),
+                    $nestedIds,
+                ), $legacyNestedIds),
+            ]));
+        }
+
+        return [
+            self::MIRROR_IDS_KEY => array_values(array_intersect($mirrorIds, $nestedIds)),
+            self::LEGACY_NESTED_IDS_KEY => array_values(array_intersect($legacyNestedIds, $nestedIds)),
+        ];
     }
 
     private function hasExplicitSelection(array $structured): bool

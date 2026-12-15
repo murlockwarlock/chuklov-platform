@@ -1486,6 +1486,8 @@ final class ClinicalTestProtocol
             'primary_cause_ids' => [],
             'tag_ids' => [],
             'global_tag_ids' => [],
+            'tag_selection_mirror_ids' => [],
+            'tag_selection_legacy_nested_ids' => [],
             'correction_point' => null,
             'violation_type' => null,
             'hypothesis_keys' => [],
