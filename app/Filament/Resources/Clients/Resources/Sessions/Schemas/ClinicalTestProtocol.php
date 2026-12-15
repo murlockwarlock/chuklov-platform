@@ -423,8 +423,25 @@ final class ClinicalTestProtocol
                 ->dehydrated()
                 ->dehydrateStateUsing(function (Get $get, mixed $state): array {
                     $structured = is_array($state) ? $state : [];
+                    $testId = (int) $get('test_id');
+                    $currentStructured = null;
+                    $testResults = $get('/data.test_results');
+                    if (is_array($testResults)) {
+                        foreach ($testResults as $testResult) {
+                            if (! is_array($testResult) || (int) ($testResult['test_id'] ?? 0) !== $testId) {
+                                continue;
+                            }
+
+                            $currentStructured = is_array($testResult['structured'] ?? null)
+                                ? $testResult['structured']
+                                : null;
+                            break;
+                        }
+                    }
                     foreach (['tag_ids', 'global_tag_ids'] as $field) {
-                        $selected = $get('structured.'.$field);
+                        $selected = is_array($currentStructured) && array_key_exists($field, $currentStructured)
+                            ? $currentStructured[$field]
+                            : $get('structured.'.$field);
                         $structured[$field] = self::positiveIds($selected);
                     }
 
