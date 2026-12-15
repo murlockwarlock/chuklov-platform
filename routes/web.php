@@ -55,6 +55,7 @@ use App\Http\Controllers\Portal\TelegramWebAuthenticationController;
 use App\Http\Controllers\Portal\TrackerController;
 use App\Http\Middleware\CapturePortalAttribution;
 use App\Http\Middleware\EnsurePrivilegedSessionIsCurrent;
+use App\Http\Middleware\PortalRequestForgery;
 use App\Http\Middleware\RequireClientPortalSession;
 use App\Http\Middleware\ResolveClientPortalSession;
 use App\Http\Middleware\ResolveOrganization;
@@ -64,7 +65,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/health', HealthController::class)->name('health');
 Route::post('/webhooks/lava', LavaWebhookController::class)
-    ->withoutMiddleware([PreventRequestForgery::class])
+    ->withoutMiddleware([PreventRequestForgery::class, PortalRequestForgery::class])
     ->name('webhooks.lava');
 Route::middleware(ResolveOrganization::class)->group(function (): void {
     Route::get('/admin/finance/receipts/{receiptId}', AdminFinanceReceiptController::class)

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\ConfigureTelegramMiniAppSession;
 use App\Models\User;
 use App\Modules\B2B\Application\SaveB2bZoomConfiguration;
 use App\Modules\B2B\Domain\Models\B2bLead;
@@ -32,6 +33,7 @@ use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia;
 use SergiX44\Nutgram\Nutgram;
 use SergiX44\Nutgram\Testing\FakeNutgram;
+use Symfony\Component\HttpFoundation\Cookie;
 use Tests\Support\TelegramInitData;
 use Tests\TestCase;
 
@@ -52,6 +54,69 @@ final class TelegramMiniAppLaunchTest extends TestCase
     {
         CarbonImmutable::setTestNow();
         parent::tearDown();
+    }
+
+    public function test_mini_app_uses_an_isolated_cross_site_session_and_xsrf_cookie(): void
+    {
+        $this->organizationWithClientRecords();
+
+        $regularResponse = $this->get(route('portal.home'));
+        $regularCookies = $this->cookiesByName($regularResponse->headers->getCookies());
+        $regularSessionCookie = $regularCookies[(string) config('session.cookie')];
+        $regularXsrfCookie = $regularCookies['XSRF-TOKEN'];
+
+        self::assertSame('lax', $regularSessionCookie->getSameSite());
+        self::assertFalse($regularSessionCookie->isPartitioned());
+        self::assertSame('lax', $regularXsrfCookie->getSameSite());
+        self::assertFalse($regularXsrfCookie->isPartitioned());
+
+        $miniAppResponse = $this->get(route('portal.telegram.launch', ['entry' => 'portal']));
+        $miniAppCookies = $this->cookiesByName($miniAppResponse->headers->getCookies());
+        $miniAppSessionCookie = $miniAppCookies[ConfigureTelegramMiniAppSession::miniAppSessionCookie()];
+        $miniAppXsrfCookie = $miniAppCookies[ConfigureTelegramMiniAppSession::MINI_APP_XSRF_COOKIE];
+
+        self::assertArrayNotHasKey((string) config('session.cookie'), $miniAppCookies);
+        self::assertArrayNotHasKey('XSRF-TOKEN', $miniAppCookies);
+        self::assertTrue($miniAppSessionCookie->isSecure());
+        self::assertTrue($miniAppSessionCookie->isHttpOnly());
+        self::assertSame('none', $miniAppSessionCookie->getSameSite());
+        self::assertTrue($miniAppSessionCookie->isPartitioned());
+        self::assertTrue($miniAppXsrfCookie->isSecure());
+        self::assertFalse($miniAppXsrfCookie->isHttpOnly());
+        self::assertSame('none', $miniAppXsrfCookie->getSameSite());
+        self::assertTrue($miniAppXsrfCookie->isPartitioned());
+    }
+
+    public function test_mini_app_session_survives_the_auth_redirect_without_changing_regular_portal_policy(): void
+    {
+        $organization = $this->organizationWithClientRecords();
+        $client = Client::factory()->forOrganization($organization)->create();
+        ClientChannelIdentity::factory()->forClient($client)->create(['external_id' => '820111']);
+        $this->useTelegramToken();
+
+        $launchResponse = $this->get(route('portal.telegram.launch', ['entry' => 'portal']));
+        $launchCookies = $this->cookieValues($launchResponse->headers->getCookies());
+        $homeResponse = $this->withCookies($launchCookies)
+            ->get(route('portal.home', ['telegram_entry' => 'portal']));
+        $homeCookies = $this->cookieValues($homeResponse->headers->getCookies());
+
+        $authResponse = $this->withCookies($homeCookies)
+            ->post(route('portal.telegram.auth'), [
+                'initData' => TelegramInitData::make(820111, now()->timestamp),
+                'launchEntry' => 'portal',
+            ]);
+
+        $authResponse->assertRedirect(route('portal.home'));
+        $authenticatedHome = $this->withCookies($this->cookieValues($authResponse->headers->getCookies()))
+            ->get(route('portal.home'));
+
+        $authenticatedHome->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
+            ->component('Portal/Home')
+            ->where('portal.authenticated', true));
+        self::assertSame(
+            (string) config('session.cookie').'-mini-app',
+            $this->cookiesByName($authResponse->headers->getCookies())[ConfigureTelegramMiniAppSession::miniAppSessionCookie()]->getName(),
+        );
     }
 
     public function test_unauthenticated_b2b_launch_authenticates_before_the_protected_lead_submission(): void
@@ -365,5 +430,27 @@ final class TelegramMiniAppLaunchTest extends TestCase
     {
         config()->set('nutgram.token', FakeNutgram::TOKEN);
         app()->forgetInstance(Nutgram::class);
+    }
+
+    private function cookiesByName(array $cookies): array
+    {
+        $byName = [];
+
+        foreach ($cookies as $cookie) {
+            $byName[$cookie->getName()] = $cookie;
+        }
+
+        return $byName;
+    }
+
+    private function cookieValues(array $cookies): array
+    {
+        $values = [];
+
+        foreach ($cookies as $cookie) {
+            $values[$cookie->getName()] = $cookie->getValue();
+        }
+
+        return $values;
     }
 }

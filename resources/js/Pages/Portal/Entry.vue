@@ -151,8 +151,9 @@ function authenticateWithTelegram(automatic = false): void {
         preserveScroll: true,
         onSuccess: (page) => {
             const nextAuth = page.props.auth as { telegramAuthError?: string | null } | undefined;
+            const nextPortal = page.props.portal as { authenticated?: boolean } | undefined;
 
-            if (nextAuth?.telegramAuthError) {
+            if (nextAuth?.telegramAuthError || nextPortal?.authenticated !== true) {
                 failTelegramMiniAppAuthentication();
             }
         },
