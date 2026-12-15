@@ -530,11 +530,13 @@ final class TelegramMiniAppLaunchTest extends TestCase
     {
         $session = app('session')->driver();
         $originalName = $session->getName();
+        $session->flush();
         $session->setName($cookieName);
         $session->setId($sessionId);
         $session->start();
         $session->put('client_portal.client_id', $clientId);
         $session->save();
+        $session->flush();
         $session->setName($originalName);
     }
 }
