@@ -1043,7 +1043,7 @@ final class SessionCockpitTest extends TestCase
             ->first();
 
         self::assertNotNull($itemKey);
-        $component->set("data.test_results.{$itemKey}.structured.tag_ids", []);
+        $component->set("data.test_results.{$itemKey}.tag_selection.tag_ids", []);
         $state = $component->instance()->form->getState();
         $stateRow = collect($state['test_results'] ?? [])
             ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());

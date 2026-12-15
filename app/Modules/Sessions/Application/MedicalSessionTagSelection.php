@@ -87,6 +87,9 @@ final readonly class MedicalSessionTagSelection
             ? $test['structured']
             : (is_array($test['structured_payload'] ?? null) ? $test['structured_payload'] : $test);
         $sources = self::sources($structured);
+        if (is_array($test['tag_selection'] ?? null)) {
+            $sources['common'] = self::idsAtKeys($test['tag_selection'], ['tag_ids', 'global_tag_ids', 'selected_tag_ids']);
+        }
         foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids'] as $key) {
             if (array_key_exists($key, $test)) {
                 $sources['common'] = self::mergeIds($sources['common'], self::positiveIds($test[$key]));
