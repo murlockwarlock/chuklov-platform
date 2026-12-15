@@ -45,14 +45,16 @@ remote_script="/tmp/${run_id}.sh"
 image="mcr.microsoft.com/playwright:v1.62.1-noble"
 
 cleanup_remote() {
-    ssh "${ssh_options[@]}" "$remote" rm -f "$remote_runner" >/dev/null 2>&1 || true
-    ssh "${ssh_options[@]}" "$remote" rm -f "$remote_script" >/dev/null 2>&1 || true
-    ssh "${ssh_options[@]}" "$remote" rm -rf -- "$remote_output" >/dev/null 2>&1 || true
+    ssh "${ssh_options[@]}" "$remote" rm -f "$remote_runner" </dev/null >/dev/null 2>&1 || true
+    ssh "${ssh_options[@]}" "$remote" rm -f "$remote_script" </dev/null >/dev/null 2>&1 || true
+    ssh "${ssh_options[@]}" "$remote" rm -rf -- "$remote_output" </dev/null >/dev/null 2>&1 || true
 }
 trap cleanup_remote EXIT
 
-scp "${ssh_options[@]}" "$runner" "$remote:$remote_runner"
-ssh "${ssh_options[@]}" "$remote" mkdir -m 700 "$remote_output"
+exec 3<&0
+
+scp "${ssh_options[@]}" "$runner" "$remote:$remote_runner" </dev/null
+ssh "${ssh_options[@]}" "$remote" mkdir -m 700 "$remote_output" </dev/null
 
 ssh "${ssh_options[@]}" "$remote" bash -s -- \
     "$remote_script" \
@@ -81,6 +83,7 @@ SCRIPT
 chmod 700 "$remote_script"
 REMOTE
 
-ssh "${ssh_options[@]}" "$remote" bash "$remote_script" "$remote_runner" "$remote_output" "$image"
+ssh "${ssh_options[@]}" "$remote" bash "$remote_script" "$remote_runner" "$remote_output" "$image" <&3
+exec 3<&-
 
-scp -r "${ssh_options[@]}" "$remote:$remote_output/." "$evidence_directory/"
+scp -r "${ssh_options[@]}" "$remote:$remote_output/." "$evidence_directory/" </dev/null
