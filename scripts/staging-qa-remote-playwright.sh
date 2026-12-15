@@ -41,10 +41,12 @@ remote="${STAGING_USER}@${STAGING_HOST}"
 run_id="chuklov-playwright-$(date +%s)-$$"
 remote_runner="/tmp/${run_id}.mjs"
 remote_output="/tmp/${run_id}-output"
+remote_script="/tmp/${run_id}.sh"
 image="mcr.microsoft.com/playwright:v1.62.1-noble"
 
 cleanup_remote() {
     ssh "${ssh_options[@]}" "$remote" rm -f "$remote_runner" >/dev/null 2>&1 || true
+    ssh "${ssh_options[@]}" "$remote" rm -f "$remote_script" >/dev/null 2>&1 || true
     ssh "${ssh_options[@]}" "$remote" rm -rf -- "$remote_output" >/dev/null 2>&1 || true
 }
 trap cleanup_remote EXIT
@@ -53,9 +55,18 @@ scp "${ssh_options[@]}" "$runner" "$remote:$remote_runner"
 ssh "${ssh_options[@]}" "$remote" mkdir -m 700 "$remote_output"
 
 ssh "${ssh_options[@]}" "$remote" bash -s -- \
+    "$remote_script" \
     "$remote_runner" \
     "$remote_output" \
     "$image" <<'REMOTE'
+set -Eeuo pipefail
+remote_script="$1"
+remote_runner="$2"
+remote_output="$3"
+image="$4"
+
+cat > "$remote_script" <<'SCRIPT'
+#!/usr/bin/env bash
 set -Eeuo pipefail
 remote_runner="$1"
 remote_output="$2"
@@ -66,6 +77,10 @@ docker run --rm -i --init --ipc=host \
     --mount "type=bind,src=$remote_output,dst=/out" \
     "$image" \
     bash -lc 'cd /tmp && npm install --no-save --silent playwright-core@1.62.1 && node /tmp/runner.mjs'
+SCRIPT
+chmod 700 "$remote_script"
 REMOTE
+
+ssh "${ssh_options[@]}" "$remote" bash "$remote_script" "$remote_runner" "$remote_output" "$image"
 
 scp -r "${ssh_options[@]}" "$remote:$remote_output/." "$evidence_directory/"
