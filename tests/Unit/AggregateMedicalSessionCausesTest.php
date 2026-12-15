@@ -88,8 +88,8 @@ final class AggregateMedicalSessionCausesTest extends TestCase
         ]);
 
         self::assertSame([
-            ['tag_id' => 9, 'test_count' => 1, 'is_primary' => false],
             ['tag_id' => 10, 'test_count' => 2, 'is_primary' => false],
+            ['tag_id' => 9, 'test_count' => 1, 'is_primary' => false],
         ], $summary);
     }
 }
