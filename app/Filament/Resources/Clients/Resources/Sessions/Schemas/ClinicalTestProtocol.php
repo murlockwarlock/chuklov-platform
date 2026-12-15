@@ -419,7 +419,7 @@ final class ClinicalTestProtocol
             Hidden::make('before_value_id')->dehydrated()->nullable(),
             Hidden::make('after_value_id')->dehydrated()->nullable(),
             Hidden::make('cause_ids')->dehydrated()->default([]),
-            Hidden::make('structured')->dehydrated(false)->nullable(),
+            Hidden::make('structured')->dehydrated()->nullable(),
             Hidden::make('review_again')->dehydrated(),
             Hidden::make('previous_after')->dehydrated(),
             Placeholder::make('test_status')

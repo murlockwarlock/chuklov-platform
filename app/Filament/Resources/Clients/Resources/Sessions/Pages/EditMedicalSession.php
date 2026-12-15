@@ -2422,6 +2422,12 @@ class EditMedicalSession extends LocalizedEditRecord
     #[Exposed]
     public function save(bool $shouldRedirect = true, bool $shouldSendSavedNotification = true): void
     {
+        foreach (self::tagSelectionUpdatesFromLivewireRequest() as $rowKey => $fields) {
+            foreach ($fields as $field => $value) {
+                $this->pendingTagSelectionUpdates[$rowKey][$field] = $value;
+            }
+        }
+
         $this->livewireDataBeforeSave = self::applyPendingTagSelectionUpdates(
             is_array($this->data) ? $this->data : [],
             $this->pendingTagSelectionUpdates,
@@ -3351,7 +3357,9 @@ class EditMedicalSession extends LocalizedEditRecord
             }
 
             $submittedStructured = is_array($row['structured'] ?? null) ? $row['structured'] : [];
-            $structured = array_replace_recursive($current, $submittedStructured);
+            $structured = is_array($row['structured'] ?? null)
+                ? array_replace_recursive($current, $submittedStructured)
+                : $current;
             foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids'] as $field) {
                 if (array_key_exists($field, $pendingTagSelectionUpdates[(string) $key] ?? [])) {
                     $structured[$field] = $pendingTagSelectionUpdates[(string) $key][$field];
@@ -3386,6 +3394,54 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->pendingTagSelectionUpdates[$segments[1]][$field] = self::normalizeSelectionValues($value);
     }
 
+    /** @return array<string, array<string, list<int>>> */
+    private static function tagSelectionUpdatesFromLivewireRequest(): array
+    {
+        $updates = [];
+        $components = request()->input('components');
+        if (! is_array($components)) {
+            return $updates;
+        }
+
+        foreach ($components as $component) {
+            if (! is_array($component) || ! is_array($component['updates'] ?? null)) {
+                continue;
+            }
+
+            foreach ($component['updates'] as $path => $value) {
+                $segments = explode('.', (string) $path);
+                if (count($segments) === 5
+                    && $segments[0] === 'data'
+                    && $segments[1] === 'test_results'
+                    && $segments[3] === 'structured'
+                    && in_array($segments[4], ['tag_ids', 'global_tag_ids', 'selected_tag_ids'], true)) {
+                    $updates[$segments[2]][$segments[4]] = self::normalizeSelectionValues($value);
+
+                    continue;
+                }
+
+                if (count($segments) !== 4
+                    || $segments[0] !== 'data'
+                    || $segments[1] !== 'test_results'
+                    || $segments[3] !== 'structured') {
+                    continue;
+                }
+
+                $structured = self::unwrapLivewireValue($value);
+                if (! is_array($structured)) {
+                    continue;
+                }
+                foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids'] as $field) {
+                    if (array_key_exists($field, $structured)) {
+                        $updates[$segments[2]][$field] = self::normalizeSelectionValues($structured[$field]);
+                    }
+                }
+            }
+        }
+
+        return $updates;
+    }
+
     /** @param array<string, mixed> $data
      * @param array<string, array<string, list<int>>> $updates
      * @return array<string, mixed>
@@ -3414,17 +3470,23 @@ class EditMedicalSession extends LocalizedEditRecord
     /** @return list<int> */
     private static function normalizeSelectionValues(mixed $value): array
     {
+        $value = self::unwrapLivewireValue($value);
         if (! is_array($value)) {
             return [];
-        }
-
-        if (array_keys($value) === [0, 1] && is_array($value[1]) && array_key_exists('s', $value[1])) {
-            return self::normalizeSelectionValues($value[0]);
         }
 
         return array_values(array_filter(
             array_map(static fn (mixed $id): int => is_numeric($id) ? (int) $id : 0, $value),
             static fn (int $id): bool => $id > 0,
         ));
+    }
+
+    private static function unwrapLivewireValue(mixed $value): mixed
+    {
+        if (is_array($value) && array_keys($value) === [0, 1] && is_array($value[1]) && array_key_exists('s', $value[1])) {
+            return self::unwrapLivewireValue($value[0]);
+        }
+
+        return $value;
     }
 }
