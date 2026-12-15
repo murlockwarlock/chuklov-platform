@@ -545,5 +545,6 @@ final class TelegramMiniAppLaunchTest extends TestCase
         $session->save();
         $session->flush();
         $session->setName($originalName);
+        app('session')->forgetDrivers();
     }
 }
