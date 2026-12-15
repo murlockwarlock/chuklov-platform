@@ -109,13 +109,13 @@ final class TelegramMiniAppLaunchTest extends TestCase
 
         $cookies = [$regularCookie => $regularSessionId, $miniAppCookie => $miniAppSessionId];
 
-        $this->withCookies($cookies)
+        $this->withRequestCookies($cookies)
             ->get(route('portal.home'))
             ->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
                 ->component('Portal/Home')
                 ->where('portal.clientName', $regularClient->full_name));
 
-        $this->withCookies([
+        $this->withRequestCookies([
             ...$cookies,
             ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE => ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
         ])
@@ -124,7 +124,7 @@ final class TelegramMiniAppLaunchTest extends TestCase
                 ->component('Portal/Home')
                 ->where('portal.clientName', $miniAppClient->full_name));
 
-        $this->withCookies($cookies)
+        $this->withRequestCookies($cookies)
             ->withHeader(
                 ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_HEADER,
                 ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
@@ -139,23 +139,24 @@ final class TelegramMiniAppLaunchTest extends TestCase
     {
         $organization = $this->organizationWithClientRecords();
         $client = Client::factory()->forOrganization($organization)->create();
-        ClientChannelIdentity::factory()->forClient($client)->create(['external_id' => '820111']);
+        $telegramUserId = random_int(100000000, 999999999);
+        ClientChannelIdentity::factory()->forClient($client)->create(['external_id' => (string) $telegramUserId]);
         $this->useTelegramToken();
 
         $launchResponse = $this->get(route('portal.telegram.launch', ['entry' => 'portal']));
         $launchCookies = $this->cookieValues($launchResponse->headers->getCookies());
-        $homeResponse = $this->withCookies($launchCookies)
+        $homeResponse = $this->withResponseCookies($launchCookies)
             ->get(route('portal.home', ['telegram_entry' => 'portal']));
         $homeCookies = $this->cookieValues($homeResponse->headers->getCookies());
 
-        $authResponse = $this->withCookies($homeCookies)
+        $authResponse = $this->withResponseCookies($homeCookies)
             ->post(route('portal.telegram.auth'), [
-                'initData' => TelegramInitData::make(820111, now()->timestamp),
+                'initData' => TelegramInitData::make($telegramUserId, now()->timestamp),
                 'launchEntry' => 'portal',
             ]);
 
         $authResponse->assertRedirect(route('portal.home'));
-        $authenticatedHome = $this->withCookies($this->cookieValues($authResponse->headers->getCookies()))
+        $authenticatedHome = $this->withResponseCookies($this->cookieValues($authResponse->headers->getCookies()))
             ->get(route('portal.home'));
 
         $authenticatedHome->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
@@ -500,6 +501,22 @@ final class TelegramMiniAppLaunchTest extends TestCase
         }
 
         return $values;
+    }
+
+    private function withRequestCookies(array $cookies): static
+    {
+        $this->defaultCookies = [];
+        $this->unencryptedCookies = [];
+
+        return $this->withCookies($cookies);
+    }
+
+    private function withResponseCookies(array $cookies): static
+    {
+        $this->defaultCookies = [];
+        $this->unencryptedCookies = [];
+
+        return $this->withUnencryptedCookies($cookies);
     }
 
     private function seedClientSession(string $cookieName, string $sessionId, int $clientId): void
