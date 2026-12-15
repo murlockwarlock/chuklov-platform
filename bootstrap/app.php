@@ -1,9 +1,12 @@
 <?php
 
+use App\Http\Middleware\ConfigureTelegramMiniAppSession;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\PortalRequestForgery;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -21,7 +24,11 @@ return Application::configure(basePath: dirname(__DIR__))
                 | Request::HEADER_X_FORWARDED_PORT
                 | Request::HEADER_X_FORWARDED_PROTO,
         );
-        $middleware->web(append: [HandleInertiaRequests::class]);
+        $middleware->web(
+            prepend: [ConfigureTelegramMiniAppSession::class],
+            replace: [PreventRequestForgery::class => PortalRequestForgery::class],
+            append: [HandleInertiaRequests::class],
+        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontFlash(['source_detail', 'attribution_source_detail', 'anamnesis', 'complaints', 'goals', 'chronic_conditions', 'operations', 'injuries', 'medicines', 'supplements', 'clinical_answers', 'answers', 'pain_not_measured']);
