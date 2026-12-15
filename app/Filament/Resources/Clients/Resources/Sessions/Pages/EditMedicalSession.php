@@ -101,6 +101,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Filament\Support\Components\Attributes\Exposed;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
@@ -126,6 +127,8 @@ class EditMedicalSession extends LocalizedEditRecord
     public bool $autosaveReady = false;
 
     protected bool $autosaveInProgress = false;
+
+    protected ?array $livewireDataBeforeSave = null;
 
     protected function getHeaderActions(): array
     {
@@ -2414,6 +2417,18 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->autosaveReady = true;
     }
 
+    #[Exposed]
+    public function save(bool $shouldRedirect = true, bool $shouldSendSavedNotification = true): void
+    {
+        $this->livewireDataBeforeSave = is_array($this->data) ? $this->data : [];
+
+        try {
+            parent::save($shouldRedirect, $shouldSendSavedNotification);
+        } finally {
+            $this->livewireDataBeforeSave = null;
+        }
+    }
+
     public function updatedData(mixed $value, string $key): void
     {
         if (! $this->autosaveReady || $this->autosaveInProgress || $key === 'expected_snapshot' || str_starts_with($key, 'test_results')) {
@@ -2650,7 +2665,8 @@ class EditMedicalSession extends LocalizedEditRecord
             return parent::handleRecordUpdate($record, $data);
         }
 
-        $data = self::mergeCurrentTagSelections($data, is_array($this->data) ? $this->data : []);
+        $livewireData = $this->livewireDataBeforeSave ?? (is_array($this->data) ? $this->data : []);
+        $data = self::mergeCurrentTagSelections($data, $livewireData);
         $data = SessionForm::withStableLineageKeys($data);
         $this->data = $data;
 
