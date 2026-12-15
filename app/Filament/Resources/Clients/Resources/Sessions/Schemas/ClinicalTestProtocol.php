@@ -553,13 +553,13 @@ final class ClinicalTestProtocol
                     ->grouped()
                     ->inline()
                     ->live()
-                    ->afterStateUpdatedJs(<<<'JS'
-                        const selected = new Set((Array.isArray($state) ? $state : []).map(value => String(value)))
-                        const global = Array.isArray($get('structured.global_tag_ids')) ? $get('structured.global_tag_ids') : []
-                        const nextGlobal = global.filter(value => ! selected.has(String(value)))
-                        $set('structured.global_tag_ids', nextGlobal)
-                        $set('structured.global_tag_search_ids', nextGlobal)
-                        JS)
+                    ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                        $selected = self::positiveIds($state);
+                        $global = self::positiveIds($get('structured.global_tag_ids'));
+                        $nextGlobal = array_values(array_diff($global, $selected));
+                        $set('structured.global_tag_ids', $nextGlobal);
+                        $set('structured.global_tag_search_ids', $nextGlobal);
+                    })
                     ->helperText(__('Одно касание выбирает тег, повторное касание снимает выбор.'))
                     ->visible(fn (Get $get): bool => self::inlineRelatedTagOptions($get) !== [])
                     ->columnSpanFull(),
@@ -573,12 +573,12 @@ final class ClinicalTestProtocol
                             ->grouped()
                             ->inline()
                             ->live()
-                            ->afterStateUpdatedJs(<<<'JS'
-                                const selected = new Set((Array.isArray($state) ? $state : []).map(value => String(value)))
-                                const related = Array.isArray($get('structured.tag_ids')) ? $get('structured.tag_ids') : []
-                                $set('structured.tag_ids', related.filter(value => ! selected.has(String(value))))
-                                $set('structured.global_tag_search_ids', Array.from(selected))
-                                JS)
+                            ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                                $selected = self::positiveIds($state);
+                                $related = self::positiveIds($get('structured.tag_ids'));
+                                $set('structured.tag_ids', array_values(array_diff($related, $selected)));
+                                $set('structured.global_tag_search_ids', $selected);
+                            })
                             ->visible(fn (Get $get): bool => self::inlineGlobalTagOptions($get) !== [])
                             ->columnSpanFull(),
                         Select::make('structured.global_tag_search_ids')
@@ -590,14 +590,12 @@ final class ClinicalTestProtocol
                             ->dynamicOptions(false)
                             ->live()
                             ->dehydrated(false)
-                            ->afterStateUpdatedJs(<<<'JS'
-                                const selected = Array.isArray($state) ? $state : []
-                                const selectedIds = new Set(selected.map(value => String(value)))
-                                const related = Array.isArray($get('structured.tag_ids')) ? $get('structured.tag_ids') : []
-                                const globalTagIds = Array.from(new Set(selected))
-                                $set('structured.tag_ids', related.filter(value => ! selectedIds.has(String(value))))
-                                $set('structured.global_tag_ids', globalTagIds)
-                                JS)
+                            ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                                $selected = self::positiveIds($state);
+                                $related = self::positiveIds($get('structured.tag_ids'));
+                                $set('structured.tag_ids', array_values(array_diff($related, $selected)));
+                                $set('structured.global_tag_ids', $selected);
+                            })
                             ->optionsLimit(50)
                             ->helperText(__('Можно найти и выбрать любой активный тег. Неактивные сохранённые теги можно снять, но нельзя выбрать заново.'))
                             ->columnSpanFull(),
