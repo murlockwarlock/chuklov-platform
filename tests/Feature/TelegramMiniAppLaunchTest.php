@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\ConfigureTelegramMiniAppSession;
 use App\Models\User;
 use App\Modules\B2B\Application\SaveB2bZoomConfiguration;
 use App\Modules\B2B\Domain\Models\B2bLead;
@@ -28,10 +29,13 @@ use App\Modules\Services\Domain\Models\Service;
 use App\Modules\Specialists\Domain\Models\Specialist;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use SergiX44\Nutgram\Nutgram;
 use SergiX44\Nutgram\Testing\FakeNutgram;
+use Symfony\Component\HttpFoundation\Cookie;
 use Tests\Support\TelegramInitData;
 use Tests\TestCase;
 
@@ -52,6 +56,162 @@ final class TelegramMiniAppLaunchTest extends TestCase
     {
         CarbonImmutable::setTestNow();
         parent::tearDown();
+    }
+
+    public function test_mini_app_uses_an_isolated_cross_site_session_and_xsrf_cookie(): void
+    {
+        $this->organizationWithClientRecords();
+
+        $regularResponse = $this->get(route('portal.home'));
+        $regularCookies = $this->cookiesByName($regularResponse->headers->getCookies());
+        $regularSessionCookie = $regularCookies[(string) config('session.cookie')];
+        $regularXsrfCookie = $regularCookies['XSRF-TOKEN'];
+
+        self::assertSame('lax', $regularSessionCookie->getSameSite());
+        self::assertFalse($regularSessionCookie->isPartitioned());
+        self::assertSame('lax', $regularXsrfCookie->getSameSite());
+        self::assertFalse($regularXsrfCookie->isPartitioned());
+
+        $miniAppResponse = $this->get(route('portal.telegram.launch', ['entry' => 'portal']));
+        $miniAppCookies = $this->cookiesByName($miniAppResponse->headers->getCookies());
+        $miniAppSessionCookie = $miniAppCookies[ConfigureTelegramMiniAppSession::miniAppSessionCookie()];
+        $miniAppXsrfCookie = $miniAppCookies[ConfigureTelegramMiniAppSession::MINI_APP_XSRF_COOKIE];
+
+        self::assertArrayNotHasKey((string) config('session.cookie'), $miniAppCookies);
+        self::assertArrayNotHasKey('XSRF-TOKEN', $miniAppCookies);
+        self::assertTrue($miniAppSessionCookie->isSecure());
+        self::assertTrue($miniAppSessionCookie->isHttpOnly());
+        self::assertSame('none', $miniAppSessionCookie->getSameSite());
+        self::assertTrue($miniAppSessionCookie->isPartitioned());
+        self::assertTrue($miniAppXsrfCookie->isSecure());
+        self::assertFalse($miniAppXsrfCookie->isHttpOnly());
+        self::assertSame('none', $miniAppXsrfCookie->getSameSite());
+        self::assertTrue($miniAppXsrfCookie->isPartitioned());
+
+        $miniAppContextCookie = $miniAppCookies[ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE];
+        self::assertTrue($miniAppContextCookie->isSecure());
+        self::assertTrue($miniAppContextCookie->isHttpOnly());
+        self::assertSame('none', $miniAppContextCookie->getSameSite());
+        self::assertTrue($miniAppContextCookie->isPartitioned());
+    }
+
+    public function test_mini_app_context_does_not_override_non_portal_sessions(): void
+    {
+        $organization = $this->organizationWithClientRecords();
+        $regularClient = Client::factory()->forOrganization($organization)->create(['full_name' => 'Regular Portal Client']);
+        $miniAppClient = Client::factory()->forOrganization($organization)->create(['full_name' => 'Mini App Client']);
+        $admin = User::factory()->forOrganization($organization)->create();
+        $regularSessionId = Str::random(40);
+        $miniAppSessionId = Str::random(40);
+        $regularCookie = (string) config('session.cookie');
+        $miniAppCookie = ConfigureTelegramMiniAppSession::miniAppSessionCookie();
+
+        self::assertNotSame($regularCookie, $miniAppCookie);
+
+        $this->seedSession($regularCookie, $regularSessionId, [
+            'client_portal.client_id' => $regularClient->getKey(),
+            auth('web')->getName() => $admin->getAuthIdentifier(),
+        ]);
+        $this->seedClientSession($miniAppCookie, $miniAppSessionId, $miniAppClient->getKey());
+
+        $cookies = [
+            $regularCookie => $regularSessionId,
+            $miniAppCookie => $miniAppSessionId,
+            'XSRF-TOKEN' => 'regular-xsrf-token',
+            ConfigureTelegramMiniAppSession::MINI_APP_XSRF_COOKIE => 'mini-app-xsrf-token',
+        ];
+
+        $regularPortalResponse = $this->withRequestCookies($cookies)->get(route('portal.home'));
+        self::assertNotNull($regularPortalResponse->baseRequest);
+        self::assertFalse($regularPortalResponse->baseRequest->headers->has(ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_HEADER));
+        self::assertFalse($regularPortalResponse->baseRequest->cookies->has(ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE));
+        self::assertFalse(is_string($regularPortalResponse->baseRequest->query('telegram_entry')));
+        $regularPortalResponse->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
+            ->component('Portal/Home')
+            ->where('portal.clientName', $regularClient->full_name));
+
+        $crmResponse = $this->withRequestCookies([
+            ...$cookies,
+            ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE => ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
+        ])->get('/admin');
+        $crmResponse->assertOk();
+        self::assertNotNull($crmResponse->baseRequest);
+        self::assertSame($regularSessionId, $crmResponse->baseRequest->session()->getId());
+        self::assertSame($regularCookie, $crmResponse->baseRequest->session()->getName());
+
+        $livewireRequest = Request::create('/livewire/update', 'POST');
+        foreach ([
+            ...$cookies,
+            ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE => ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
+        ] as $name => $value) {
+            $livewireRequest->cookies->set($name, $value);
+        }
+        $livewireSessionCookie = null;
+        app(ConfigureTelegramMiniAppSession::class)->handle($livewireRequest, function () use (&$livewireSessionCookie) {
+            $livewireSessionCookie = app('session')->driver()->getName();
+
+            return response()->noContent();
+        });
+        self::assertSame($regularCookie, $livewireSessionCookie);
+
+        $miniContextResponse = $this->withRequestCookies([
+            ...$cookies,
+            ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE => ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
+        ])
+            ->get(route('portal.home'));
+        self::assertNotNull($miniContextResponse->baseRequest);
+        self::assertSame($miniAppSessionId, $miniContextResponse->baseRequest->cookies->get($miniAppCookie));
+        self::assertSame(
+            ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
+            $miniContextResponse->baseRequest->cookies->get(ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_COOKIE),
+        );
+        self::assertSame($miniAppClient->getKey(), $miniContextResponse->baseRequest->session()->get('client_portal.client_id'));
+        $miniContextResponse->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
+            ->component('Portal/Home')
+            ->where('portal.clientName', $miniAppClient->full_name));
+
+        $this->withRequestCookies($cookies)
+            ->withHeader(
+                ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_HEADER,
+                ConfigureTelegramMiniAppSession::MINI_APP_CONTEXT_VALUE,
+            )
+            ->get(route('portal.home'))
+            ->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
+                ->component('Portal/Home')
+                ->where('portal.clientName', $miniAppClient->full_name));
+    }
+
+    public function test_mini_app_session_survives_the_auth_redirect_without_changing_regular_portal_policy(): void
+    {
+        $organization = $this->organizationWithClientRecords();
+        $client = Client::factory()->forOrganization($organization)->create();
+        $telegramUserId = random_int(100000000, 999999999);
+        ClientChannelIdentity::factory()->forClient($client)->create(['external_id' => (string) $telegramUserId]);
+        $this->useTelegramToken();
+
+        $launchResponse = $this->get(route('portal.telegram.launch', ['entry' => 'portal']));
+        $launchCookies = $this->cookieValues($launchResponse->headers->getCookies());
+        $homeResponse = $this->withResponseCookies($launchCookies)
+            ->get(route('portal.home', ['telegram_entry' => 'portal']));
+        $homeCookies = $this->cookieValues($homeResponse->headers->getCookies());
+
+        $authResponse = $this->withResponseCookies($homeCookies)
+            ->post(route('portal.telegram.auth'), [
+                'initData' => TelegramInitData::make($telegramUserId, now()->timestamp),
+                'launchEntry' => 'portal',
+            ]);
+
+        $authResponse->assertRedirect(route('portal.home'));
+        $authenticatedHome = $this->withResponseCookies($this->cookieValues($authResponse->headers->getCookies()))
+            ->get(route('portal.home'));
+
+        $authenticatedHome->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
+            ->component('Portal/Home')
+            ->where('portal.authenticated', true));
+        self::assertSame(
+            (string) config('session.cookie').'-mini-app',
+            $this->cookiesByName($authResponse->headers->getCookies())[ConfigureTelegramMiniAppSession::miniAppSessionCookie()]->getName(),
+        );
     }
 
     public function test_unauthenticated_b2b_launch_authenticates_before_the_protected_lead_submission(): void
@@ -365,5 +525,68 @@ final class TelegramMiniAppLaunchTest extends TestCase
     {
         config()->set('nutgram.token', FakeNutgram::TOKEN);
         app()->forgetInstance(Nutgram::class);
+    }
+
+    private function cookiesByName(array $cookies): array
+    {
+        $byName = [];
+
+        foreach ($cookies as $cookie) {
+            $byName[$cookie->getName()] = $cookie;
+        }
+
+        return $byName;
+    }
+
+    private function cookieValues(array $cookies): array
+    {
+        $values = [];
+
+        foreach ($cookies as $cookie) {
+            $values[$cookie->getName()] = $cookie->getValue();
+        }
+
+        return $values;
+    }
+
+    private function withRequestCookies(array $cookies): static
+    {
+        $this->defaultHeaders = [];
+        $this->defaultCookies = [];
+        $this->unencryptedCookies = [];
+
+        return $this->withCookies($cookies);
+    }
+
+    private function withResponseCookies(array $cookies): static
+    {
+        $this->defaultHeaders = [];
+        $this->defaultCookies = [];
+        $this->unencryptedCookies = [];
+
+        return $this->withUnencryptedCookies($cookies);
+    }
+
+    private function seedClientSession(string $cookieName, string $sessionId, int $clientId): void
+    {
+        $this->seedSession($cookieName, $sessionId, ['client_portal.client_id' => $clientId]);
+    }
+
+    /** @param array<string, mixed> $values */
+    private function seedSession(string $cookieName, string $sessionId, array $values): void
+    {
+        $session = app('session')->driver();
+        $originalName = $session->getName();
+        $session->flush();
+        $session->setName($cookieName);
+        $session->setId($sessionId);
+        $session->start();
+        foreach ($values as $key => $value) {
+            $session->put($key, $value);
+        }
+        $session->save();
+        $session->flush();
+        $session->setName($originalName);
+        app('session')->forgetDrivers();
     }
 }

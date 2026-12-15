@@ -1,5 +1,13 @@
 export type ClientRuntimeMode = 'web' | 'telegram-mini-app';
 
+export const TELEGRAM_MINI_APP_CONTEXT_HEADER = 'X-Client-Context';
+
+export const TELEGRAM_MINI_APP_CONTEXT_VALUE = 'telegram-mini-app';
+
+export function isClientPortalLocation(pathname = window.location.pathname): boolean {
+    return pathname === '/' || /^\/(portal|r|gift-certificates)(?:\/|$)/.test(pathname);
+}
+
 declare global {
     interface Window {
         Telegram?: {
