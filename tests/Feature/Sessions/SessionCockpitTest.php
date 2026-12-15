@@ -1018,7 +1018,7 @@ final class SessionCockpitTest extends TestCase
             'is_active' => true,
             'sort_order' => 1,
         ]);
-        $session = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+        $created = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
             specialistId: (int) $specialist->getKey(),
             occurredAt: CarbonImmutable::parse('2026-12-15 14:00:00', 'UTC'),
             testResults: [[
@@ -1030,6 +1030,7 @@ final class SessionCockpitTest extends TestCase
                 ],
             ]],
         ));
+        $session = MedicalSession::query()->findOrFail($created->id);
 
         $component = Livewire::actingAs($admin)->test(EditMedicalSession::class, [
             'parentRecord' => $client,
