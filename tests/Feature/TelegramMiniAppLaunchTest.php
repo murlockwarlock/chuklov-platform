@@ -99,10 +99,12 @@ final class TelegramMiniAppLaunchTest extends TestCase
         $organization = $this->organizationWithClientRecords();
         $regularClient = Client::factory()->forOrganization($organization)->create(['full_name' => 'Regular Portal Client']);
         $miniAppClient = Client::factory()->forOrganization($organization)->create(['full_name' => 'Mini App Client']);
-        $regularSessionId = Str::uuid()->toString();
-        $miniAppSessionId = Str::uuid()->toString();
+        $regularSessionId = Str::random(40);
+        $miniAppSessionId = Str::random(40);
         $regularCookie = (string) config('session.cookie');
         $miniAppCookie = ConfigureTelegramMiniAppSession::miniAppSessionCookie();
+
+        self::assertNotSame($regularCookie, $miniAppCookie);
 
         $this->seedClientSession($regularCookie, $regularSessionId, $regularClient->getKey());
         $this->seedClientSession($miniAppCookie, $miniAppSessionId, $miniAppClient->getKey());
