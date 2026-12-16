@@ -486,7 +486,10 @@ final class ClinicalTestProtocol
             Hidden::make('structured')
                 ->dehydrated()
                 ->dehydrateStateUsing(function (Get $get, mixed $state): array {
-                    $structured = is_array($state) ? $state : [];
+                    $structured = $get('structured');
+                    if (! is_array($structured)) {
+                        $structured = is_array($state) ? $state : [];
+                    }
                     foreach (['tag_ids', 'global_tag_ids'] as $field) {
                         $selection = $get('tag_selection.'.$field);
                         if (is_array($selection)) {
