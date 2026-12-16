@@ -1190,7 +1190,7 @@ final class SessionCockpitTest extends TestCase
         self::assertIsArray($actionState);
         self::assertSame($directionKeys, array_map(
             static fn (mixed $row): string => (string) ($row['key'] ?? ''),
-            $actionState['before']['rows'] ?? [],
+            array_values($actionState['before']['rows'] ?? []),
         ));
         self::assertCount(count($directionKeys), $actionState['after']['rows'] ?? []);
     }
