@@ -1127,7 +1127,11 @@ final class SessionCockpitTest extends TestCase
             ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
 
         self::assertIsArray($updated);
-        self::assertSame([], $updated['structured']['hypothesis_keys'] ?? null);
+        self::assertSame(
+            [],
+            $updated['structured']['hypothesis_keys'] ?? null,
+            'Updated hypothesis state: '.json_encode($updated, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        );
         self::assertSame(
             'no',
             $updated['structured']['before']['rows'][0]['answer'] ?? null,
