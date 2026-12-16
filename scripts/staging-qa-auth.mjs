@@ -66,6 +66,63 @@ function freshTotp(secret, timestamp = Date.now()) {
     return String(binary % 1000000).padStart(6, '0');
 }
 
+function livewireAuthenticationRequest(request) {
+    if (request.method() !== 'POST') {
+        return false;
+    }
+
+    try {
+        const pathname = new URL(request.url()).pathname;
+        if (! pathname.startsWith('/livewire')) {
+            return false;
+        }
+
+        const payload = JSON.parse(request.postData() ?? '{}');
+
+        return (payload.components ?? []).some((component) => (component.calls ?? []).some((call) => call?.method === 'authenticate'));
+    } catch {
+        return false;
+    }
+}
+
+function livewireAuthenticationResponseDetails(payload) {
+    const components = Array.isArray(payload?.components) ? payload.components : [];
+    const validationKeys = [];
+    const effectKeys = [];
+    let redirect = null;
+
+    for (const component of components) {
+        effectKeys.push(...Object.keys(component.effects ?? {}));
+        if (typeof component.effects?.redirect === 'string') {
+            redirect = component.effects.redirect;
+        }
+
+        try {
+            const snapshot = JSON.parse(component.snapshot ?? '{}');
+            validationKeys.push(...Object.keys(snapshot?.memo?.errors ?? {}));
+        } catch {
+            continue;
+        }
+    }
+
+    return {
+        effectKeys: [...new Set(effectKeys)].sort(),
+        validationKeys: [...new Set(validationKeys)].sort(),
+        redirect,
+    };
+}
+
+function serverClockOffsetMs(response) {
+    const date = response?.headers()?.date;
+    const serverTimestamp = date ? Date.parse(date) : Number.NaN;
+
+    return Number.isFinite(serverTimestamp) ? serverTimestamp - Date.now() : 0;
+}
+
+function wait(milliseconds) {
+    return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
 function targetUrl(origin, target) {
     const resolved = new URL(target, origin);
     if (resolved.origin !== origin) {
@@ -96,7 +153,8 @@ export async function saveCrmQaBrowserState(page, statePath) {
 export async function authenticateCrmQa(page, options = {}) {
     const config = loadCrmQaConfig(options.privateDirectory ?? defaultPrivateDirectory);
     const timeout = options.timeout ?? 30000;
-    await page.goto(`${config.origin}/admin/login`, { waitUntil: 'domcontentloaded', timeout });
+    const loginResponse = await page.goto(`${config.origin}/admin/login`, { waitUntil: 'domcontentloaded', timeout });
+    const clockOffsetMs = serverClockOffsetMs(loginResponse);
     await page.locator('input[type="email"]').first().fill(config.credentials.qa_email);
     await page.locator('input[type="password"]').first().fill(config.credentials.password);
     await page.locator('form button[type="submit"]').last().click();
@@ -108,18 +166,64 @@ export async function authenticateCrmQa(page, options = {}) {
         throw new StagingQaAuthenticationError('CRM QA MFA challenge did not appear');
     }
 
-    const remaining = 30 - Math.floor((Date.now() / 1000) % 30);
-    if (remaining < 4) {
-        await new Promise(resolve => setTimeout(resolve, (remaining + 1) * 1000));
+    const serverNow = () => Date.now() + clockOffsetMs;
+    const remaining = 30 - Math.floor((serverNow() / 1000) % 30);
+    if (remaining < 8) {
+        await wait((remaining + 1) * 1000);
     }
-    await otp.pressSequentially(freshTotp(config.mfa.secret));
-    await page.locator('button[type="submit"]:visible').last().evaluate(element => element.click());
+
+    let authenticationStarted = false;
+    const requestListener = (request) => {
+        if (livewireAuthenticationRequest(request)) {
+            authenticationStarted = true;
+        }
+    };
+    page.on('request', requestListener);
+
+    const authenticationResponse = page.waitForResponse((response) => livewireAuthenticationRequest(response.request()), { timeout });
 
     try {
-        await page.waitForURL(url => url.pathname.startsWith('/admin') && url.pathname !== '/admin/login', { timeout: 20000 });
-    } catch {
-        throw new StagingQaAuthenticationError('CRM QA re-authentication was rejected');
+        await otp.pressSequentially(freshTotp(config.mfa.secret, serverNow()));
+
+        let response = null;
+        const earlyResponse = authenticationResponse.then((value) => value);
+        const earlyResult = await Promise.race([
+            earlyResponse.then((value) => ({ value })),
+            wait(1000).then(() => null),
+        ]);
+        if (earlyResult) {
+            response = earlyResult.value;
+        } else if (! authenticationStarted) {
+            const submit = page.locator('button[type="submit"]:visible').last();
+            if (await submit.isEnabled().catch(() => false)) {
+                await submit.click();
+            }
+        }
+
+        response ??= await authenticationResponse;
+        const responsePayload = await response.json().catch(() => ({}));
+        const responseDetails = livewireAuthenticationResponseDetails(responsePayload);
+
+        const deadline = Date.now() + timeout;
+        while (Date.now() < deadline && await isCrmLoginPage(page)) {
+            await wait(100);
+        }
+
+        if (await isCrmLoginPage(page)) {
+            const validation = responseDetails.validationKeys.join(',') || 'none';
+            const redirect = responseDetails.redirect ? new URL(responseDetails.redirect, config.origin).pathname : 'none';
+            throw new StagingQaAuthenticationError(`CRM QA re-authentication rejected: HTTP ${response.status()}, redirect ${redirect}, validation ${validation}`);
+        }
+    } catch (error) {
+        if (error instanceof StagingQaAuthenticationError) {
+            throw error;
+        }
+
+        throw new StagingQaAuthenticationError(`CRM QA re-authentication failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+    } finally {
+        page.off('request', requestListener);
     }
+
     if (await isCrmLoginPage(page)) {
         throw new StagingQaAuthenticationError('CRM QA re-authentication returned to login');
     }
