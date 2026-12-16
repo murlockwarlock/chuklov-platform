@@ -1109,20 +1109,17 @@ final class SessionCockpitTest extends TestCase
         $component
             ->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => $itemKey]);
 
-        $actionData = $component->get('mountedActions.0.data');
-        self::assertIsArray($actionData);
-        foreach ($actionData['structured']['before']['rows'] as &$row) {
-            $row['answer'] = 'no';
-        }
-        unset($row);
-
-        $component->setFormComponentActionData($actionData);
-
         $actionRows = $component->get('mountedActions.0.data.structured.before.rows');
-        $actionRow = is_array($actionRows) ? collect($actionRows)->first() : null;
+        self::assertIsArray($actionRows);
+        foreach (array_keys($actionRows) as $rowKey) {
+            $component->set("mountedActions.0.data.structured.before.rows.{$rowKey}.answer", 'no');
+        }
+
+        $updatedActionRows = $component->get('mountedActions.0.data.structured.before.rows');
+        $updatedActionRow = is_array($updatedActionRows) ? collect($updatedActionRows)->first() : null;
         self::assertSame(
             'no',
-            is_array($actionRow) ? ($actionRow['answer'] ?? null) : null,
+            is_array($updatedActionRow) ? ($updatedActionRow['answer'] ?? null) : null,
             'Mounted action state: '.json_encode($component->get('mountedActions.0.data'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         );
 
