@@ -1669,6 +1669,9 @@ final class ClinicalTestProtocol
         }
 
         $structured = array_replace($defaults, $stored);
+        $structured['general_index'] = is_array($stored['general_index'] ?? null)
+            ? array_replace($defaults['general_index'], $stored['general_index'])
+            : $defaults['general_index'];
         foreach (['before', 'after'] as $phase) {
             $defaultPhase = is_array($defaults[$phase] ?? null) ? $defaults[$phase] : [];
             $storedPhase = is_array($stored[$phase] ?? null) ? $stored[$phase] : [];

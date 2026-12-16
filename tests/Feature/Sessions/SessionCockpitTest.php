@@ -1090,7 +1090,7 @@ final class SessionCockpitTest extends TestCase
                 'structured' => [
                     'before' => ['rows' => $beforeRows],
                     'after' => ['rows' => []],
-                    'general_index' => ['before' => null, 'after' => null],
+                    'general_index' => null,
                     'hypothesis_keys' => ['mechanical'],
                 ],
             ]],
