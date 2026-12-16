@@ -1106,24 +1106,23 @@ final class SessionCockpitTest extends TestCase
 
         self::assertNotNull($itemKey);
         $itemKey = (string) $itemKey;
-        $item = $component->get("data.test_results.{$itemKey}");
-        self::assertIsArray($item);
-        $structured = $item['structured'];
-        foreach ($structured['before']['rows'] as &$row) {
+        $component
+            ->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => $itemKey]);
+
+        $actionData = $component->get('mountedActions.0.data');
+        self::assertIsArray($actionData);
+        foreach ($actionData['structured']['before']['rows'] as &$row) {
             $row['answer'] = 'no';
         }
         unset($row);
 
-        $component
-            ->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => $itemKey])
-            ->setFormComponentActionData([
-                'test_id' => (string) $definition->getKey(),
-                'structured' => $structured,
-            ]);
+        $component->setFormComponentActionData($actionData);
 
+        $actionRows = $component->get('mountedActions.0.data.structured.before.rows');
+        $actionRow = is_array($actionRows) ? collect($actionRows)->first() : null;
         self::assertSame(
             'no',
-            $component->get('mountedActions.0.data.structured.before.rows.0.answer'),
+            is_array($actionRow) ? ($actionRow['answer'] ?? null) : null,
             'Mounted action state: '.json_encode($component->get('mountedActions.0.data'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         );
 
