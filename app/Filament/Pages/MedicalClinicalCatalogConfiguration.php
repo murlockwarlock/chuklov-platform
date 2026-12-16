@@ -71,6 +71,8 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
 
     public bool $showArchivedCauses = false;
 
+    public bool $showArchivedProblemTags = false;
+
     protected string $view = 'filament.pages.medical-clinical-catalog-configuration';
 
     public static function canAccess(): bool
@@ -113,7 +115,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             ])->all();
         $problemTags = MedicalProblemTag::query()
             ->where('organization_id', $organizationId)
-            ->where('is_active', true)
+            ->when(! $this->showArchivedProblemTags, static fn ($query) => $query->where('is_active', true))
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get()
@@ -121,6 +123,8 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 'id' => $tag->getKey(),
                 'name' => $tag->name,
                 'group_name' => $tag->group_name,
+                'is_global' => (bool) $tag->is_global,
+                'direction_key' => $tag->direction_key,
                 'is_active' => $tag->is_active,
                 'sort_order' => $tag->sort_order,
             ])->all();
@@ -288,6 +292,16 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                             Hidden::make('id')->dehydrated()->nullable(),
                             TextInput::make('name')->label(__('Название категории'))->live(onBlur: true)->required()->maxLength(255),
                             TextInput::make('group_name')->label(__('Группа'))->maxLength(255),
+                            Toggle::make('is_global')
+                                ->label(__('Глобальный'))
+                                ->helperText(__('Доступен во всех тестах специалиста.'))
+                                ->default(false),
+                            Select::make('direction_key')
+                                ->label(__('Направление теста 35'))
+                                ->options(MedicalStage1BCatalogPreset::violationDirections())
+                                ->searchable()
+                                ->nullable()
+                                ->helperText(__('Оставьте пустым до сопоставления заказчиком.')),
                             Toggle::make('is_active')->label(__('Активна'))->default(true),
                             Hidden::make('sort_order')->dehydrated(true),
                         ])
@@ -393,12 +407,19 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                         ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_033')
                         ->columnSpanFull(),
                     Select::make($path('tag_ids'))
-                        ->label(__('Категории первого шейного позвонка'))
-                        ->options(fn (): array => self::c1ProblemTagOptions())
+                        ->label(fn (Get $get): string => $get($path('key')) === 'medical_test_034'
+                            ? __('Категории первого шейного позвонка')
+                            : __('Связанные теги теста'))
+                        ->options(fn (Get $get): array => self::testProblemTagOptions(
+                            (string) $get($path('key')),
+                            (array) $get($path('tag_ids')),
+                        ))
                         ->multiple()
                         ->searchable()
-                        ->helperText(__('Выберите категории из существующего справочника.'))
-                        ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_034')
+                        ->helperText(fn (Get $get): string => $get($path('key')) === 'medical_test_034'
+                            ? __('Выберите категории из существующего справочника.')
+                            : __('Глобальные теги доступны автоматически; здесь задаются теги, связанные именно с этим тестом.'))
+                        ->visible(fn (Get $get): bool => filled($get($path('key'))))
                         ->columnSpanFull(),
                     Placeholder::make($path('violation_directions_summary'))
                         ->label(__('Направления теста'))
@@ -767,6 +788,15 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     $this->showArchivedCauses = ! $this->showArchivedCauses;
                     $this->mount();
                 }),
+            Action::make('toggleArchivedProblemTags')
+                ->label(fn (): string => $this->showArchivedProblemTags ? __('Скрыть отключённые категории') : __('Показать отключённые категории'))
+                ->icon(fn (): string => $this->showArchivedProblemTags ? 'heroicon-o-eye-slash' : 'heroicon-o-archive-box')
+                ->color('gray')
+                ->authorize(fn (): bool => self::canAccess())
+                ->action(function (): void {
+                    $this->showArchivedProblemTags = ! $this->showArchivedProblemTags;
+                    $this->mount();
+                }),
             Action::make('prepareStage1BCatalog')
                 ->label(__('Подготовить каталог Stage 1B'))
                 ->icon('heroicon-o-beaker')
@@ -929,7 +959,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                         ->required(),
                     FileUpload::make('file')
                         ->label(__('CSV/XLSX-файл'))
-                        ->helperText(__('Тесты: «Название теста», «Раздел», «Значение», «Нарушение», «Активен», «Порядок теста», «Порядок значения». Причины и категории: «Название», «Группа», «Активна», «Порядок». Для причин необязательно «Привязки»: тест/подтест/строка; несколько привязок разделяйте |. До 2 МБ.'))
+                        ->helperText(__('Тесты: «Название теста», «Раздел», «Значение», «Нарушение», «Активен», «Порядок теста», «Порядок значения». Причины: «Название», «Группа», «Активна», «Порядок» и необязательно «Привязки». Категории: «Название», «Группа», «Активна», «Порядок», «Направление», «Глобальный». До 2 МБ.'))
                         ->acceptedFileTypes(['text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
                         ->maxSize(2048)
                         ->storeFiles(false)
@@ -1268,6 +1298,27 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             ->get(['id', 'name'])
             ->mapWithKeys(static fn (MedicalProblemTag $tag): array => [(int) $tag->getKey() => (string) $tag->name])
             ->all();
+    }
+
+    /** @param list<int>|array<int, mixed> $selectedIds */
+    private static function testProblemTagOptions(string $testKey, array $selectedIds = []): array
+    {
+        if ($testKey === 'medical_test_034') {
+            $selectedOptions = app(MedicalClinicalCatalog::class)->problemTagDirectoryOptions(
+                app(OrganizationContext::class)->id(),
+                $selectedIds,
+            );
+
+            return array_replace(
+                self::c1ProblemTagOptions(),
+                array_intersect_key($selectedOptions, array_flip(array_map('intval', $selectedIds))),
+            );
+        }
+
+        return app(MedicalClinicalCatalog::class)->problemTagDirectoryOptions(
+            app(OrganizationContext::class)->id(),
+            $selectedIds,
+        );
     }
 
     /** @param list<MedicalTestType> $types

@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'organization_id',
     'name',
     'group_name',
+    'is_global',
+    'direction_key',
     'is_active',
     'sort_order',
 ])]
@@ -26,6 +28,7 @@ class MedicalProblemTag extends Model
     {
         return [
             'is_active' => 'boolean',
+            'is_global' => 'boolean',
             'sort_order' => 'integer',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',

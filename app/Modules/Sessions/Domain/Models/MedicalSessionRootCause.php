@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['organization_id', 'client_id', 'medical_session_id', 'medical_cause_definition_id', 'free_text', 'is_primary', 'status', 'region', 'region_key_version', 'influences', 'encryption_key_version', 'sort_order'])]
+#[Fillable(['organization_id', 'client_id', 'medical_session_id', 'medical_cause_definition_id', 'medical_problem_tag_id', 'free_text', 'is_primary', 'status', 'region', 'region_key_version', 'influences', 'encryption_key_version', 'sort_order'])]
 class MedicalSessionRootCause extends Model
 {
     /** @return BelongsTo<Organization, $this> */
@@ -33,6 +33,12 @@ class MedicalSessionRootCause extends Model
     public function cause(): BelongsTo
     {
         return $this->belongsTo(MedicalCauseDefinition::class, 'medical_cause_definition_id');
+    }
+
+    /** @return BelongsTo<\App\Modules\MedicalProfiles\Domain\Models\MedicalProblemTag, $this> */
+    public function tag(): BelongsTo
+    {
+        return $this->belongsTo(\App\Modules\MedicalProfiles\Domain\Models\MedicalProblemTag::class, 'medical_problem_tag_id');
     }
 
     protected function casts(): array

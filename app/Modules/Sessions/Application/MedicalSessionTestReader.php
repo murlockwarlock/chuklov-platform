@@ -50,7 +50,7 @@ final readonly class MedicalSessionTestReader
     public function rootCauses(MedicalSession $session): array
     {
         return array_values($session->rootCauses()
-            ->with('cause')
+            ->with(['cause', 'tag'])
             ->get()
             ->map(fn (MedicalSessionRootCause $rootCause): MedicalSessionRootCauseData => new MedicalSessionRootCauseData(
                 causeId: $rootCause->medical_cause_definition_id === null ? null : (int) $rootCause->medical_cause_definition_id,
@@ -66,6 +66,8 @@ final readonly class MedicalSessionTestReader
                 region: $rootCause->region === null
                     ? null
                     : $this->encryptor->decryptField((int) $session->organization_id, $rootCause->region, (int) ($rootCause->region_key_version ?? $rootCause->encryption_key_version)),
+                tagId: $rootCause->medical_problem_tag_id === null ? null : (int) $rootCause->medical_problem_tag_id,
+                tagName: $rootCause->tag === null ? null : (string) $rootCause->tag->name,
             ))->all());
     }
 

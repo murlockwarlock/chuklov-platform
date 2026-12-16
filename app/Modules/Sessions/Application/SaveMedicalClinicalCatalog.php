@@ -213,6 +213,8 @@ final readonly class SaveMedicalClinicalCatalog
                         'organization_id' => $organizationId,
                         'name' => $tag['name'],
                         'group_name' => $tag['group_name'],
+                        'is_global' => $tag['is_global'],
+                        'direction_key' => $tag['direction_key'],
                         'is_active' => $tag['is_active'],
                         'sort_order' => $tag['sort_order'],
                     ]);
@@ -624,7 +626,8 @@ final readonly class SaveMedicalClinicalCatalog
             }
         }
 
-        return array_key_exists('version', $configuration) && $configuration['version'] !== null;
+        return array_key_exists('version', $configuration) && $configuration['version'] !== null
+            || (is_array($configuration['tag_ids'] ?? null) && $configuration['tag_ids'] !== []);
     }
 
     /**
@@ -1802,7 +1805,7 @@ final readonly class SaveMedicalClinicalCatalog
 
     /**
      * @param  array<int, mixed>  $tags
-     * @return list<array{id:int|null,name:string,group_name:?string,is_active:bool,sort_order:int}>
+     * @return list<array{id:int|null,name:string,group_name:?string,is_global:bool,direction_key:?string,is_active:bool,sort_order:int}>
      */
     private function normalizeProblemTags(array $tags): array
     {
@@ -1824,12 +1827,35 @@ final readonly class SaveMedicalClinicalCatalog
                 'id' => isset($raw['id']) && is_numeric($raw['id']) ? (int) $raw['id'] : null,
                 'name' => $name,
                 'group_name' => filled($raw['group_name'] ?? null) ? trim((string) $raw['group_name']) : null,
+                'is_global' => (bool) ($raw['is_global'] ?? false),
+                'direction_key' => $this->normalizeProblemTagDirection($raw['direction_key'] ?? null),
                 'is_active' => (bool) ($raw['is_active'] ?? true),
                 'sort_order' => (int) ($raw['sort_order'] ?? $index),
             ];
         }
 
         return $normalized;
+    }
+
+    private function normalizeProblemTagDirection(mixed $value): ?string
+    {
+        if ($value === null || trim((string) $value) === '') {
+            return null;
+        }
+
+        $value = trim((string) $value);
+        $directions = MedicalStage1BCatalogPreset::violationDirections();
+        if (array_key_exists($value, $directions)) {
+            return $value;
+        }
+
+        foreach ($directions as $key => $label) {
+            if (mb_strtolower($label) === mb_strtolower($value)) {
+                return $key;
+            }
+        }
+
+        throw ValidationException::withMessages(['problem_tags' => 'Направление тега должно быть выбрано из шести направлений теста 35.']);
     }
 
     /**

@@ -17,6 +17,10 @@ final readonly class MedicalClientRootCauseSynchronizer
     /** @param array<int, array<string, mixed>> $roots */
     public function sync(MedicalSession $session, array $roots, int $keyVersion): void
     {
+        $roots = array_values(array_filter(
+            $roots,
+            static fn (array $root): bool => (int) ($root['tag_id'] ?? 0) < 1,
+        ));
         if ($roots === []) {
             return;
         }

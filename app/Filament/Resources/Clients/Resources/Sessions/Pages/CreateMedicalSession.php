@@ -99,7 +99,7 @@ class CreateMedicalSession extends LocalizedCreateRecord
 
     public function updatedData(mixed $value, string $key): void
     {
-        if (! $this->autosaveReady || $this->record !== null || $this->isCreating) {
+        if (! $this->autosaveReady || $this->record !== null || $this->isCreating || str_starts_with($key, 'test_results')) {
             return;
         }
 

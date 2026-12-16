@@ -23,6 +23,7 @@ use Filament\Forms\Components\Slider;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Section;
@@ -48,7 +49,7 @@ final class SessionForm
                             ->required()
                             ->seconds(false)
                             ->placeholder(__('Выберите дату и время сеанса'))
-                            ->live(),
+                            ->live(onBlur: true),
                         Select::make('specialist_id')
                             ->label(__('Специалист'))
                             ->required()
@@ -59,7 +60,7 @@ final class SessionForm
                             ->options(static fn (): array => self::specialistResults(''))
                             ->getSearchResultsUsing(static fn (string $search): array => self::specialistResults($search))
                             ->getOptionLabelUsing(static fn (mixed $value): ?string => self::specialistLabel($value))
-                            ->live(),
+                            ->live(onBlur: true),
                         Select::make('booking_id')
                             ->label(__('Запись на приём (необязательно)'))
                             ->helperText(__('Связан только с записями этого клиента и выбранного специалиста.'))
@@ -296,7 +297,9 @@ final class SessionForm
                         Hidden::make('observations')->dehydrated()->nullable(),
                     ])->columnSpanFull(),
                 Section::make(__('3. Первопричина нарушений и причины нарушений'))
+                    ->description(__('Частота тега показывает повторяемость отметки по тестам, но сама по себе не является медицинской первопричиной.'))
                     ->schema([
+                        self::priorityTagSelection(),
                         Repeater::make('root_causes')
                             ->label(__('Первопричина нарушений'))
                             ->schema([
@@ -306,9 +309,17 @@ final class SessionForm
                                     ->searchable()
                                     ->nullable()
                                     ->live(),
+                                Select::make('tag_id')
+                                    ->label(__('Подтверждённый тег специалистом'))
+                                    ->options(fn (Get $get): array => self::priorityTagOptions($get, (int) $get('tag_id')))
+                                    ->searchable()
+                                    ->nullable()
+                                    ->live()
+                                    ->helperText(__('Тег и причина из медицинского справочника сохраняются раздельно.')),
                                 Toggle::make('is_primary')
                                     ->label(__('Главная причина'))
                                     ->default(false)
+                                    ->visible(fn (Get $get): bool => (int) $get('tag_id') < 1)
                                     ->live(),
                                 Select::make('status')
                                     ->label(__('Статус по клиенту'))
@@ -654,6 +665,145 @@ final class SessionForm
         }
 
         return $options;
+    }
+
+    private static function priorityTagSelection(): Section
+    {
+        return Section::make(__('Приоритетная зона'))
+            ->description(__('Выберите один или два главных тега специалиста. Сначала показаны теги, которые встречаются в большем числе тестов.'))
+            ->schema([
+                Placeholder::make('priority_tags_semantics')
+                    ->hiddenLabel()
+                    ->content(__('Счётчик: один раз на уникальный тест в этом сохранённом сеансе. Повторная отметка в строках, фазах, сохранениях и открытиях формы не увеличивает число.'))
+                    ->extraAttributes(['class' => 'text-gray-600'])
+                    ->columnSpanFull(),
+                ToggleButtons::make('priority_tag_ids')
+                    ->label(__('Главные теги специалиста'))
+                    ->options(fn (Get $get): array => self::priorityTagOptions($get))
+                    ->multiple()
+                    ->grouped()
+                    ->inline()
+                    ->live()
+                    ->extraAttributes(['class' => 'c2-priority-tag-group'])
+                    ->afterStateUpdated(static function (Get $get, Set $set, mixed $state): void {
+                        $ids = self::positiveIds($state);
+                        if (count($ids) > 2) {
+                            $ids = array_slice($ids, 0, 2);
+                            $set('priority_tag_ids', $ids);
+                            Notification::make()
+                                ->warning()
+                                ->title(__('Можно выбрать не более двух главных тегов'))
+                                ->send();
+                        }
+                        self::syncPriorityTagRoots($get, $set, $ids);
+                    })
+                    ->visible(fn (Get $get): bool => self::priorityTagOptions($get) !== [])
+                    ->columnSpanFull(),
+                Placeholder::make('priority_tags_empty')
+                    ->hiddenLabel()
+                    ->content(__('Отмеченные теги появятся здесь после заполнения тестов.'))
+                    ->visible(fn (Get $get): bool => self::priorityTagOptions($get) === [])
+                    ->columnSpanFull(),
+            ])
+            ->collapsible()
+            ->collapsed(false)
+            ->columnSpanFull();
+    }
+
+    /** @return array<int, string> */
+    private static function priorityTagOptions(Get $get, ?int $currentId = null): array
+    {
+        $testResults = $get('test_results');
+        if (! is_array($testResults)) {
+            $testResults = $get('../../test_results');
+        }
+        $summary = app(AggregateMedicalSessionCauses::class)->tags(is_array($testResults) ? $testResults : []);
+        $ids = array_values(array_unique(array_map(
+            static fn (array $item): int => (int) $item['tag_id'],
+            $summary,
+        )));
+        if ($currentId !== null && $currentId > 0) {
+            $ids[] = $currentId;
+        }
+        $ids = array_values(array_unique($ids));
+        if ($ids === []) {
+            return [];
+        }
+
+        $labels = app(MedicalClinicalCatalog::class)->problemTagOptionsForIds(
+            app(OrganizationContext::class)->id(),
+            $ids,
+        );
+        $options = [];
+        foreach ($summary as $item) {
+            $tagId = (int) $item['tag_id'];
+            if (! isset($labels[$tagId])) {
+                continue;
+            }
+            $options[$tagId] = $labels[$tagId].__(' · в тестах: :count', ['count' => $item['test_count']]);
+        }
+        if ($currentId !== null && $currentId > 0 && isset($labels[$currentId]) && ! isset($options[$currentId])) {
+            $options[$currentId] = $labels[$currentId];
+        }
+
+        return $options;
+    }
+
+    /** @param list<int> $selectedIds */
+    private static function syncPriorityTagRoots(Get $get, Set $set, array $selectedIds): void
+    {
+        $roots = $get('root_causes');
+        $roots = is_array($roots) ? array_values(array_filter($roots, 'is_array')) : [];
+        $testResults = $get('test_results');
+        if (! is_array($testResults)) {
+            $testResults = $get('../../test_results');
+        }
+        $currentTagIds = array_values(array_map(
+            static fn (array $item): int => (int) $item['tag_id'],
+            app(AggregateMedicalSessionCauses::class)->tags(is_array($testResults) ? $testResults : []),
+        ));
+        $existingByTag = [];
+        $withoutTags = [];
+        $historicalTagRoots = [];
+        foreach ($roots as $root) {
+            $tagId = (int) ($root['tag_id'] ?? 0);
+            if ($tagId > 0) {
+                if (in_array($tagId, $currentTagIds, true)) {
+                    $existingByTag[$tagId] = $root;
+                } else {
+                    $historicalTagRoots[] = $root;
+                }
+            } else {
+                $withoutTags[] = $root;
+            }
+        }
+        $withoutTags = [...$withoutTags, ...$historicalTagRoots];
+        foreach ($selectedIds as $tagId) {
+            $withoutTags[] = $existingByTag[$tagId] ?? [
+                'cause_id' => null,
+                'tag_id' => $tagId,
+                'free_text' => null,
+                'is_primary' => false,
+                'status' => 'новая',
+                'region' => null,
+                'influences' => [],
+            ];
+        }
+
+        $set('root_causes', $withoutTags);
+    }
+
+    /** @return list<int> */
+    private static function positiveIds(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map(static fn (mixed $id): int => is_numeric($id) ? (int) $id : 0, $value),
+            static fn (int $id): bool => $id > 0,
+        )));
     }
 
     private static function parentClient(Select $component): Client

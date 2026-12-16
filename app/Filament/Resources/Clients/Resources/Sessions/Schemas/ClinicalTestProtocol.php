@@ -10,6 +10,7 @@ use App\Modules\Sessions\Application\ApplyMedicalCauseToTests;
 use App\Modules\Sessions\Application\DTOs\MedicalSpecializedTestSuggestionData;
 use App\Modules\Sessions\Application\MedicalCauseDirectory;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
+use App\Modules\Sessions\Application\MedicalSessionTagSelection;
 use App\Modules\Sessions\Application\SaveMedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Enums\MedicalTestType;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
@@ -27,6 +28,7 @@ use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -121,7 +123,14 @@ final class ClinicalTestProtocol
                 $structured = is_array($result['structured'] ?? null)
                     ? $result['structured']
                     : self::blankStructured($test);
+                $structured = self::normalizeTagFields($test, $structured);
+                $structured['global_tag_search_ids'] = self::positiveIds($structured['global_tag_ids'] ?? []);
                 $structured['review_again'] = (bool) ($result['review_again'] ?? $structured['review_again'] ?? false);
+                $tagSelection = [
+                    'tag_ids' => self::positiveIds($structured['tag_ids'] ?? []),
+                    'global_tag_ids' => self::positiveIds($structured['global_tag_ids'] ?? []),
+                    'global_tag_search_ids' => self::positiveIds($structured['global_tag_ids'] ?? []),
+                ];
 
                 return [
                     'test_id' => $testId,
@@ -129,6 +138,7 @@ final class ClinicalTestProtocol
                     'before_value_id' => $result['before_value_id'] ?? null,
                     'after_value_id' => $result['after_value_id'] ?? null,
                     'structured' => $structured,
+                    'tag_selection' => $tagSelection,
                     'review_again' => (bool) $structured['review_again'],
                     'previous_after' => $result['previous_after'] ?? null,
                     'cause_ids' => is_array($result['cause_ids'] ?? null) ? array_values($result['cause_ids']) : [],
@@ -146,13 +156,14 @@ final class ClinicalTestProtocol
             ->label(__('Клинические тесты'))
             ->schema(self::testSchema())
             ->default(self::defaultState())
+            ->generateUuidUsing(false)
             ->itemLabel(fn (array $state): string => self::itemLabel($state))
             ->addable(false)
             ->deletable(true)
             ->reorderable(true)
             ->reorderableWithButtons()
             ->collapsible()
-            ->collapsed()
+            ->collapsed(fn (Schema $item): bool => ! str_contains((string) ($item->getStateSnapshot()['test_label'] ?? ''), 'Тест по запросу нарушений'))
             ->afterStateUpdated(function (Component $livewire): void {
                 if (method_exists($livewire, 'persistClinicalTestResults')) {
                     $livewire->persistClinicalTestResults();
@@ -414,13 +425,27 @@ final class ClinicalTestProtocol
             Hidden::make('before_value_id')->dehydrated()->nullable(),
             Hidden::make('after_value_id')->dehydrated()->nullable(),
             Hidden::make('cause_ids')->dehydrated()->default([]),
-            Hidden::make('structured')->dehydrated()->nullable(),
+            Hidden::make('structured')
+                ->dehydrated()
+                ->dehydrateStateUsing(function (Get $get, mixed $state): array {
+                    $structured = is_array($state) ? $state : [];
+                    foreach (['tag_ids', 'global_tag_ids'] as $field) {
+                        $selection = $get('tag_selection.'.$field);
+                        if (is_array($selection)) {
+                            $structured[$field] = self::positiveIds($selection);
+                        }
+                    }
+
+                    return $structured;
+                })
+                ->nullable(),
             Hidden::make('review_again')->dehydrated(),
             Hidden::make('previous_after')->dehydrated(),
             Placeholder::make('test_status')
                 ->label(__('Состояние теста'))
                 ->content(fn (Get $get): string => self::measurementSummary($get('structured'), (bool) $get('review_again')))
                 ->columnSpanFull(),
+            self::inlineTagSelectionFields(),
             Placeholder::make('previous_after_hint')
                 ->label(__('После предыдущего сеанса'))
                 ->content(fn (Get $get): string => self::previousAfterLabel($get('previous_after')))
@@ -505,6 +530,211 @@ final class ClinicalTestProtocol
         $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
 
         return (bool) ($rules['auto_index_from_tone'] ?? false);
+    }
+
+    private static function inlineTagSelectionFields(): Section
+    {
+        return Section::make(__('Теги теста'))
+            ->description(__('Отметки остаются наблюдениями специалиста. Частота не определяет медицинскую первопричину.'))
+            ->schema([
+                ToggleButtons::make('tag_selection.tag_ids')
+                    ->label(__('Связанные с тестом'))
+                    ->options(fn (Get $get): array => self::inlineRelatedTagOptions($get))
+                    ->multiple()
+                    ->grouped()
+                    ->inline()
+                    ->live(onBlur: true)
+                    ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                        $selected = self::positiveIds($state);
+                        $global = self::positiveIds($get('tag_selection.global_tag_ids'));
+                        $nextGlobal = array_values(array_diff($global, $selected));
+                        $set('tag_selection.global_tag_ids', $nextGlobal);
+                        $set('tag_selection.global_tag_search_ids', $nextGlobal);
+                    })
+                    ->helperText(__('Одно касание выбирает тег, повторное касание снимает выбор.'))
+                    ->visible(fn (Get $get): bool => self::inlineRelatedTagOptions($get) !== [])
+                    ->columnSpanFull(),
+                Section::make(__('Глобальные теги и поиск по справочнику'))
+                    ->description(__('Глобальные теги доступны в каждом тесте. Поиск ниже охватывает весь справочник.'))
+                    ->schema([
+                        ToggleButtons::make('tag_selection.global_tag_ids')
+                            ->label(__('Глобальные теги'))
+                            ->options(fn (Get $get): array => self::inlineGlobalTagOptions($get))
+                            ->multiple()
+                            ->grouped()
+                            ->inline()
+                            ->live(onBlur: true)
+                            ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                                $selected = self::positiveIds($state);
+                                $related = self::positiveIds($get('tag_selection.tag_ids'));
+                                $set('tag_selection.tag_ids', array_values(array_diff($related, $selected)));
+                                $set('tag_selection.global_tag_search_ids', $selected);
+                            })
+                            ->visible(fn (Get $get): bool => self::inlineGlobalTagOptions($get) !== [])
+                            ->columnSpanFull(),
+                        Select::make('tag_selection.global_tag_search_ids')
+                            ->label(__('Поиск по всему справочнику'))
+                            ->options(fn (Get $get): array => self::inlineDirectoryTagOptions('', $get))
+                            ->multiple()
+                            ->searchable()
+                            ->preload()
+                            ->dynamicOptions(false)
+                            ->live(onBlur: true)
+                            ->dehydrated(false)
+                            ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                                $selected = self::positiveIds($state);
+                                $related = self::positiveIds($get('tag_selection.tag_ids'));
+                                $set('tag_selection.tag_ids', array_values(array_diff($related, $selected)));
+                                $set('tag_selection.global_tag_ids', $selected);
+                            })
+                            ->optionsLimit(50)
+                            ->helperText(__('Можно найти и выбрать любой активный тег. Неактивные сохранённые теги можно снять, но нельзя выбрать заново.'))
+                            ->columnSpanFull(),
+                    ])
+                    ->collapsible()
+                    ->collapsed()
+                    ->columnSpanFull(),
+            ])
+            ->visible(fn (Get $get): bool => self::inlineTagSelectionAvailable($get))
+            ->columnSpanFull();
+    }
+
+    private static function inlineRelatedTagOptions(Get $get): array
+    {
+        $test = self::definition((int) $get('test_id'));
+
+        return $test instanceof MedicalTestDefinition
+            ? self::relatedTagOptions($test, self::positiveIds($get('tag_selection.tag_ids')))
+            : [];
+    }
+
+    private static function inlineGlobalTagOptions(Get $get): array
+    {
+        return self::globalTagOptions(self::positiveIds($get('tag_selection.global_tag_ids')));
+    }
+
+    private static function inlineDirectoryTagOptions(string $search, Get $get): array
+    {
+        return self::directoryTagOptions($search, self::positiveIds($get('tag_selection.global_tag_ids')));
+    }
+
+    private static function inlineTagSelectionAvailable(Get $get): bool
+    {
+        $test = self::definition((int) $get('test_id'));
+        if (! $test instanceof MedicalTestDefinition) {
+            return false;
+        }
+
+        return self::inlineRelatedTagOptions($get) !== []
+            || self::inlineGlobalTagOptions($get) !== []
+            || self::inlineDirectoryTagOptions('', $get) !== [];
+    }
+
+    /** @param list<int>|array<int, mixed> $selectedIds */
+    private static function relatedTagOptions(MedicalTestDefinition $test, array $selectedIds = []): array
+    {
+        $configuration = self::sessionConfiguration($test);
+        $catalog = app(MedicalClinicalCatalog::class);
+
+        return $catalog->problemTagOptionsForTest(
+            app(OrganizationContext::class)->id(),
+            self::positiveIds($configuration['tag_ids'] ?? []),
+            is_array($configuration['tag_names'] ?? null) ? $configuration['tag_names'] : [],
+            $selectedIds,
+        );
+    }
+
+    /** @param list<int>|array<int, mixed> $selectedIds */
+    private static function globalTagOptions(array $selectedIds = []): array
+    {
+        $catalog = app(MedicalClinicalCatalog::class);
+        $global = $catalog->globalProblemTagOptions(
+            app(OrganizationContext::class)->id(),
+            $selectedIds,
+        );
+        $selected = $catalog->problemTagSearchOptions(
+            app(OrganizationContext::class)->id(),
+            '',
+            $selectedIds,
+        );
+
+        return array_replace($global, array_intersect_key($selected, array_flip(self::positiveIds($selectedIds))));
+    }
+
+    /** @param list<int>|array<int, mixed> $selectedIds */
+    private static function directoryTagOptions(string $search, array $selectedIds = []): array
+    {
+        if (trim($search) === '') {
+            return app(MedicalClinicalCatalog::class)->problemTagDirectoryOptions(
+                app(OrganizationContext::class)->id(),
+                $selectedIds,
+            );
+        }
+
+        return app(MedicalClinicalCatalog::class)->problemTagSearchOptions(
+            app(OrganizationContext::class)->id(),
+            $search,
+            $selectedIds,
+        );
+    }
+
+    /** @param array<string, mixed> $structured
+     * @return array<string, mixed>
+     */
+    private static function normalizeTagFields(MedicalTestDefinition $test, array $structured): array
+    {
+        return app(MedicalSessionTagSelection::class)->normalize(
+            $test,
+            $structured,
+            app(OrganizationContext::class)->id(),
+        );
+    }
+
+    /** @param array<string, mixed> $payload
+     * @return list<int>
+     */
+    private static function structuredTagIds(array $payload): array
+    {
+        $ids = [];
+        foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids'] as $key) {
+            foreach (is_array($payload[$key] ?? null) ? $payload[$key] : [] as $id) {
+                if (is_numeric($id) && (float) $id === (float) (int) $id && (int) $id > 0) {
+                    $ids[] = (int) $id;
+                }
+            }
+        }
+        $walk = function (mixed $value) use (&$walk, &$ids): void {
+            if (! is_array($value)) {
+                return;
+            }
+            foreach (is_array($value['tag_keys'] ?? null) ? $value['tag_keys'] : [] as $id) {
+                if (is_numeric($id) && (float) $id === (float) (int) $id && (int) $id > 0) {
+                    $ids[] = (int) $id;
+                }
+            }
+            foreach ($value as $child) {
+                if (is_array($child)) {
+                    $walk($child);
+                }
+            }
+        };
+        $walk($payload['before'] ?? []);
+        $walk($payload['after'] ?? []);
+
+        return array_values(array_unique($ids));
+    }
+
+    /** @return list<int> */
+    private static function positiveIds(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map(static fn (mixed $id): int => is_numeric($id) ? (int) $id : 0, $value),
+            static fn (int $id): bool => $id > 0,
+        )));
     }
 
     /** @return list<\Filament\Schemas\Components\Component> */
@@ -1275,6 +1505,10 @@ final class ClinicalTestProtocol
             'cause_ids' => [],
             'primary_cause_id' => null,
             'primary_cause_ids' => [],
+            'tag_ids' => [],
+            'global_tag_ids' => [],
+            'tag_selection_mirror_ids' => [],
+            'tag_selection_legacy_nested_ids' => [],
             'correction_point' => null,
             'violation_type' => null,
             'hypothesis_keys' => [],

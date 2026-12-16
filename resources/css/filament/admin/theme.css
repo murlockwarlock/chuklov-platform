@@ -70,6 +70,17 @@
     overflow-wrap: break-word;
 }
 
+.c2-priority-tag-group.fi-btn-group {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.c2-priority-tag-group.fi-btn-group > label {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 @media (min-width: 640px) {
     :where(
         .fi-resource-clients,

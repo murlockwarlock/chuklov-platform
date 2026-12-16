@@ -453,7 +453,7 @@ final class SessionInfolist
         $causeOptions = app(MedicalClinicalCatalog::class)->causeOptions((int) $record->organization_id);
 
         return array_map(static fn ($cause): array => [
-            'cause' => $cause->causeName,
+            'cause' => $cause->causeName ?? ($cause->tagName === null ? null : 'Тег: '.$cause->tagName),
             'is_primary' => $cause->isPrimary,
             'influences' => $cause->influences === []
                 ? null
