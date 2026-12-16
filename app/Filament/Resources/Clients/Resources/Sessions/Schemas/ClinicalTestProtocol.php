@@ -373,53 +373,60 @@ final class ClinicalTestProtocol
             ->modalHeading(__('Заполнить клинический тест'))
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
-            ->action(function (array $data, array $arguments, Component $livewire): void {
+            ->action(function (array $data, array $arguments, Repeater $component, Component $livewire): void {
                 if (! $livewire instanceof EditMedicalSession) {
                     return;
                 }
 
-                $data = self::normalizeLivewireState($data);
-                $testResults = self::normalizeLivewireState($livewire->data['test_results'] ?? []);
+                $testResults = $component->getState();
                 if (! is_array($testResults)) {
                     return;
                 }
 
                 $itemKey = (string) ($arguments['item'] ?? '');
-                $testId = (int) ($data['test_id'] ?? 0);
-                $matched = false;
-                if ($itemKey !== '' && is_array($testResults[$itemKey] ?? null)) {
-                    $testResult = $testResults[$itemKey];
-                    $mergedItem = array_replace($testResult, $data);
-                    if (is_array($testResult['structured'] ?? null) && is_array($data['structured'] ?? null)) {
-                        $mergedItem['structured'] = array_replace_recursive($testResult['structured'], $data['structured']);
-                    }
-                    $testResults[$itemKey] = $mergedItem;
-                    $matched = true;
+                if (! is_array($testResults[$itemKey] ?? null)) {
+                    $testId = (int) ($data['test_id'] ?? 0);
+                    $itemKey = (string) collect($testResults)
+                        ->keys()
+                        ->first(static fn (string|int $key): bool => is_array($testResults[$key] ?? null)
+                            && (int) ($testResults[$key]['test_id'] ?? 0) === $testId);
                 }
-                foreach ($testResults as $key => $testResult) {
-                    if ($matched || ! is_array($testResult) || (int) ($testResult['test_id'] ?? 0) !== $testId) {
-                        continue;
-                    }
-
-                    $mergedItem = array_replace($testResult, $data);
-                    if (is_array($testResult['structured'] ?? null) && is_array($data['structured'] ?? null)) {
-                        $mergedItem['structured'] = array_replace_recursive($testResult['structured'], $data['structured']);
-                    }
-                    $testResults[$key] = $mergedItem;
-                    $matched = true;
-                    break;
-                }
-                if (! $matched) {
+                $testResult = $testResults[$itemKey] ?? null;
+                if (! is_array($testResult)) {
                     Notification::make()->danger()->title(__('Тест не сохранён'))->body(__('Не удалось определить строку теста. Обновите страницу и повторите действие.'))->send();
 
                     return;
                 }
 
-                $formData = $livewire->data;
-                $formData['test_results'] = array_values($testResults);
-                $livewire->data = $formData;
-                $livewire->form->fill($formData);
-                $livewire->persistClinicalTestResults(formData: $formData);
+                $updatedItem = $testResult;
+                foreach ($data as $key => $value) {
+                    if ($key !== 'structured') {
+                        $updatedItem[$key] = $value;
+                    }
+                }
+                if (is_array($data['structured'] ?? null)) {
+                    $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
+                    $updatedStructured = array_replace($currentStructured, $data['structured']);
+                    foreach ([
+                        'tag_ids',
+                        'global_tag_ids',
+                        MedicalSessionTagSelection::MIRROR_IDS_KEY,
+                        MedicalSessionTagSelection::LEGACY_NESTED_IDS_KEY,
+                    ] as $key) {
+                        if (array_key_exists($key, $currentStructured)) {
+                            $updatedStructured[$key] = $currentStructured[$key];
+                        }
+                    }
+                    $test = self::definition((int) ($updatedItem['test_id'] ?? 0));
+                    if ($test instanceof MedicalTestDefinition) {
+                        $updatedStructured = self::normalizeHypothesisState($test, $updatedStructured);
+                    }
+                    $updatedItem['structured'] = $updatedStructured;
+                }
+
+                $testResults[$itemKey] = $updatedItem;
+                $component->state($testResults);
+                $component->callAfterStateUpdated();
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
             });
     }
@@ -438,24 +445,6 @@ final class ClinicalTestProtocol
         $state = $component->getState();
 
         return is_array($state[$itemKey] ?? null) ? $state[$itemKey] : [];
-    }
-
-    private static function normalizeLivewireState(mixed $value): mixed
-    {
-        if (! is_array($value)) {
-            return $value;
-        }
-
-        if (array_keys($value) === [0, 1] && is_array($value[1]) && array_key_exists('s', $value[1])) {
-            return self::normalizeLivewireState($value[0]);
-        }
-
-        $normalized = [];
-        foreach ($value as $key => $item) {
-            $normalized[$key] = self::normalizeLivewireState($item);
-        }
-
-        return $normalized;
     }
 
     public static function counters(): Placeholder
@@ -975,6 +964,23 @@ final class ClinicalTestProtocol
                 ->helperText(__('Запись видна только сотрудникам. Тест не интерпретирует результат и не назначает препараты.'))
                 ->columnSpanFull(),
         ];
+    }
+
+    /** @param array<string,mixed> $structured */
+    private static function normalizeHypothesisState(MedicalTestDefinition $test, array $structured): array
+    {
+        $configuration = self::sessionConfiguration($test);
+        $options = self::hypothesisOptions(
+            $configuration,
+            $structured['before'] ?? [],
+            $structured['after'] ?? [],
+        );
+        $structured['hypothesis_keys'] = array_values(array_intersect(
+            self::hypothesisKeys($structured['hypothesis_keys'] ?? []),
+            array_keys($options),
+        ));
+
+        return $structured;
     }
 
     /** @param array<string,mixed> $configuration */
