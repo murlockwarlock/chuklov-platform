@@ -960,7 +960,7 @@ final class SessionCockpitTest extends TestCase
         unset($structured['before']['rows'][0]['movement_phase'], $structured['after']['rows'][0]['movement_phase']);
 
         $component
-            ->callFormComponentAction("test_results.{$itemKey}", 'editMedicalTest', [
+            ->callFormComponentAction('test_results', 'editMedicalTest', [
                 'test_id' => (string) $definition->getKey(),
                 'priority' => true,
                 'priority_regions' => ['otto'],
@@ -1115,7 +1115,7 @@ final class SessionCockpitTest extends TestCase
         unset($row);
 
         $component
-            ->callFormComponentAction("test_results.{$itemKey}", 'editMedicalTest', [
+            ->callFormComponentAction('test_results', 'editMedicalTest', [
                 'test_id' => (string) $definition->getKey(),
                 'structured' => $structured,
             ], ['item' => $itemKey])
