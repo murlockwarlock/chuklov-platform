@@ -1120,7 +1120,6 @@ final class SessionCockpitTest extends TestCase
         self::assertSame(
             'no',
             is_array($updatedActionRow) ? ($updatedActionRow['answer'] ?? null) : null,
-            'Mounted action state: '.json_encode($component->get('mountedActions.0.data'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         );
 
         $component
@@ -1134,12 +1133,10 @@ final class SessionCockpitTest extends TestCase
         self::assertSame(
             [],
             $updated['structured']['hypothesis_keys'] ?? null,
-            'Updated hypothesis state: '.json_encode($updated, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         );
         self::assertSame(
             'no',
             $updated['structured']['before']['rows'][0]['answer'] ?? null,
-            'Updated repeater state: '.json_encode($updated, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         );
 
         $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
