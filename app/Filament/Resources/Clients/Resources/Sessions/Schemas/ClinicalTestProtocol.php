@@ -373,12 +373,12 @@ final class ClinicalTestProtocol
             ->modalHeading(__('Заполнить клинический тест'))
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
-            ->action(function (array $data, array $arguments, Repeater $component, Set $set, Component $livewire): void {
+            ->action(function (array $data, array $arguments, Get $get, Set $set, Component $livewire): void {
                 if (! $livewire instanceof EditMedicalSession) {
                     return;
                 }
 
-                $testResults = $component->getState();
+                $testResults = $get('test_results');
                 if (! is_array($testResults)) {
                     return;
                 }
