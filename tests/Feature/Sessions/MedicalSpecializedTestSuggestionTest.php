@@ -192,7 +192,10 @@ final class MedicalSpecializedTestSuggestionTest extends TestCase
 
         $sessionWithAddedTarget = $this->sessionWithResults($admin, $client, $specialist, [
             ['test_id' => $direction->getKey(), 'structured' => [
-                'before' => ['rows' => [['key' => 'mechanical', 'answer' => 'yes']]],
+                'before' => ['rows' => [
+                    ['key' => 'mechanical', 'answer' => 'yes'],
+                    ['key' => 'visceral', 'answer' => 'yes'],
+                ]],
             ]],
             ['test_id' => $targetMechanical->getKey(), 'structured' => []],
         ]);
