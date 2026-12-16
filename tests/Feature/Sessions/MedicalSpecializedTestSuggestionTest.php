@@ -173,6 +173,14 @@ final class MedicalSpecializedTestSuggestionTest extends TestCase
                     'target_test_key' => 'medical_test_026',
                     'direction_key' => 'visceral',
                 ],
+                [
+                    'key' => 'visceral_to_008_duplicate',
+                    'enabled' => true,
+                    'condition_type' => 'test_35_direction',
+                    'source_test_key' => 'medical_test_035',
+                    'target_test_key' => 'medical_test_008',
+                    'direction_key' => 'visceral',
+                ],
             ],
         ], 'main');
         $session = $this->sessionWithResults($admin, $client, $specialist, [

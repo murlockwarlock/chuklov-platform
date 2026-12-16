@@ -108,6 +108,7 @@ final readonly class SuggestSpecializedTest
         $addedTestIds = $results->keys()->map(static fn (mixed $id): int => (int) $id)->all();
         $sessionTagIds = $this->sessionTagIds($session);
         $suggestions = [];
+        $suggestedTargetIds = [];
         foreach ($rules as $rule) {
             if (! is_array($rule) || ($rule['enabled'] ?? false) !== true) {
                 continue;
@@ -120,6 +121,9 @@ final readonly class SuggestSpecializedTest
                 continue;
             }
             if (in_array((int) $target->getKey(), $addedTestIds, true)) {
+                continue;
+            }
+            if (in_array((int) $target->getKey(), $suggestedTargetIds, true)) {
                 continue;
             }
             $sourceResult = $results->first(function (MedicalSessionTestData $result) use ($source): bool {
@@ -140,6 +144,7 @@ final readonly class SuggestSpecializedTest
                 problemTagName: '',
                 reason: $this->conditionDescription($rule, $source),
             );
+            $suggestedTargetIds[] = (int) $target->getKey();
         }
 
         return $suggestions;
