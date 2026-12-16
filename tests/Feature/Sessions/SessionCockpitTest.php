@@ -1139,6 +1139,8 @@ final class SessionCockpitTest extends TestCase
             $updated['structured']['before']['rows'][0]['answer'] ?? null,
         );
 
+        $component->call('save', false, false)->assertHasNoErrors();
+
         $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
         self::assertNotNull($reloaded);
         self::assertSame([], $reloaded->testResults[0]->structuredPayload['hypothesis_keys'] ?? null);

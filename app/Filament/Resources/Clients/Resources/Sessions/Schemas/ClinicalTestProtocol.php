@@ -473,7 +473,7 @@ final class ClinicalTestProtocol
             Hidden::make('after_value_id')->dehydrated()->nullable(),
             Hidden::make('cause_ids')->dehydrated()->default([]),
             Hidden::make('structured')
-                ->dehydrated(false)
+                ->dehydrated()
                 ->nullable(),
             Hidden::make('structured.tag_ids')
                 ->dehydrated()
