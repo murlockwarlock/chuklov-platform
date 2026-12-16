@@ -939,12 +939,22 @@ final class ClinicalTestProtocol
                     $configuration,
                     $get('structured.before'),
                     $get('structured.after'),
+                    $get('structured.hypothesis_keys'),
                 ))
                 ->multiple()
                 ->maxItems(2)
                 ->searchable()
                 ->live()
                 ->nullable()
+                ->dehydrateStateUsing(static function (Get $get, mixed $state) use ($configuration): array {
+                    $options = self::hypothesisOptions(
+                        $configuration,
+                        $get('structured.before'),
+                        $get('structured.after'),
+                    );
+
+                    return array_values(array_intersect(self::hypothesisKeys($state), array_keys($options)));
+                })
                 ->helperText(__('Выберите одну или две отмеченные области. Это рабочая гипотеза специалиста, а не автоматическая интерпретация.'))
                 ->columnSpanFull(),
         ];
@@ -968,7 +978,7 @@ final class ClinicalTestProtocol
     }
 
     /** @param array<string,mixed> $configuration */
-    private static function hypothesisOptions(array $configuration, mixed $before, mixed $after): array
+    private static function hypothesisOptions(array $configuration, mixed $before, mixed $after, mixed $selected = []): array
     {
         $marked = [];
         foreach ([$before, $after] as $phase) {
@@ -993,12 +1003,25 @@ final class ClinicalTestProtocol
             }
             $key = trim((string) ($row['key'] ?? ''));
             $label = trim((string) ($row['label'] ?? ''));
-            if ($key !== '' && $label !== '' && isset($marked[$key])) {
+            if ($key !== '' && $label !== '' && (isset($marked[$key]) || in_array($key, self::hypothesisKeys($selected), true))) {
                 $options[$key] = $label;
             }
         }
 
         return $options;
+    }
+
+    /** @return list<string> */
+    private static function hypothesisKeys(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map(static fn (mixed $key): string => trim((string) $key), $value),
+            static fn (string $key): bool => $key !== '',
+        )));
     }
 
     /** @param array<string,mixed> $configuration */
