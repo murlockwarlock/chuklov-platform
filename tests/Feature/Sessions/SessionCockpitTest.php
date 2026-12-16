@@ -1114,7 +1114,16 @@ final class SessionCockpitTest extends TestCase
         unset($row);
 
         $component->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => $itemKey]);
-        var_export($component->effects);
+        $lastStateProperty = (new \ReflectionClass($component))->getProperty('lastState');
+        $lastStateProperty->setAccessible(true);
+        $lastState = $lastStateProperty->getValue($component);
+        $response = $lastState->getResponse();
+        var_export([
+            'status' => $response->getStatusCode(),
+            'location' => $response->headers->get('Location'),
+            'effects' => $component->effects,
+            'html_length' => strlen($component->html()),
+        ]);
         self::fail('diagnostic');
 
         $updated = collect(array_values($component->get('data.test_results') ?? []))
