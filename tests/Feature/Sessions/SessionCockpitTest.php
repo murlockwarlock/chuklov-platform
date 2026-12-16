@@ -1114,7 +1114,7 @@ final class SessionCockpitTest extends TestCase
         unset($row);
 
         $component->assertFormComponentActionExists('test_results', 'editMedicalTest');
-        $component->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => $itemKey]);
+        $component->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => (int) $itemKey]);
         $lastStateProperty = (new \ReflectionClass($component))->getProperty('lastState');
         $lastStateProperty->setAccessible(true);
         $lastState = $lastStateProperty->getValue($component);
