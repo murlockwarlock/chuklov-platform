@@ -12,7 +12,7 @@ final class ListSurveyDefinitions extends LocalizedListRecords
 {
     protected static string $resource = SurveyDefinitionResource::class;
 
-    protected static ?string $title = 'Опросники и тесты';
+    protected static ?string $title = 'Опросники клиентов';
 
     public function getBreadcrumbs(): array
     {

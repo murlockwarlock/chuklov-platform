@@ -34,7 +34,7 @@ final class SurveyDefinitionResource extends LocalizedResource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentCheck;
 
-    protected static ?string $navigationLabel = 'Опросники и тесты';
+    protected static ?string $navigationLabel = 'Опросники клиентов';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Контент и знания';
 
@@ -44,7 +44,7 @@ final class SurveyDefinitionResource extends LocalizedResource
 
     protected static ?string $pluralModelLabel = 'тесты';
 
-    protected static ?string $breadcrumb = 'Опросники и тесты';
+    protected static ?string $breadcrumb = 'Опросники клиентов';
 
     protected static ?string $recordTitleAttribute = 'title';
 

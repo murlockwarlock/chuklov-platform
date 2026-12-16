@@ -52,9 +52,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /** @property-read Schema $form */
 final class MedicalClinicalCatalogConfiguration extends LocalizedPage
 {
-    protected static ?string $title = 'Клинические справочники';
+    protected static ?string $title = 'Клинические тесты и справочники';
 
-    protected static ?string $navigationLabel = 'Клинические справочники';
+    protected static ?string $navigationLabel = 'Клинические тесты и справочники';
 
     protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentCheck;
 
