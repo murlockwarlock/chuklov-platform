@@ -2206,7 +2206,7 @@ class EditMedicalSession extends LocalizedEditRecord
                                 ->visible(fn (): bool => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()) === [] && MedicalClinicalCatalogConfiguration::canAccess()),
                         ])->columnSpanFull(),
                         ClinicalTestProtocol::counters(),
-                        ClinicalTestProtocol::suggestedTest(fn () => app(SuggestSpecializedTest::class)->handle(
+                        ClinicalTestProtocol::suggestedTest(fn () => app(SuggestSpecializedTest::class)->suggestions(
                             actor: $this->actor(),
                             session: $this->session(),
                             client: $this->parentClient(),

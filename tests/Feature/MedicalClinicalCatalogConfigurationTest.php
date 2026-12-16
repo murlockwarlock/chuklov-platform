@@ -341,6 +341,124 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertNull($tag->direction_key);
     }
 
+    public function test_problem_tag_import_applies_multiple_bindings_idempotently_and_exposes_touch_options(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        $rootTest = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_001',
+            'name' => 'Тест с категориями',
+            'test_type' => 'T5',
+            'catalog_config' => [
+                'version' => 1,
+                'tag_source' => 'problem_tags',
+                'rows' => [[
+                    'key' => 'root_row',
+                    'label' => 'Основная строка',
+                    'input_mode' => 'finding_list',
+                    'tag_selection_enabled' => true,
+                ]],
+                'subtests' => [[
+                    'key' => '001.1',
+                    'label' => 'Подтест',
+                    'rows' => [[
+                        'key' => 'nested_row',
+                        'label' => 'Строка подтеста',
+                        'input_mode' => 'finding_list',
+                        'tag_selection_enabled' => true,
+                    ]],
+                ]],
+            ],
+            'catalog_set' => 'specialized',
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $otherTest = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_002',
+            'name' => 'Другой тест',
+            'test_type' => 'T5',
+            'catalog_config' => ['version' => 1, 'rows' => []],
+            'catalog_set' => 'specialized',
+            'is_active' => true,
+            'sort_order' => 2,
+        ]);
+
+        $csv = "Название категории;Группа;Активна;Порядок;Направление;Глобальный;Привязки\n".
+            "Сущности;Внутренняя методика;да;1;Биохимические;да;1//|1//root_row|1/001.1/nested_row|2//\n";
+        $file = UploadedFile::fake()->createWithContent('tags.csv', $csv);
+
+        app(ImportMedicalClinicalCatalogCsv::class)->handle($admin, $file, 'problem_tags');
+        app(ImportMedicalClinicalCatalogCsv::class)->handle($admin, UploadedFile::fake()->createWithContent('tags.csv', $csv), 'problem_tags');
+
+        $tag = MedicalProblemTag::query()->where('organization_id', $organization->getKey())->sole();
+        self::assertTrue((bool) $tag->is_global);
+        self::assertSame('biochemical', $tag->direction_key);
+        $configuration = $rootTest->refresh()->catalogConfiguration();
+        self::assertSame([
+            ['tag_id' => $tag->getKey(), 'scope_key' => null],
+            ['tag_id' => $tag->getKey(), 'scope_key' => 'root_row'],
+            ['tag_id' => $tag->getKey(), 'scope_key' => 'nested_row'],
+        ], $configuration['tag_bindings'] ?? null);
+        self::assertSame([$tag->getKey()], $configuration['tag_ids'] ?? null);
+        self::assertCount(3, $configuration['tag_bindings'] ?? []);
+
+        $state = ClinicalTestProtocol::stateFor([
+            ['test_id' => $rootTest->getKey()],
+            ['test_id' => $otherTest->getKey()],
+        ]);
+        self::assertSame([$tag->name], array_values($state[0]['structured']['before']['rows'][0]['tag_options'] ?? []));
+        self::assertSame([$tag->name], array_values($state[0]['structured']['before']['subtests'][0]['rows'][0]['tag_options'] ?? []));
+    }
+
+    public function test_problem_tag_import_from_xlsx_rolls_back_on_invalid_binding_with_row_number(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        $test = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_001',
+            'name' => 'Тест для импорта',
+            'test_type' => 'T5',
+            'catalog_config' => ['version' => 1, 'rows' => [['key' => 'known_row', 'label' => 'Известная строка']]],
+            'catalog_set' => 'specialized',
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $path = tempnam(sys_get_temp_dir(), 'medical-tag-bindings-');
+        self::assertIsString($path);
+
+        try {
+            $spreadsheet = new Spreadsheet;
+            $spreadsheet->getActiveSheet()->fromArray([
+                ['Название категории', 'Группа', 'Активна', 'Порядок', 'Направление', 'Глобальный', 'Привязки'],
+                ['Категория с ошибкой', 'Методика', 'да', 1, 'Механические', 'нет', '1//missing_row'],
+            ]);
+            (new Xlsx($spreadsheet))->save($path);
+
+            try {
+                app(ImportMedicalClinicalCatalogCsv::class)->handle(
+                    $admin,
+                    new UploadedFile($path, 'tags.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', UPLOAD_ERR_OK, true),
+                    'problem_tags',
+                );
+                self::fail('Invalid tag binding must roll back the import.');
+            } catch (ValidationException $exception) {
+                $message = implode(' ', $exception->errors()['file'] ?? []);
+                self::assertStringContainsString('Строка 2', $message);
+                self::assertStringContainsString('missing_row', $message);
+                self::assertSame(1, substr_count($message, 'Строка 2'));
+            }
+        } finally {
+            unlink($path);
+        }
+
+        self::assertDatabaseMissing('medical_problem_tags', [
+            'organization_id' => $organization->getKey(),
+            'name' => 'Категория с ошибкой',
+        ]);
+        self::assertSame([], $test->refresh()->catalogConfiguration()['tag_bindings'] ?? []);
+    }
+
     public function test_editor_hides_inactive_catalog_rows_while_history_keeps_them(): void
     {
         [$organization, $admin] = $this->fixture();

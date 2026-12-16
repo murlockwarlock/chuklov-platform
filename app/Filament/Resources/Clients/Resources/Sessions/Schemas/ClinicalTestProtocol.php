@@ -187,12 +187,15 @@ final class ClinicalTestProtocol
                         ->label(fn (): string => self::suggestionButtonLabel($provider()))
                         ->icon('heroicon-o-plus-circle')
                         ->requiresConfirmation()
+                        ->schema(fn (): array => self::suggestionSelectSchema($provider()))
                         ->modalHeading(__('Добавить предложенный тест?'))
                         ->modalDescription(__('В протокол добавится пустой тест. Специалист заполнит и подтвердит его результат отдельно.'))
                         ->modalSubmitActionLabel(__('Добавить тест'))
-                        ->visible(fn (): bool => $provider() instanceof MedicalSpecializedTestSuggestionData)
-                        ->action(function (Get $get, Set $set, Component $livewire) use ($provider): void {
-                            $suggestion = $provider();
+                        ->visible(fn (): bool => self::suggestionList($provider) !== [])
+                        ->action(function (array $data, Get $get, Set $set, Component $livewire) use ($provider): void {
+                            $suggestions = self::suggestionList($provider);
+                            $targetTestId = (int) ($data['suggested_test_id'] ?? ($suggestions[0]->targetTestId ?? 0));
+                            $suggestion = collect($suggestions)->first(static fn (MedicalSpecializedTestSuggestionData $item): bool => $item->targetTestId === $targetTestId);
                             if (! $suggestion instanceof MedicalSpecializedTestSuggestionData) {
                                 return;
                             }
@@ -221,7 +224,7 @@ final class ClinicalTestProtocol
                         }),
                 ])->columnSpanFull(),
             ])
-            ->visible(fn (): bool => $provider() instanceof MedicalSpecializedTestSuggestionData)
+            ->visible(fn (): bool => self::suggestionList($provider) !== [])
             ->columnSpanFull();
     }
 
@@ -270,16 +273,71 @@ final class ClinicalTestProtocol
 
     private static function suggestionButtonLabel(mixed $value): string
     {
-        return $value instanceof MedicalSpecializedTestSuggestionData
-            ? __('Добавить :test', ['test' => $value->targetTestName])
+        $suggestions = self::suggestionListFromValue($value);
+
+        return count($suggestions) === 1
+            ? __('Добавить :test', ['test' => $suggestions[0]->targetTestName])
             : __('Добавить тест');
     }
 
     private static function suggestionDescription(mixed $value): string
     {
-        if (! $value instanceof MedicalSpecializedTestSuggestionData) {
+        $suggestions = self::suggestionListFromValue($value);
+        if ($suggestions === []) {
             return '';
         }
+
+        return implode("\n", array_map(static function (MedicalSpecializedTestSuggestionData $suggestion): string {
+            if ($suggestion->reason !== null && trim($suggestion->reason) !== '') {
+                return __(':test предложен по внутреннему условию: :reason. Это не диагноз и не рекомендация клиенту.', [
+                    'test' => $suggestion->targetTestName,
+                    'reason' => $suggestion->reason,
+                ]);
+            }
+
+            return self::legacySuggestionDescription($suggestion);
+        }, $suggestions));
+    }
+
+    /** @return list<MedicalSpecializedTestSuggestionData> */
+    private static function suggestionList(Closure $provider): array
+    {
+        return self::suggestionListFromValue($provider());
+    }
+
+    /** @return list<MedicalSpecializedTestSuggestionData> */
+    private static function suggestionListFromValue(mixed $value): array
+    {
+        if ($value instanceof MedicalSpecializedTestSuggestionData) {
+            return [$value];
+        }
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_filter($value, static fn (mixed $item): bool => $item instanceof MedicalSpecializedTestSuggestionData));
+    }
+
+    /** @return list<\Filament\Forms\Components\Select> */
+    private static function suggestionSelectSchema(Closure $provider): array
+    {
+        $suggestions = self::suggestionList($provider);
+        if (count($suggestions) <= 1) {
+            return [];
+        }
+
+        return [
+            Select::make('suggested_test_id')
+                ->label(__('Предлагаемый тест'))
+                ->options(collect($suggestions)->mapWithKeys(static fn (MedicalSpecializedTestSuggestionData $suggestion): array => [
+                    $suggestion->targetTestId => $suggestion->targetTestName,
+                ])->all())
+                ->required(),
+        ];
+    }
+
+    private static function legacySuggestionDescription(MedicalSpecializedTestSuggestionData $value): string
+    {
 
         $energyPhase = $value->energyPhase === 'before' ? __('до сеанса') : __('после сеанса');
         $hypotoniaPhase = $value->hypotoniaPhase === 'before' ? __('до сеанса') : __('после сеанса');
@@ -635,11 +693,16 @@ final class ClinicalTestProtocol
     {
         $configuration = self::sessionConfiguration($test);
         $catalog = app(MedicalClinicalCatalog::class);
+        $relatedIds = app(MedicalSessionTagSelection::class)->relatedTagIds($test);
+        $tagNames = is_array($configuration['tag_names'] ?? null) ? $configuration['tag_names'] : [];
+        if (is_array($configuration['tag_bindings'] ?? null) && $configuration['tag_bindings'] !== []) {
+            $tagNames = [];
+        }
 
         return $catalog->problemTagOptionsForTest(
             app(OrganizationContext::class)->id(),
-            self::positiveIds($configuration['tag_ids'] ?? []),
-            is_array($configuration['tag_names'] ?? null) ? $configuration['tag_names'] : [],
+            $relatedIds,
+            $tagNames,
             $selectedIds,
         );
     }
@@ -1451,25 +1514,70 @@ final class ClinicalTestProtocol
         $configuration['subtests'] = $subtests;
         $configuration['feelings'] = $attachRowCauses($configuration['feelings'] ?? []);
 
-        if (($configuration['tag_source'] ?? null) === 'problem_tags') {
+        if (($configuration['tag_source'] ?? null) === 'problem_tags'
+            || (is_array($configuration['tag_bindings'] ?? null) && $configuration['tag_bindings'] !== [])) {
             $tagNames = is_array($configuration['tag_names'] ?? null)
                 ? array_values(array_filter(array_map('strval', $configuration['tag_names'])))
                 : [];
             $tagIds = is_array($configuration['tag_ids'] ?? null)
                 ? array_values(array_filter(array_map('intval', $configuration['tag_ids']), static fn (int $id): bool => $id > 0))
                 : [];
+            $tagBindings = is_array($configuration['tag_bindings'] ?? null) ? $configuration['tag_bindings'] : [];
+            $boundTagIds = [];
+            foreach ($tagBindings as $binding) {
+                if (is_array($binding) && is_numeric($binding['tag_id'] ?? null)) {
+                    $boundTagIds[] = (int) $binding['tag_id'];
+                }
+            }
+            $rootTagIds = $tagBindings === [] ? $tagIds : array_values(array_diff($tagIds, array_values(array_unique($boundTagIds))));
+            $scopedTagIds = [];
+            foreach ($tagBindings as $binding) {
+                if (! is_array($binding) || ! is_numeric($binding['tag_id'] ?? null)) {
+                    continue;
+                }
+                $tagId = (int) $binding['tag_id'];
+                $scopeKey = $binding['scope_key'] ?? null;
+                if ($scopeKey === null || trim((string) $scopeKey) === '') {
+                    $rootTagIds[] = $tagId;
+                } else {
+                    $scopedTagIds[trim((string) $scopeKey)][] = $tagId;
+                }
+            }
+            $rootTagIds = array_values(array_unique($rootTagIds));
+            foreach ($scopedTagIds as $scopeKey => $ids) {
+                $scopedTagIds[$scopeKey] = array_values(array_unique($ids));
+            }
             $tagOptions = app(MedicalClinicalCatalog::class)->problemTagIdOptions(
                 app(OrganizationContext::class)->id(),
-                $tagIds === [] ? $tagNames : [],
-                $tagIds,
+                $rootTagIds === [] ? $tagNames : [],
+                $rootTagIds,
             );
-            $attachTagOptions = static function (mixed $rows) use ($tagOptions): array {
+            $scopedTagOptions = [];
+            foreach ($scopedTagIds as $scopeKey => $ids) {
+                $scopedTagOptions[$scopeKey] = app(MedicalClinicalCatalog::class)->problemTagIdOptions(
+                    app(OrganizationContext::class)->id(),
+                    [],
+                    $ids,
+                );
+            }
+            $attachTagOptions = static function (mixed $rows, ?string $parentScope = null) use ($tagOptions, $scopedTagOptions): array {
                 if (! is_array($rows)) {
                     return [];
                 }
                 foreach ($rows as &$row) {
-                    if (is_array($row) && (($row['tag_selection_enabled'] ?? false) === true || $tagOptions !== [])) {
-                        $row['tag_options'] = $tagOptions;
+                    if (! is_array($row)) {
+                        continue;
+                    }
+                    $scopeKey = trim((string) ($row['key'] ?? ''));
+                    $options = $tagOptions;
+                    if ($parentScope !== null && isset($scopedTagOptions[$parentScope])) {
+                        $options = array_replace($options, $scopedTagOptions[$parentScope]);
+                    }
+                    if ($scopeKey !== '' && isset($scopedTagOptions[$scopeKey])) {
+                        $options = array_replace($options, $scopedTagOptions[$scopeKey]);
+                    }
+                    if (($row['tag_selection_enabled'] ?? false) === true || $options !== []) {
+                        $row['tag_options'] = $options;
                     }
                 }
                 unset($row);
@@ -1482,9 +1590,10 @@ final class ClinicalTestProtocol
                 if (! is_array($subtest)) {
                     continue;
                 }
-                $subtest['rows'] = $attachTagOptions($subtest['rows'] ?? []);
-                $subtest['feelings'] = $attachTagOptions($subtest['feelings'] ?? []);
-                $subtest['provoking_points'] = $attachTagOptions($subtest['provoking_points'] ?? []);
+                $subtestKey = trim((string) ($subtest['key'] ?? ''));
+                $subtest['rows'] = $attachTagOptions($subtest['rows'] ?? [], $subtestKey);
+                $subtest['feelings'] = $attachTagOptions($subtest['feelings'] ?? [], $subtestKey);
+                $subtest['provoking_points'] = $attachTagOptions($subtest['provoking_points'] ?? [], $subtestKey);
             }
             unset($subtest);
         }

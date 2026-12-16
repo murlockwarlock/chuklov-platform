@@ -30,7 +30,7 @@ final readonly class MedicalSessionTagSelection
             ? $sources['common']
             : $nestedIds;
         $configuration = $test->catalogConfiguration();
-        $relatedIds = self::positiveIds($configuration['tag_ids'] ?? []);
+        $relatedIds = $this->relatedTagIds($test);
         if ($relatedIds === [] && is_array($configuration['tag_names'] ?? null)) {
             $relatedIds = $this->catalog->problemTagIdsByNames($organizationId, $configuration['tag_names']);
         }
@@ -48,6 +48,40 @@ final readonly class MedicalSessionTagSelection
         unset($structured['selected_tag_ids']);
 
         return $structured;
+    }
+
+    /** @return list<int> */
+    public function relatedTagIds(MedicalTestDefinition $test): array
+    {
+        $configuration = $test->catalogConfiguration();
+        $tagIds = self::positiveIds($configuration['tag_ids'] ?? []);
+        $bindings = is_array($configuration['tag_bindings'] ?? null)
+            ? $configuration['tag_bindings']
+            : [];
+        if ($bindings === []) {
+            return $tagIds;
+        }
+
+        $boundIds = [];
+        $rootIds = [];
+        foreach ($bindings as $binding) {
+            if (! is_array($binding) || ! is_numeric($binding['tag_id'] ?? null)) {
+                continue;
+            }
+            $tagId = (int) $binding['tag_id'];
+            if ($tagId < 1) {
+                continue;
+            }
+            $boundIds[] = $tagId;
+            if (($binding['scope_key'] ?? null) === null || trim((string) $binding['scope_key']) === '') {
+                $rootIds[] = $tagId;
+            }
+        }
+
+        return array_values(array_unique([
+            ...array_diff($tagIds, array_values(array_unique($boundIds))),
+            ...$rootIds,
+        ]));
     }
 
     /** @return array{tag_selection_mirror_ids:list<int>,tag_selection_legacy_nested_ids:list<int>} */

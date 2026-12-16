@@ -49,6 +49,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         $problemTags = $this->existingProblemTags($organizationId);
 
         $importedCauses = [];
+        $importedProblemTags = [];
         if ($section === 'tests') {
             $tests = $this->parseTests($rows, $tests);
         } elseif ($section === 'causes') {
@@ -56,12 +57,16 @@ final readonly class ImportMedicalClinicalCatalogCsv
             $importedCauses = array_values(array_filter($causes, static fn (array $cause): bool => is_array($cause['bindings'] ?? null) && $cause['bindings'] !== []));
         } else {
             $problemTags = $this->parseDictionary($rows, $problemTags, 'problem_tags');
+            $importedProblemTags = array_values(array_filter($problemTags, static fn (array $tag): bool => is_array($tag['bindings'] ?? null) && $tag['bindings'] !== []));
         }
 
-        return DB::transaction(function () use ($actor, $tests, $causes, $problemTags, $importedCauses, $organizationId, $rows): int {
+        return DB::transaction(function () use ($actor, $tests, $causes, $problemTags, $importedCauses, $importedProblemTags, $organizationId, $rows): int {
             $this->catalog->handle($actor, $tests, $causes, $problemTags);
             if ($importedCauses !== []) {
                 $this->applyCauseBindings($actor, $organizationId, $importedCauses);
+            }
+            if ($importedProblemTags !== []) {
+                $this->applyProblemTagBindings($actor, $organizationId, $importedProblemTags);
             }
 
             return count($rows);
@@ -292,7 +297,9 @@ final readonly class ImportMedicalClinicalCatalogCsv
         $groupHeader = $this->optionalHeader($rows, ['группа', 'group', 'group name']);
         $activeHeader = $this->optionalHeader($rows, ['активна', 'активен', 'active']);
         $orderHeader = $this->optionalHeader($rows, ['порядок', 'order', 'sort order']);
-        $bindingsHeader = $section === 'causes' ? $this->optionalHeader($rows, ['привязки', 'привязка', 'bindings', 'binding']) : null;
+        $bindingsHeader = in_array($section, ['causes', 'problem_tags'], true)
+            ? $this->optionalHeader($rows, ['привязки', 'привязка', 'bindings', 'binding'])
+            : null;
         $directionHeader = $section === 'problem_tags'
             ? $this->optionalHeader($rows, ['направление', 'направление теста 35', 'direction'])
             : null;
@@ -590,6 +597,46 @@ final readonly class ImportMedicalClinicalCatalogCsv
                     throw $this->withRowContext($exception, $rowNumber);
                 }
             }
+        }
+    }
+
+    /** @param list<array<string,mixed>> $tags */
+    private function applyProblemTagBindings(User $actor, int $organizationId, array $tags): void
+    {
+        $bindings = [];
+        foreach ($tags as $tagRow) {
+            $tagName = trim((string) ($tagRow['name'] ?? ''));
+            $rowNumber = is_numeric($tagRow['source_row'] ?? null) ? (int) $tagRow['source_row'] : null;
+            $tag = MedicalProblemTag::query()
+                ->where('organization_id', $organizationId)
+                ->where('name', $tagName)
+                ->lockForUpdate()
+                ->first();
+            if (! $tag instanceof MedicalProblemTag) {
+                throw $this->bindingError('Категория «'.$tagName.'» не найдена после импорта.', $rowNumber);
+            }
+            foreach (is_array($tagRow['bindings'] ?? null) ? $tagRow['bindings'] : [] as $binding) {
+                $test = $this->resolveBindingTest($organizationId, (string) ($binding['test'] ?? ''), $rowNumber);
+                $scope = $this->resolveBindingScope($test, $binding['subtest'] ?? null, $binding['row'] ?? null, $rowNumber);
+                $bindings[] = [
+                    'tag_id' => (int) $tag->getKey(),
+                    'test_id' => (int) $test->getKey(),
+                    'scope_key' => $scope,
+                ];
+            }
+        }
+
+        try {
+            $this->catalog->applyProblemTagBindings($actor, $bindings);
+        } catch (ValidationException $exception) {
+            $rowNumber = null;
+            foreach ($tags as $tagRow) {
+                if (trim((string) ($tagRow['name'] ?? '')) !== '') {
+                    $rowNumber = is_numeric($tagRow['source_row'] ?? null) ? (int) $tagRow['source_row'] : null;
+                    break;
+                }
+            }
+            throw $this->withRowContext($exception, $rowNumber);
         }
     }
 

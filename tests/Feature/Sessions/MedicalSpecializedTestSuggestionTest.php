@@ -146,6 +146,140 @@ final class MedicalSpecializedTestSuggestionTest extends TestCase
         ]);
     }
 
+    public function test_marked_test_35_directions_return_multiple_configured_suggestions_and_skip_added_targets(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $targetMechanical = $this->definition($organization, 'medical_test_008', 'Миозональный тест', 'T4', ['rows' => []], 'specialized');
+        $targetVisceral = $this->definition($organization, 'medical_test_026', 'Блуждающий нерв', 'T11', ['rows' => []], 'specialized');
+        $direction = $this->definition($organization, 'medical_test_035', 'Тест по запросу нарушений', 'T5', [
+            'rows' => [
+                ['key' => 'mechanical', 'label' => 'Механические', 'input_mode' => 'yesno', 'answer_options' => ['no' => 'Нет', 'yes' => 'Да']],
+                ['key' => 'visceral', 'label' => 'Висцеральные', 'input_mode' => 'yesno', 'answer_options' => ['no' => 'Нет', 'yes' => 'Да']],
+            ],
+            'specialized_test_suggestions' => [
+                [
+                    'key' => 'mechanical_to_008',
+                    'enabled' => true,
+                    'condition_type' => 'test_35_direction',
+                    'source_test_key' => 'medical_test_035',
+                    'target_test_key' => 'medical_test_008',
+                    'direction_key' => 'mechanical',
+                ],
+                [
+                    'key' => 'visceral_to_026',
+                    'enabled' => true,
+                    'condition_type' => 'test_35_direction',
+                    'source_test_key' => 'medical_test_035',
+                    'target_test_key' => 'medical_test_026',
+                    'direction_key' => 'visceral',
+                ],
+            ],
+        ], 'main');
+        $session = $this->sessionWithResults($admin, $client, $specialist, [
+            ['test_id' => $direction->getKey(), 'structured' => [
+                'before' => ['rows' => [
+                    ['key' => 'mechanical', 'answer' => 'yes'],
+                    ['key' => 'visceral', 'answer' => 'yes'],
+                ]],
+            ]],
+        ]);
+
+        $suggestions = app(SuggestSpecializedTest::class)->suggestions($admin, $session, $client);
+        self::assertSame([$targetMechanical->getKey(), $targetVisceral->getKey()], array_map(
+            static fn (MedicalSpecializedTestSuggestionData $suggestion): int => $suggestion->targetTestId,
+            $suggestions,
+        ));
+
+        $sessionWithAddedTarget = $this->sessionWithResults($admin, $client, $specialist, [
+            ['test_id' => $direction->getKey(), 'structured' => [
+                'before' => ['rows' => [['key' => 'mechanical', 'answer' => 'yes']]],
+            ]],
+            ['test_id' => $targetMechanical->getKey(), 'structured' => []],
+        ]);
+        $remaining = app(SuggestSpecializedTest::class)->suggestions($admin, $sessionWithAddedTarget, $client);
+        self::assertSame([$targetVisceral->getKey()], array_map(
+            static fn (MedicalSpecializedTestSuggestionData $suggestion): int => $suggestion->targetTestId,
+            $remaining,
+        ));
+
+        $unmet = $this->sessionWithResults($admin, $client, $specialist, [
+            ['test_id' => $direction->getKey(), 'structured' => [
+                'before' => ['rows' => [['key' => 'mechanical', 'answer' => 'no']]],
+            ]],
+        ]);
+        self::assertSame([], app(SuggestSpecializedTest::class)->suggestions($admin, $unmet, $client));
+    }
+
+    public function test_tag_and_nested_tag_conditions_use_current_session_marks_and_do_not_use_text_names(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $tag = $this->tag($organization);
+        $target = $this->definition($organization, 'medical_test_033', 'Сущности', 'T11', ['rows' => []], 'specialized');
+        $source = $this->definition($organization, 'medical_test_030', 'Тонкий план', 'T11', [
+            'rows' => [],
+            'tag_source' => 'problem_tags',
+            'tag_ids' => [$tag->getKey()],
+        ], 'specialized');
+        $direction = $this->definition($organization, 'medical_test_035', 'Тест по запросу нарушений', 'T5', [
+            'rows' => [],
+            'specialized_test_suggestions' => [[
+                'key' => 'thin_plane_tag_to_entities',
+                'enabled' => true,
+                'condition_type' => 'test_tag',
+                'source_test_key' => 'medical_test_030',
+                'target_test_key' => 'medical_test_033',
+                'tag_ids' => [$tag->getKey()],
+            ]],
+        ], 'main');
+        $session = $this->sessionWithResults($admin, $client, $specialist, [[
+            'test_id' => $source->getKey(),
+            'structured' => ['tag_ids' => [$tag->getKey()]],
+        ]]);
+        $suggestions = app(SuggestSpecializedTest::class)->suggestions($admin, $session, $client);
+        self::assertCount(1, $suggestions);
+        self::assertSame((int) $target->getKey(), $suggestions[0]->targetTestId);
+
+        $source->update(['name' => 'Переименованный источник']);
+        self::assertCount(1, app(SuggestSpecializedTest::class)->suggestions($admin, $session, $client));
+        $direction->update(['catalog_config' => [
+            'version' => 1,
+            'rows' => [],
+            'specialized_test_suggestions' => [[
+                'key' => 'chakra_tag_to_entities',
+                'enabled' => true,
+                'condition_type' => 'nested_tag',
+                'source_test_key' => 'medical_test_031',
+                'source_scope_key' => '31.2',
+                'target_test_key' => 'medical_test_033',
+                'tag_ids' => [$tag->getKey()],
+            ]],
+        ]]);
+        $chakra = $this->definition($organization, 'medical_test_031', 'Энергоструктуры', 'T12', [
+            'subtests' => [[
+                'key' => '31.2',
+                'label' => 'Чакры',
+                'type' => 'T12',
+                'rows' => [['key' => 'chakra_1', 'label' => 'Чакра 1', 'tag_selection_enabled' => true]],
+            ]],
+            'tag_source' => 'problem_tags',
+            'tag_ids' => [$tag->getKey()],
+        ], 'main');
+        $nestedSession = $this->sessionWithResults($admin, $client, $specialist, [[
+            'test_id' => $chakra->getKey(),
+            'structured' => [
+                'before' => [
+                    'subtests' => [[
+                        'key' => '31.2',
+                        'rows' => [['key' => 'chakra_1', 'tag_keys' => [$tag->getKey()]]],
+                    ]],
+                ],
+            ],
+        ]]);
+        $nestedSuggestions = app(SuggestSpecializedTest::class)->suggestions($admin, $nestedSession, $client);
+        self::assertCount(1, $nestedSuggestions);
+        self::assertSame((int) $target->getKey(), $nestedSuggestions[0]->targetTestId);
+    }
+
     public function test_server_rejects_enabled_contract_without_explicit_required_rows(): void
     {
         [$organization, $admin] = $this->fixture();
@@ -338,6 +472,18 @@ final class MedicalSpecializedTestSuggestionTest extends TestCase
                     'structured' => ['after' => ['rows' => $rows]],
                 ],
             ],
+        ));
+
+        return MedicalSession::query()->findOrFail($data->id);
+    }
+
+    /** @param list<array<string,mixed>> $testResults */
+    private function sessionWithResults(User $admin, Client $client, Specialist $specialist, array $testResults): MedicalSession
+    {
+        $data = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::now(),
+            testResults: $testResults,
         ));
 
         return MedicalSession::query()->findOrFail($data->id);

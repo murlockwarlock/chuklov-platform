@@ -15,5 +15,6 @@ final readonly class MedicalSpecializedTestSuggestionData
         public array $hypotoniaSourceNames,
         public string $hypotoniaPhase,
         public string $problemTagName,
+        public ?string $reason = null,
     ) {}
 }
