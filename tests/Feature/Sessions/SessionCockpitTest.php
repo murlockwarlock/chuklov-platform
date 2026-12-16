@@ -1103,7 +1103,8 @@ final class SessionCockpitTest extends TestCase
             ->keys()
             ->first();
 
-        self::assertIsString($itemKey);
+        self::assertNotNull($itemKey);
+        $itemKey = (string) $itemKey;
         $item = $component->get("data.test_results.{$itemKey}");
         self::assertIsArray($item);
         $structured = $item['structured'];
