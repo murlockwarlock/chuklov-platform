@@ -1119,7 +1119,15 @@ final class SessionCockpitTest extends TestCase
             ->setFormComponentActionData([
                 'test_id' => (string) $definition->getKey(),
                 'structured' => $structured,
-            ])
+            ]);
+
+        self::assertSame(
+            'no',
+            $component->get('mountedActions.0.data.structured.before.rows.0.answer'),
+            'Mounted action state: '.json_encode($component->get('mountedActions.0.data'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        );
+
+        $component
             ->callMountedFormComponentAction()
             ->assertHasNoActionErrors();
 
