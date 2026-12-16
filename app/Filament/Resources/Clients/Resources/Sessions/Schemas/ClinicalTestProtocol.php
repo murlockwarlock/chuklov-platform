@@ -484,22 +484,22 @@ final class ClinicalTestProtocol
             Hidden::make('after_value_id')->dehydrated()->nullable(),
             Hidden::make('cause_ids')->dehydrated()->default([]),
             Hidden::make('structured')
-                ->dehydrated()
-                ->dehydrateStateUsing(function (Get $get, mixed $state): array {
-                    $structured = $get('structured');
-                    if (! is_array($structured)) {
-                        $structured = is_array($state) ? $state : [];
-                    }
-                    foreach (['tag_ids', 'global_tag_ids'] as $field) {
-                        $selection = $get('tag_selection.'.$field);
-                        if (is_array($selection)) {
-                            $structured[$field] = self::positiveIds($selection);
-                        }
-                    }
-
-                    return $structured;
-                })
+                ->dehydrated(false)
                 ->nullable(),
+            Hidden::make('structured.tag_ids')
+                ->dehydrated()
+                ->dehydrateStateUsing(static function (Get $get, mixed $state): array {
+                    $selection = $get('tag_selection.tag_ids');
+
+                    return self::positiveIds(is_array($selection) ? $selection : $state);
+                }),
+            Hidden::make('structured.global_tag_ids')
+                ->dehydrated()
+                ->dehydrateStateUsing(static function (Get $get, mixed $state): array {
+                    $selection = $get('tag_selection.global_tag_ids');
+
+                    return self::positiveIds(is_array($selection) ? $selection : $state);
+                }),
             Hidden::make('review_again')->dehydrated(),
             Hidden::make('previous_after')->dehydrated(),
             Placeholder::make('test_status')
@@ -572,12 +572,12 @@ final class ClinicalTestProtocol
                 ->extraAttributes(['class' => 'text-red-700 font-semibold'])
                 ->visible(fn (Get $get): bool => str_contains(mb_strtolower(self::warnings($get), 'UTF-8'), 'критически мало'))
                 ->columnSpanFull(),
-            Textarea::make('correction_point')
+            Textarea::make('structured.correction_point')
                 ->label(__('Точка коррекции'))
                 ->rows(2)
                 ->maxLength(1000)
                 ->visible(fn (): bool => $test->type() === MedicalTestType::T4),
-            ToggleButtons::make('violation_type')
+            ToggleButtons::make('structured.violation_type')
                 ->label(__('Тип нарушения'))
                 ->options(fn (): array => self::simpleOptions(self::sessionConfiguration($test)['violation_types'] ?? []))
                 ->inline()
