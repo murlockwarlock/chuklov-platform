@@ -120,9 +120,7 @@ final class ClinicalTestProtocol
                     ];
                 }
 
-                $structured = is_array($result['structured'] ?? null)
-                    ? $result['structured']
-                    : self::blankStructured($test);
+                $structured = self::structuredStateForForm($test, $result['structured'] ?? null);
                 $structured = self::normalizeTagFields($test, $structured);
                 $structured['global_tag_search_ids'] = self::positiveIds($structured['global_tag_ids'] ?? []);
                 $structured['review_again'] = (bool) ($result['review_again'] ?? $structured['review_again'] ?? false);
@@ -1660,6 +1658,65 @@ final class ClinicalTestProtocol
             'staff_medication_note' => null,
             'review_again' => false,
         ];
+    }
+
+    /** @return array<string, mixed> */
+    private static function structuredStateForForm(MedicalTestDefinition $test, mixed $stored): array
+    {
+        $defaults = self::blankStructured($test);
+        if (! is_array($stored)) {
+            return $defaults;
+        }
+
+        $structured = array_replace($defaults, $stored);
+        foreach (['before', 'after'] as $phase) {
+            $defaultPhase = is_array($defaults[$phase] ?? null) ? $defaults[$phase] : [];
+            $storedPhase = is_array($stored[$phase] ?? null) ? $stored[$phase] : [];
+            $phaseState = array_replace($defaultPhase, $storedPhase);
+
+            if (is_array($defaultPhase['rows'] ?? null) && $defaultPhase['rows'] !== []) {
+                $phaseState['rows'] = self::configuredRowsForForm(
+                    $defaultPhase['rows'],
+                    is_array($storedPhase['rows'] ?? null) ? $storedPhase['rows'] : [],
+                );
+            }
+
+            $structured[$phase] = $phaseState;
+        }
+
+        return $structured;
+    }
+
+    /** @param list<array<string, mixed>> $defaults
+     * @param list<array<string, mixed>> $stored
+     * @return list<array<string, mixed>>
+     */
+    private static function configuredRowsForForm(array $defaults, array $stored): array
+    {
+        if ($stored === []) {
+            return array_values($defaults);
+        }
+
+        $presentKeys = [];
+        foreach ($stored as $row) {
+            $key = trim((string) ($row['key'] ?? ''));
+            if ($key !== '') {
+                $presentKeys[$key] = true;
+            }
+        }
+
+        $rows = array_values($stored);
+        foreach ($defaults as $default) {
+            $key = trim((string) ($default['key'] ?? ''));
+            if ($key === '' || ! isset($presentKeys[$key])) {
+                $rows[] = $default;
+                if ($key !== '') {
+                    $presentKeys[$key] = true;
+                }
+            }
+        }
+
+        return $rows;
     }
 
     /**
