@@ -440,7 +440,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                                 ->live(),
                             Select::make('source_test_key')
                                 ->label(__('Исходный тест'))
-                                ->options(fn (): array => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()))
+                                ->options(fn (): array => app(MedicalClinicalCatalog::class)->testKeyOptions(app(OrganizationContext::class)->id()))
                                 ->searchable()
                                 ->required()
                                 ->live(),
@@ -470,7 +470,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                                 ->visible(fn (Get $get): bool => $get('condition_type') === 'violation_type'),
                             Select::make('target_test_key')
                                 ->label(__('Предлагать тест'))
-                                ->options(fn (): array => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()))
+                                ->options(fn (): array => app(MedicalClinicalCatalog::class)->testKeyOptions(app(OrganizationContext::class)->id()))
                                 ->searchable()
                                 ->required(),
                         ])

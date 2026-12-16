@@ -695,6 +695,35 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertSame($tests[0][2]->getKey(), $state[0]['before_value_id']);
     }
 
+    public function test_specialized_suggestion_test_options_use_stable_catalog_keys(): void
+    {
+        [$organization] = $this->fixture();
+        $source = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_035',
+            'name' => 'Тест по запросу нарушений',
+            'section' => 'Основные тесты',
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $target = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_008',
+            'name' => 'Миозональный тест',
+            'section' => 'Специализированные тесты',
+            'is_active' => true,
+            'sort_order' => 2,
+        ]);
+
+        app(OrganizationContext::class)->set($organization);
+        $options = app(MedicalClinicalCatalog::class)->testKeyOptions((int) $organization->getKey());
+
+        self::assertSame('Основные тесты: Тест по запросу нарушений', $options[$source->key] ?? null);
+        self::assertSame('Специализированные тесты: Миозональный тест', $options[$target->key] ?? null);
+        self::assertArrayNotHasKey((string) $source->getKey(), $options);
+        self::assertArrayNotHasKey((string) $target->getKey(), $options);
+    }
+
     public function test_exact_problem_tag_options_are_not_limited_or_filled_with_unrelated_tags(): void
     {
         [$organization] = $this->fixture();

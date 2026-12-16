@@ -410,6 +410,16 @@ final class MedicalClinicalCatalog
             ->all();
     }
 
+    /** @return array<string, string> */
+    public function testKeyOptions(int $organizationId): array
+    {
+        return $this->testProtocolRows($organizationId)
+            ->mapWithKeys(static fn (MedicalTestDefinition $test): array => [
+                (string) $test->key => filled($test->section) ? $test->section.': '.$test->name : $test->name,
+            ])
+            ->all();
+    }
+
     /** @param array<int, int> $selectedTestIds
      * @return Collection<int, MedicalTestDefinition>
      */
@@ -426,6 +436,7 @@ final class MedicalClinicalCatalog
             ->with(['values', 'causeLinks'])
             ->get([
                 'id',
+                'key',
                 'name',
                 'section',
                 'test_type',
