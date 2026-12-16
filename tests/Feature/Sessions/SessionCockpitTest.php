@@ -1128,7 +1128,11 @@ final class SessionCockpitTest extends TestCase
 
         self::assertIsArray($updated);
         self::assertSame([], $updated['structured']['hypothesis_keys'] ?? null);
-        self::assertSame('no', $updated['structured']['before']['rows'][0]['answer'] ?? null);
+        self::assertSame(
+            'no',
+            $updated['structured']['before']['rows'][0]['answer'] ?? null,
+            'Updated repeater state: '.json_encode($updated, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        );
 
         $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
         self::assertNotNull($reloaded);
