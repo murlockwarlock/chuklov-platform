@@ -1411,24 +1411,24 @@ final class ClinicalTestProtocol
             Hidden::make('measurement_max')->dehydrated(),
             Placeholder::make('label_display')->hiddenLabel()->content(fn (Get $get): string => (string) $get('label'))->columnSpanFull(),
             Placeholder::make('linked_segment_display')->hiddenLabel()->content(fn (Get $get): string => filled($get('linked_segment')) ? __('Связанный сегмент: :segment', ['segment' => $get('linked_segment')]) : '')->visible(fn (Get $get): bool => filled($get('linked_segment')))->columnSpanFull(),
-            ToggleButtons::make('index')->label(__('Индекс'))->options([0 => '0', 1 => '1', 2 => '2', 3 => '3'])->inline()->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            ToggleButtons::make('index')->label(__('Индекс'))->options([0 => '0', 1 => '1', 2 => '2', 3 => '3'])->inline()->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if ((int) $state === 0) {
                     self::clearCauses($set);
                 }
             })->visible(fn (Get $get): bool => (bool) $get('index_enabled')),
-            Select::make('tone')->label(__('Тонус'))->options(fn (Get $get): array => self::toneOptions($get('tone_options')))->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) > 0))->live(),
+            Select::make('tone')->label(__('Тонус'))->options(fn (Get $get): array => self::toneOptions($get('tone_options')))->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) > 0))->live()->dehydratedWhenHidden(),
             Placeholder::make('traction_warning')->hiddenLabel()->content(__('вытяжение в этом отделе не делать'))->extraAttributes(['class' => 'text-amber-700 font-semibold'])->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && in_array(mb_strtolower(trim((string) $get('tone')), 'UTF-8'), ['hypotone', 'гипотонус'], true))->columnSpanFull(),
-            Select::make('finding')->label(__('Находка'))->options(fn (Get $get): array => self::findingOptions($get('finding_options')))->visible(fn (Get $get): bool => (bool) ($get('finding_enabled') ?? true) && in_array($get('input_mode'), ['finding', 'finding_list'], true))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            Select::make('finding')->label(__('Находка'))->options(fn (Get $get): array => self::findingOptions($get('finding_options')))->visible(fn (Get $get): bool => (bool) ($get('finding_enabled') ?? true) && in_array($get('input_mode'), ['finding', 'finding_list'], true))->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if (! filled($state)) {
                     self::clearCauses($set);
                 }
             }),
-            ToggleButtons::make('answer')->label(__('Ответ'))->options(fn (Get $get): array => self::answerOptions($get('answer_options')))->inline()->visible(fn (Get $get): bool => (bool) ($get('answer_enabled') ?? true) && in_array($get('input_mode'), ['yesno', 'finding_list', 'energy_chakra'], true))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            ToggleButtons::make('answer')->label(__('Ответ'))->options(fn (Get $get): array => self::answerOptions($get('answer_options')))->inline()->visible(fn (Get $get): bool => (bool) ($get('answer_enabled') ?? true) && in_array($get('input_mode'), ['yesno', 'finding_list', 'energy_chakra'], true))->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if ((string) $state !== 'yes') {
                     self::clearCauses($set);
                 }
             }),
-            Toggle::make('marked')->label(__('Отмечено'))->visible(fn (Get $get): bool => ! (bool) $get('tag_selection_enabled') && in_array($get('input_mode'), ['finding', 'finding_list', 'visual', 'energy_chakra'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) !== 0))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            Toggle::make('marked')->label(__('Отмечено'))->visible(fn (Get $get): bool => ! (bool) $get('tag_selection_enabled') && in_array($get('input_mode'), ['finding', 'finding_list', 'visual', 'energy_chakra'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) !== 0))->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if (! $state) {
                     self::clearCauses($set);
                 }
@@ -1438,15 +1438,17 @@ final class ClinicalTestProtocol
                 ->options(fn (Get $get): array => self::deviationOptions($get('deviation_options')))
                 ->nullable()
                 ->visible(fn (Get $get): bool => $get('input_mode') === 'visual')
-                ->live(),
-            TextInput::make('angle')->label(__('Угол, °'))->numeric()->minValue(fn (Get $get): int|float => is_numeric($get('angle_min')) ? (float) $get('angle_min') : 0)->maxValue(fn (Get $get): int|float => is_numeric($get('angle_max')) ? (float) $get('angle_max') : 180)->visible(fn (Get $get): bool => $get('input_mode') === 'mobility' && (bool) ($get('angle_enabled') ?? true)),
-            TextInput::make('measurement')->label(__('Замер'))->numeric()->minValue(fn (Get $get): ?float => is_numeric($get('measurement_min')) ? (float) $get('measurement_min') : null)->maxValue(fn (Get $get): ?float => is_numeric($get('measurement_max')) ? (float) $get('measurement_max') : null)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
-            Select::make('unit')->label(__('Единица'))->options(fn (Get $get): array => self::simpleOptions($get('unit_options')))->nullable()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
+                ->live()
+                ->dehydratedWhenHidden(),
+            TextInput::make('angle')->label(__('Угол, °'))->numeric()->minValue(fn (Get $get): int|float => is_numeric($get('angle_min')) ? (float) $get('angle_min') : 0)->maxValue(fn (Get $get): int|float => is_numeric($get('angle_max')) ? (float) $get('angle_max') : 180)->visible(fn (Get $get): bool => $get('input_mode') === 'mobility' && (bool) ($get('angle_enabled') ?? true))->dehydratedWhenHidden(),
+            TextInput::make('measurement')->label(__('Замер'))->numeric()->minValue(fn (Get $get): ?float => is_numeric($get('measurement_min')) ? (float) $get('measurement_min') : null)->maxValue(fn (Get $get): ?float => is_numeric($get('measurement_max')) ? (float) $get('measurement_max') : null)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
+            Select::make('unit')->label(__('Единица'))->options(fn (Get $get): array => self::simpleOptions($get('unit_options')))->nullable()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
             Select::make('movement_phase')
                 ->label(__('Фаза движения'))
                 ->options(fn (Get $get): array => self::simpleOptions($get('phase_options')))
                 ->nullable()
                 ->dehydrated()
+                ->dehydratedWhenHidden()
                 ->afterStateHydrated(function (Select $component, mixed $state, Get $get): void {
                     $fixedPhase = $get('fixed_movement_phase');
                     if (! filled($state) && filled($fixedPhase)) {
@@ -1454,21 +1456,21 @@ final class ClinicalTestProtocol
                     }
                 })
                 ->visible(fn (Get $get): bool => $get('input_mode') === 'measurement' && ! filled($get('fixed_movement_phase'))),
-            TextInput::make('degrees')->label(__('Градусы'))->numeric()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
-            Textarea::make('additional_answers')->label(__('Дополнительные ответы'))->rows(2)->maxLength(2000)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
-            TextInput::make('pain_point')->label(__('Болевая точка'))->maxLength(255)->visible(fn (Get $get): bool => $get('input_mode') === 'pain_point'),
-            TextInput::make('pain_intensity')->label(__('Боль, 0–10'))->numeric()->minValue(0)->maxValue(10)->visible(fn (Get $get): bool => (bool) $get('pain_enabled')),
-            Select::make('symptoms')->label(__('Симптомы'))->options(fn (Get $get): array => self::simpleOptions($get('symptom_options')))->multiple()->searchable()->visible(fn (Get $get): bool => (array) $get('symptom_options') !== []),
-            ToggleButtons::make('chakra_tor')->label(__('Тор вращения чакры'))->options(fn (Get $get): array => self::simpleOptions($get('tor_options')))->inline()->visible(fn (Get $get): bool => $get('input_mode') === 'energy_chakra' && (array) $get('tor_options') !== []),
-            Select::make('tag_keys')->label(__('Теги'))->options(fn (Get $get): array => self::simpleOptions($get('tag_options')))->multiple()->searchable()->visible(fn (Get $get): bool => (array) $get('tag_options') !== []),
+            TextInput::make('degrees')->label(__('Градусы'))->numeric()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
+            Textarea::make('additional_answers')->label(__('Дополнительные ответы'))->rows(2)->maxLength(2000)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
+            TextInput::make('pain_point')->label(__('Болевая точка'))->maxLength(255)->visible(fn (Get $get): bool => $get('input_mode') === 'pain_point')->dehydratedWhenHidden(),
+            TextInput::make('pain_intensity')->label(__('Боль, 0–10'))->numeric()->minValue(0)->maxValue(10)->visible(fn (Get $get): bool => (bool) $get('pain_enabled'))->dehydratedWhenHidden(),
+            Select::make('symptoms')->label(__('Симптомы'))->options(fn (Get $get): array => self::simpleOptions($get('symptom_options')))->multiple()->searchable()->visible(fn (Get $get): bool => (array) $get('symptom_options') !== [])->dehydratedWhenHidden(),
+            ToggleButtons::make('chakra_tor')->label(__('Тор вращения чакры'))->options(fn (Get $get): array => self::simpleOptions($get('tor_options')))->inline()->visible(fn (Get $get): bool => $get('input_mode') === 'energy_chakra' && (array) $get('tor_options') !== [])->dehydratedWhenHidden(),
+            Select::make('tag_keys')->label(__('Теги'))->options(fn (Get $get): array => self::simpleOptions($get('tag_options')))->multiple()->searchable()->visible(fn (Get $get): bool => (array) $get('tag_options') !== [])->dehydratedWhenHidden(),
             Placeholder::make('tag_hints_display')
                 ->label(__('Утверждённые теги'))
                 ->content(fn (Get $get): string => implode(', ', array_values(array_filter(array_map('strval', (array) $get('tag_hints'))))))
                 ->visible(fn (Get $get): bool => (array) $get('tag_hints') !== [])
                 ->columnSpanFull(),
-            Select::make('violation_type')->label(__('Тип нарушения'))->options(['механическое' => __('Механическое'), 'информационное' => __('Информационное')])->visible(fn (Get $get): bool => $get('input_mode') === 'violation_type'),
-            Select::make('cause_ids')->label(__('Причины по результатам тестов'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->visible(fn (Get $get): bool => self::rowNeedsCauses($get))->live(),
-            Select::make('primary_cause_ids')->label(__('Главные причины'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->helperText(__('До шести причин на регион.'))->visible(fn (Get $get): bool => self::rowNeedsCauses($get) && is_array($get('cause_ids')) && $get('cause_ids') !== []),
+            Select::make('violation_type')->label(__('Тип нарушения'))->options(['механическое' => __('Механическое'), 'информационное' => __('Информационное')])->visible(fn (Get $get): bool => $get('input_mode') === 'violation_type')->dehydratedWhenHidden(),
+            Select::make('cause_ids')->label(__('Причины по результатам тестов'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->visible(fn (Get $get): bool => self::rowNeedsCauses($get))->live()->dehydratedWhenHidden(),
+            Select::make('primary_cause_ids')->label(__('Главные причины'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->helperText(__('До шести причин на регион.'))->visible(fn (Get $get): bool => self::rowNeedsCauses($get) && is_array($get('cause_ids')) && $get('cause_ids') !== [])->dehydratedWhenHidden(),
         ];
     }
 
