@@ -948,7 +948,8 @@ final class SessionCockpitTest extends TestCase
             ->keys()
             ->first();
 
-        self::assertIsString($itemKey);
+        self::assertNotNull($itemKey);
+        $itemKey = (string) $itemKey;
         $item = $results[$itemKey];
         $structured = $item['structured'];
         $structured['general_index'] = ['before' => 2, 'after' => 0];
@@ -959,7 +960,7 @@ final class SessionCockpitTest extends TestCase
         unset($structured['before']['rows'][0]['movement_phase'], $structured['after']['rows'][0]['movement_phase']);
 
         $component
-            ->callFormComponentAction('test_results', 'editMedicalTest', [
+            ->callFormComponentAction("test_results.{$itemKey}", 'editMedicalTest', [
                 'test_id' => (string) $definition->getKey(),
                 'priority' => true,
                 'priority_regions' => ['otto'],
@@ -1113,19 +1114,12 @@ final class SessionCockpitTest extends TestCase
         }
         unset($row);
 
-        $component->assertFormComponentActionExists('test_results', 'editMedicalTest');
-        $component->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => (int) $itemKey]);
-        $lastStateProperty = (new \ReflectionClass($component))->getProperty('lastState');
-        $lastStateProperty->setAccessible(true);
-        $lastState = $lastStateProperty->getValue($component);
-        $response = $lastState->getResponse();
-        var_export([
-            'status' => $response->getStatusCode(),
-            'location' => $response->headers->get('Location'),
-            'effects' => $component->effects,
-            'html_length' => strlen($component->html()),
-        ]);
-        self::fail('diagnostic');
+        $component
+            ->callFormComponentAction("test_results.{$itemKey}", 'editMedicalTest', [
+                'test_id' => (string) $definition->getKey(),
+                'structured' => $structured,
+            ], ['item' => $itemKey])
+            ->assertHasNoActionErrors();
 
         $updated = collect(array_values($component->get('data.test_results') ?? []))
             ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
