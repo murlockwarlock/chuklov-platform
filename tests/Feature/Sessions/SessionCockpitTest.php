@@ -1115,10 +1115,12 @@ final class SessionCockpitTest extends TestCase
         unset($row);
 
         $component
-            ->callFormComponentAction('test_results', 'editMedicalTest', [
+            ->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => $itemKey])
+            ->setFormComponentActionData([
                 'test_id' => (string) $definition->getKey(),
                 'structured' => $structured,
-            ], ['item' => $itemKey])
+            ])
+            ->callMountedFormComponentAction()
             ->assertHasNoActionErrors();
 
         $updated = collect(array_values($component->get('data.test_results') ?? []))
