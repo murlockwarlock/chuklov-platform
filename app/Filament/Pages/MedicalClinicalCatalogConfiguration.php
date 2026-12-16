@@ -74,6 +74,9 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
 
     public bool $showArchivedProblemTags = false;
 
+    /** @var array<string, string>|null */
+    private static ?array $specializedSuggestionTestOptions = null;
+
     protected string $view = 'filament.pages.medical-clinical-catalog-configuration';
 
     public static function canAccess(): bool
@@ -480,6 +483,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                         ->reorderableWithButtons()
                         ->collapsible()
                         ->collapsed()
+                        ->itemLabel(fn (array $state): string => self::specializedSuggestionItemLabel($state))
                         ->addActionLabel(__('Добавить подсказку'))
                         ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_035')
                         ->columnSpanFull(),
@@ -746,6 +750,24 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             'entity_records' => __('Сохранена запись сущности'),
             'violation_type' => __('Выбран тип нарушения'),
         ];
+    }
+
+    /** @param array<string, mixed> $state */
+    private static function specializedSuggestionItemLabel(array $state): string
+    {
+        $condition = self::specializedSuggestionConditionOptions()[(string) ($state['condition_type'] ?? '')] ?? __('Новая подсказка');
+        $direction = MedicalStage1BCatalogPreset::violationDirections()[(string) ($state['direction_key'] ?? '')] ?? null;
+        $testOptions = self::$specializedSuggestionTestOptions ??= app(MedicalClinicalCatalog::class)->testKeyOptions(app(OrganizationContext::class)->id());
+        $source = $testOptions[(string) ($state['source_test_key'] ?? '')] ?? null;
+        $target = $testOptions[(string) ($state['target_test_key'] ?? '')] ?? null;
+        $details = array_filter([
+            $condition,
+            filled($direction) ? __('Направление: :direction', ['direction' => $direction]) : null,
+            filled($source) ? __('Исходный тест: :test', ['test' => $source]) : null,
+            filled($target) ? __('Предлагать: :test', ['test' => $target]) : null,
+        ]);
+
+        return implode(' · ', $details);
     }
 
     /** @return array<string,string> */
