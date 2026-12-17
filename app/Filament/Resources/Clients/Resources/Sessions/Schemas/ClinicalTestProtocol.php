@@ -408,15 +408,20 @@ final class ClinicalTestProtocol
                         $updatedItem[$key] = $value;
                     }
                 }
+                $rawActionData = $action->getRawData();
+                logger()->warning('clinical_test_action_state_diagnostic', [
+                    'test_id' => (int) ($updatedItem['test_id'] ?? 0),
+                    'data_structured_present' => is_array($data['structured'] ?? null),
+                    'validated_measurement_present' => is_numeric(data_get($data, 'structured.before.rows.0.measurement')),
+                    'raw_measurement_present' => is_numeric(data_get($rawActionData, 'structured.before.rows.0.measurement')),
+                    'test_result_measurement_present' => is_numeric(data_get($testResult, 'structured.before.rows.0.measurement')),
+                    'mounted_measurement_present' => is_numeric(data_get($livewire, 'mountedActions.0.data.structured.before.rows.0.measurement')),
+                    'data_keys' => array_keys($data),
+                    'raw_structured_keys' => array_keys(is_array($rawActionData['structured'] ?? null) ? $rawActionData['structured'] : []),
+                ]);
                 if (is_array($data['structured'] ?? null)) {
                     $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
                     $actionStructured = $data['structured'];
-                    $rawActionData = $action->getRawData();
-                    logger()->warning('clinical_test_action_state_diagnostic', [
-                        'test_id' => (int) ($updatedItem['test_id'] ?? 0),
-                        'validated_measurement_present' => is_numeric(data_get($data, 'structured.before.rows.0.measurement')),
-                        'raw_measurement_present' => is_numeric(data_get($rawActionData, 'structured.before.rows.0.measurement')),
-                    ]);
                     if (is_array($rawActionData['structured'] ?? null)) {
                         $actionStructured = self::mergeMissingStructuredValues(
                             $actionStructured,
