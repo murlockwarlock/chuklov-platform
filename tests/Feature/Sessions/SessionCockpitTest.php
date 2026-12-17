@@ -1056,6 +1056,7 @@ final class SessionCockpitTest extends TestCase
 
         $firstTab
             ->callMountedFormComponentAction()
+            ->assertHasNoActionErrors()
             ->assertNoRedirect();
 
         $entered = $firstTab->get('mountedActions.0.data.structured.before.rows.0.measurement');
