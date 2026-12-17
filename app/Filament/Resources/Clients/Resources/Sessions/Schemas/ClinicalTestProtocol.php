@@ -460,9 +460,6 @@ final class ClinicalTestProtocol
                 $livewire->redirect(MedicalSessionResource::getUrl('edit', [
                     'record' => $livewire->getRecord(),
                 ], shouldGuessMissingParameters: true), navigate: false);
-                if (method_exists($livewire, 'skipRender')) {
-                    $livewire->skipRender();
-                }
             });
     }
 
