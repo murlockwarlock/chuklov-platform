@@ -396,7 +396,8 @@ final class ClinicalTestProtocol
                     return;
                 }
 
-                $testResult = self::itemState($component, $livewire);
+                $statePath = self::itemStatePath($component);
+                $testResult = is_string($statePath) ? data_get($livewire, $statePath) : null;
                 if (! is_array($testResult)) {
                     Notification::make()->danger()->title(__('Тест не сохранён'))->body(__('Не удалось определить строку теста. Обновите страницу и повторите действие.'))->send();
 
@@ -429,7 +430,12 @@ final class ClinicalTestProtocol
                     $updatedItem['structured'] = $updatedStructured;
                 }
 
-                $component->state($updatedItem);
+                if (! is_string($statePath)) {
+                    Notification::make()->danger()->title(__('Тест не сохранён'))->body(__('Не удалось определить строку теста. Обновите страницу и повторите действие.'))->send();
+
+                    return;
+                }
+                data_set($livewire, $statePath, $updatedItem);
                 $livewire->persistClinicalTestResults();
                 file_put_contents(storage_path('logs/medical-session-perf.log'), 'medical_session.performance '.json_encode([
                     'phase' => 'edit_action_after_persist',
@@ -448,10 +454,17 @@ final class ClinicalTestProtocol
 
     private static function itemState(SchemaComponent $component, Component $livewire): array
     {
-        $statePath = $component->getContainer()->getStatePath();
+        $statePath = self::itemStatePath($component);
         $state = is_string($statePath) ? data_get($livewire, $statePath) : null;
 
         return is_array($state) ? $state : [];
+    }
+
+    private static function itemStatePath(SchemaComponent $component): ?string
+    {
+        $statePath = $component->getContainer()->getStatePath();
+
+        return is_string($statePath) && $statePath !== '' ? $statePath : null;
     }
 
     public static function counters(): Placeholder
