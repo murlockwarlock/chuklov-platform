@@ -43,6 +43,7 @@ use Filament\Navigation\NavigationGroup;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\FilamentInfoWidget;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 class FilamentFoundationTest extends TestCase
@@ -145,6 +146,16 @@ class FilamentFoundationTest extends TestCase
         self::assertSame(Heroicon::OutlinedCalendarDays, BookingResource::getNavigationIcon());
         self::assertSame(Heroicon::OutlinedClock, WorkSchedule::getNavigationIcon());
         self::assertSame(Heroicon::OutlinedUsers, ClientResource::getNavigationIcon());
+    }
+
+    public function test_livewire_update_route_serializes_database_sessions(): void
+    {
+        $route = Route::getRoutes()->getByName('default-livewire.update');
+
+        self::assertNotNull($route);
+        self::assertSame(60, $route->locksFor());
+        self::assertSame(60, $route->waitsFor());
+        self::assertContains('web', $route->middleware());
     }
 
     public function test_admin_navigation_labels_follow_the_selected_crm_locale(): void

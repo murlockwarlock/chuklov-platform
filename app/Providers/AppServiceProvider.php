@@ -155,8 +155,10 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Ai\AiManager;
+use Livewire\Livewire;
 use LogicException;
 use Psr\Http\Message\RequestInterface;
 
@@ -247,6 +249,12 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->guardAgainstProtectedTestDatabase();
+
+        Livewire::setUpdateRoute(static function (callable $handle, string $path) {
+            return Route::post($path, $handle)
+                ->middleware('web')
+                ->block(60, 60);
+        });
 
         MedicalProfilePain::observe(AnalyticsClassificationSourceObserver::class);
         MedicalSessionPain::observe(AnalyticsClassificationSourceObserver::class);
