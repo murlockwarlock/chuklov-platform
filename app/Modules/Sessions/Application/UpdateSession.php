@@ -77,7 +77,7 @@ final readonly class UpdateSession
 
             if ($command->expectedSnapshot !== null
                 && ! hash_equals($command->expectedSnapshot, $this->snapshotHasher->forSession($existing))) {
-                logger()->info('medical_session_snapshot_conflict', [
+                logger()->warning('medical_session_snapshot_conflict', [
                     'organization_id' => $orgId,
                     'session_id' => (int) $existing->getKey(),
                     'expected_snapshot_length' => strlen($command->expectedSnapshot),

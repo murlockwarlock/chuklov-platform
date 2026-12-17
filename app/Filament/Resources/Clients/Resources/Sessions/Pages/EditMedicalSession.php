@@ -2440,7 +2440,7 @@ class EditMedicalSession extends LocalizedEditRecord
         $state = $formData ?? $this->data;
         $this->data = SessionForm::withStableLineageKeys(is_array($state) ? $state : []);
         if ($formData !== null && $this->clinicalTestRetryReady) {
-            logger()->info('clinical_test_modal_retry_started', [
+            logger()->warning('clinical_test_modal_retry_started', [
                 'organization_id' => (int) $this->session()->organization_id,
                 'session_id' => (int) $this->session()->getKey(),
                 'retry_test_id' => $retryTestId,
@@ -2481,7 +2481,7 @@ class EditMedicalSession extends LocalizedEditRecord
             }
 
             if ($formData !== null && $this->refreshSnapshotForModalRetry($exception, $this->data, $retryTestId)) {
-                logger()->info('clinical_test_modal_retry_conflict', [
+                logger()->warning('clinical_test_modal_retry_conflict', [
                     'organization_id' => (int) $this->session()->organization_id,
                     'session_id' => (int) $this->session()->getKey(),
                     'retry_test_id' => $retryTestId,
