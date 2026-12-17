@@ -374,8 +374,8 @@ final class ClinicalTestProtocol
             ->label(__('Заполнить тест'))
             ->tooltip(__('Открыть структурированные поля теста'))
             ->icon('heroicon-o-pencil-square')
-            ->schema(function (SchemaComponent $component): array {
-                $item = self::itemState($component);
+            ->schema(function (SchemaComponent $component, Component $livewire): array {
+                $item = self::itemState($component, $livewire);
                 $test = self::definition((int) ($item['test_id'] ?? 0));
                 if (! $test instanceof MedicalTestDefinition || ! $test->type() instanceof MedicalTestType) {
                     return self::legacySchema();
@@ -383,7 +383,7 @@ final class ClinicalTestProtocol
 
                 return self::typedSchema($test);
             })
-            ->fillForm(fn (SchemaComponent $component): array => self::itemState($component))
+            ->fillForm(fn (SchemaComponent $component, Component $livewire): array => self::itemState($component, $livewire))
             ->modalHeading(__('Заполнить клинический тест'))
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
@@ -396,7 +396,7 @@ final class ClinicalTestProtocol
                     return;
                 }
 
-                $testResult = self::itemState($component);
+                $testResult = self::itemState($component, $livewire);
                 if (! is_array($testResult)) {
                     Notification::make()->danger()->title(__('Тест не сохранён'))->body(__('Не удалось определить строку теста. Обновите страницу и повторите действие.'))->send();
 
@@ -446,9 +446,10 @@ final class ClinicalTestProtocol
             });
     }
 
-    private static function itemState(SchemaComponent $component): array
+    private static function itemState(SchemaComponent $component, Component $livewire): array
     {
-        $state = $component->getState();
+        $statePath = $component->getContainer()->getStatePath();
+        $state = is_string($statePath) ? data_get($livewire, $statePath) : null;
 
         return is_array($state) ? $state : [];
     }
