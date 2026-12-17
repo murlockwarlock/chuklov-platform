@@ -38,6 +38,7 @@ final readonly class UpdateSession
 
     public function handle(User $actor, MedicalSession $session, UpdateSessionCommand $command, ?Client $expectedClient = null): MedicalSessionData
     {
+        $startedAt = hrtime(true);
         $organization = $this->authorization->authorizeManageSession($actor, $session, $expectedClient);
         $orgId = (int) $organization->getKey();
 
@@ -168,6 +169,7 @@ final readonly class UpdateSession
                 $this->protocolStepWriter->replace($existing, $command->protocolSteps ?? [], $keyVersion);
             }
             if ($command->testResultsProvided) {
+                $testWriterStartedAt = hrtime(true);
                 $existingSessionCauseIds = $command->causesManualOverrideProvided
                     ? ($command->causesManualOverride ? ($command->causeIds ?? []) : [])
                     : ($existing->causes_manual_override ? $existing->causes()->pluck('medical_cause_definitions.id')->all() : []);
@@ -179,6 +181,12 @@ final readonly class UpdateSession
                     $existingSessionCauseIds,
                 );
                 $this->syncTest18SafetyMarker($actor, $existing, $command->testResults ?? []);
+                logger()->info('medical_session.performance', [
+                    'phase' => 'test_writer',
+                    'duration_ms' => round((hrtime(true) - $testWriterStartedAt) / 1_000_000, 1),
+                    'session_id' => (int) $existing->getKey(),
+                    'test_count' => count($command->testResults ?? []),
+                ]);
             } elseif ($command->rootCausesProvided) {
                 $existingSessionCauseIds = $command->causesManualOverrideProvided
                     ? ($command->causesManualOverride ? ($command->causeIds ?? []) : [])
@@ -248,6 +256,12 @@ final readonly class UpdateSession
         });
 
         $this->getSession->invalidate($actor->getKey(), $orgId, $session->getKey());
+        logger()->info('medical_session.performance', [
+            'phase' => 'update_total',
+            'duration_ms' => round((hrtime(true) - $startedAt) / 1_000_000, 1),
+            'session_id' => (int) $session->getKey(),
+            'test_count' => count($command->testResults ?? []),
+        ]);
 
         return $result;
     }

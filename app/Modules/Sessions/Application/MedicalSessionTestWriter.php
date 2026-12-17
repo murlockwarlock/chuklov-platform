@@ -33,6 +33,7 @@ final readonly class MedicalSessionTestWriter
      */
     public function replace(MedicalSession $session, array $tests, array $rootCauses, int $keyVersion, array $sessionCauseIds = []): void
     {
+        $startedAt = hrtime(true);
         $organizationId = (int) $session->organization_id;
         $existing = $session->testResults()->with('causes')->get()->keyBy('medical_test_definition_id');
         $preservedTestIds = $existing->keys()->map(static fn (mixed $id): int => (int) $id)->all();
@@ -89,6 +90,13 @@ final readonly class MedicalSessionTestWriter
         $definitions = $this->testDefinitions($organizationId, $definitionIds);
         $causeCatalog = $this->causeCatalog($organizationId);
         $tagCatalog = $this->tagCatalog($organizationId, $preservedTagIds);
+        logger()->info('medical_session.performance', [
+            'phase' => 'test_writer_prepare',
+            'duration_ms' => round((hrtime(true) - $startedAt) / 1_000_000, 1),
+            'session_id' => (int) $session->getKey(),
+            'existing_count' => $existing->count(),
+            'incoming_count' => count($tests),
+        ]);
         $previousSnapshots = $this->previousTestSnapshots($session);
         $normalizedTests = $this->normalizeTests(
             $organizationId,
@@ -103,6 +111,12 @@ final readonly class MedicalSessionTestWriter
             $tagCatalog,
         );
         $normalizedTests = $this->annotateHistory($normalizedTests, $previousSnapshots);
+        logger()->info('medical_session.performance', [
+            'phase' => 'test_writer_normalize',
+            'duration_ms' => round((hrtime(true) - $startedAt) / 1_000_000, 1),
+            'session_id' => (int) $session->getKey(),
+            'normalized_count' => count($normalizedTests),
+        ]);
         $currentSessionTagIds = $this->tagIdsFromTestResults($normalizedTests);
         $existingRootCauseIds = $session->rootCauses()
             ->whereNotNull('medical_cause_definition_id')
@@ -192,6 +206,13 @@ final readonly class MedicalSessionTestWriter
             $this->persistRootCause($session, $root, $organizationId, $keyVersion);
         }
         $this->clientRootCauseSynchronizer->sync($session, $normalizedRoots, $keyVersion);
+        logger()->info('medical_session.performance', [
+            'phase' => 'test_writer_total',
+            'duration_ms' => round((hrtime(true) - $startedAt) / 1_000_000, 1),
+            'session_id' => (int) $session->getKey(),
+            'normalized_count' => count($normalizedTests),
+            'root_count' => count($normalizedRoots),
+        ]);
     }
 
     /**

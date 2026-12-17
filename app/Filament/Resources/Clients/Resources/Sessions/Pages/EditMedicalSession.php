@@ -2664,7 +2664,14 @@ class EditMedicalSession extends LocalizedEditRecord
         }
 
         try {
+            $startedAt = hrtime(true);
             $updated = app(UpdateSession::class)->handle($actor, $record, $command, $parent);
+            logger()->info('medical_session.performance', [
+                'phase' => 'handle_record_update',
+                'duration_ms' => round((hrtime(true) - $startedAt) / 1_000_000, 1),
+                'session_id' => (int) $record->getKey(),
+                'test_count' => count($command->testResults ?? []),
+            ]);
             $fresh = MedicalSession::query()
                 ->where('organization_id', $updated->organizationId)
                 ->where('id', $updated->id)
