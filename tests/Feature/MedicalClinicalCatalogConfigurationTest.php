@@ -411,6 +411,46 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertSame([$tag->name], array_values($state[0]['structured']['before']['subtests'][0]['rows'][0]['tag_options'] ?? []));
     }
 
+    public function test_problem_tag_import_allows_an_additional_test_34_binding_on_repeat(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        app(SaveMedicalClinicalCatalog::class)->handle(
+            $admin,
+            MedicalStage1BCatalogPreset::definitions(),
+            [],
+            $this->c1ProblemTags(),
+        );
+
+        $csv = "Название категории;Группа;Активна;Порядок;Направление;Глобальный;Привязки\n"
+            .'Дополнительная категория теста 34;Дополнительные наблюдения;да;120;Механические;да;34//'."\n";
+        $file = UploadedFile::fake()->createWithContent('tags.csv', $csv);
+
+        app(ImportMedicalClinicalCatalogCsv::class)->handle($admin, $file, 'problem_tags');
+        app(ImportMedicalClinicalCatalogCsv::class)->handle(
+            $admin,
+            UploadedFile::fake()->createWithContent('tags-repeat.csv', $csv),
+            'problem_tags',
+        );
+
+        $tag = MedicalProblemTag::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('name', 'Дополнительная категория теста 34')
+            ->sole();
+        $configuration = MedicalTestDefinition::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('key', 'medical_test_034')
+            ->sole()
+            ->catalogConfiguration();
+
+        self::assertContains($tag->getKey(), $configuration['tag_ids'] ?? []);
+        self::assertSame([
+            ['tag_id' => $tag->getKey(), 'scope_key' => null],
+        ], array_values(array_filter(
+            $configuration['tag_bindings'] ?? [],
+            static fn (array $binding): bool => (int) ($binding['tag_id'] ?? 0) === (int) $tag->getKey(),
+        )));
+    }
+
     public function test_problem_tag_import_from_xlsx_rolls_back_on_invalid_binding_with_row_number(): void
     {
         [$organization, $admin] = $this->fixture();

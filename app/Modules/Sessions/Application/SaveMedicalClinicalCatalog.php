@@ -1886,7 +1886,18 @@ final readonly class SaveMedicalClinicalCatalog
                 $tagIds = $this->catalogOptionIds($configuration['tag_ids'] ?? []);
                 if ($tagIds !== []) {
                     if (count($tagIds) !== count($expectedFirstCervicalTags)) {
-                        $this->c1ContractError($key, 'tag_ids', 'Выберите все категории теста из существующего справочника.');
+                        $configuredTags = MedicalProblemTag::query()
+                            ->where('organization_id', $organizationId)
+                            ->whereIn('id', $tagIds)
+                            ->get(['id', 'name'])
+                            ->keyBy('id');
+                        if ($configuredTags->count() !== count($tagIds)) {
+                            $this->c1ContractError($key, 'tag_ids', 'В справочнике не хватает одной или нескольких категорий теста.');
+                        }
+                        $configuredNames = $configuredTags->pluck('name')->map(static fn (mixed $name): string => (string) $name)->all();
+                        if (array_diff($expectedFirstCervicalTags, $configuredNames) !== []) {
+                            $this->c1ContractError($key, 'tag_ids', 'Выберите все категории теста из существующего справочника.');
+                        }
                     }
                     $availableTagIds = MedicalProblemTag::query()
                         ->where('organization_id', $organizationId)
