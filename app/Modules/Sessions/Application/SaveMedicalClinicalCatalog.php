@@ -275,6 +275,7 @@ final readonly class SaveMedicalClinicalCatalog
                 ],
             );
         });
+        app(MedicalClinicalCatalog::class)->clearRuntimeCache();
     }
 
     /**
@@ -371,6 +372,7 @@ final readonly class SaveMedicalClinicalCatalog
                 metadata: ['test_count' => $updatedTests, 'binding_count' => count($bindings)],
             );
         });
+        app(MedicalClinicalCatalog::class)->clearRuntimeCache();
     }
 
     /**

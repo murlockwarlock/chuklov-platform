@@ -12,8 +12,17 @@ final readonly class MedicalSessionTagSelection
 
     public function __construct(private MedicalClinicalCatalog $catalog) {}
 
-    /** @return array<string, mixed> */
-    public function normalize(MedicalTestDefinition $test, array $structured, int $organizationId): array
+    /**
+     * @return array<string, mixed>
+     * @param array<int, array{id:int,name:string,is_global:bool,is_active:bool,direction_key:?string}>|null $metadata
+     */
+    public function normalize(
+        MedicalTestDefinition $test,
+        array $structured,
+        int $organizationId,
+        ?array $relatedIds = null,
+        ?array $metadata = null,
+    ): array
     {
         $hasExplicitSelection = $this->hasExplicitSelection($structured);
         $sources = self::sources($structured);
@@ -30,11 +39,11 @@ final readonly class MedicalSessionTagSelection
             ? $sources['common']
             : $nestedIds;
         $configuration = $test->catalogConfiguration();
-        $relatedIds = $this->relatedTagIds($test);
+        $relatedIds ??= $this->relatedTagIds($test);
         if ($relatedIds === [] && is_array($configuration['tag_names'] ?? null)) {
             $relatedIds = $this->catalog->problemTagIdsByNames($organizationId, $configuration['tag_names']);
         }
-        $metadata = $this->catalog->problemTagMetadata($organizationId, $selectedIds);
+        $metadata ??= $this->catalog->problemTagMetadata($organizationId, $selectedIds);
         $relatedSelected = array_values(array_filter(
             $selectedIds,
             static fn (int $id): bool => in_array($id, $relatedIds, true)

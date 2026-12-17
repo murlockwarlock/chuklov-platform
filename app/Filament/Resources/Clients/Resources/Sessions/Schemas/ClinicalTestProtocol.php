@@ -1931,10 +1931,10 @@ final class ClinicalTestProtocol
             return null;
         }
 
-        return MedicalTestDefinition::query()
-            ->where('organization_id', app(OrganizationContext::class)->id())
-            ->whereKey($id)
-            ->first();
+        return app(MedicalClinicalCatalog::class)->testDefinition(
+            app(OrganizationContext::class)->id(),
+            $id,
+        );
     }
 
     /** @param array<string, mixed> $state */

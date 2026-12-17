@@ -38,12 +38,32 @@ final readonly class MedicalSessionTestWriter
         $preservedTestIds = $existing->keys()->map(static fn (mixed $id): int => (int) $id)->all();
         $preservedTagIds = [];
         $preservedTagSelection = [];
+        $preservedStructuredPayloads = [];
+        $preservedPriorityRegions = [];
+        $preservedNewCauseIds = [];
         foreach ($existing as $definitionId => $result) {
             $structuredPayload = $this->decryptStructuredPayload($session, $result);
+            $preservedStructuredPayloads[(int) $definitionId] = $structuredPayload;
             $preservedTagIds[(int) $definitionId] = $this->structuredTagIds($structuredPayload);
             $preservedTagSelection[(int) $definitionId] = $structuredPayload === null
                 ? []
                 : $this->tagSelection->selectionMetadata($structuredPayload);
+            $preservedPriorityRegions[(int) $definitionId] = $this->decryptListPayload(
+                $session,
+                $result->priority_regions,
+                $result->priority_regions_key_version === null
+                    ? (int) $session->encryption_key_version
+                    : (int) $result->priority_regions_key_version,
+                'regions',
+            );
+            $preservedNewCauseIds[(int) $definitionId] = $this->decryptIntListPayload(
+                $session,
+                $result->new_cause_ids,
+                $result->new_cause_ids_key_version === null
+                    ? (int) $session->encryption_key_version
+                    : (int) $result->new_cause_ids_key_version,
+                'cause_ids',
+            );
         }
         $preservedValueIds = $existing
             ->flatMap(static fn (MedicalSessionTestResult $result): array => [$result->before_value_id, $result->after_value_id])
@@ -58,6 +78,17 @@ final readonly class MedicalSessionTestWriter
             ->unique()
             ->values()
             ->all();
+        $definitionIds = collect($tests)
+            ->filter(static fn (mixed $test): bool => is_array($test))
+            ->map(static fn (array $test): int => (int) ($test['test_id'] ?? 0))
+            ->merge($preservedTestIds)
+            ->filter(static fn (int $id): bool => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+        $definitions = $this->testDefinitions($organizationId, $definitionIds);
+        $causeCatalog = $this->causeCatalog($organizationId);
+        $tagCatalog = $this->tagCatalog($organizationId, $preservedTagIds);
         $previousSnapshots = $this->previousTestSnapshots($session);
         $normalizedTests = $this->normalizeTests(
             $organizationId,
@@ -67,6 +98,9 @@ final readonly class MedicalSessionTestWriter
             $preservedCauseIds,
             $preservedTagIds,
             $preservedTagSelection,
+            $definitions,
+            $causeCatalog,
+            $tagCatalog,
         );
         $normalizedTests = $this->annotateHistory($normalizedTests, $previousSnapshots);
         $currentSessionTagIds = $this->tagIdsFromTestResults($normalizedTests);
@@ -87,7 +121,7 @@ final readonly class MedicalSessionTestWriter
         $availableRootCauseIds = array_values(array_unique([
             ...$testCauseIds,
             ...$existingRootCauseIds,
-            ...$this->activeCauseIds($organizationId),
+            ...$this->activeCauseIds($organizationId, $causeCatalog),
             ...collect($sessionCauseIds)->map(static fn (mixed $id): int => (int) $id)->filter(static fn (int $id): bool => $id > 0)->all(),
         ]));
         $availableRootTagIds = array_values(array_unique([
@@ -105,6 +139,18 @@ final readonly class MedicalSessionTestWriter
         foreach ($normalizedTests as $test) {
             $definitionId = $test['test_id'];
             $result = $existing->get($definitionId) ?? new MedicalSessionTestResult;
+            if ($result->exists && $this->testResultMatches(
+                $result,
+                $test,
+                $preservedStructuredPayloads[$definitionId] ?? null,
+                $preservedPriorityRegions[$definitionId] ?? [],
+                $preservedNewCauseIds[$definitionId] ?? [],
+                $keyVersion,
+            )) {
+                $kept[] = (int) $result->getKey();
+
+                continue;
+            }
             $result->forceFill([
                 'organization_id' => $organizationId,
                 'client_id' => $session->client_id,
@@ -210,9 +256,23 @@ final readonly class MedicalSessionTestWriter
      * @param  array<int, int>  $preservedCauseIds
      * @param  array<int, list<int>>  $preservedTagIds
      * @param  array<int, array{tag_selection_mirror_ids:list<int>,tag_selection_legacy_nested_ids:list<int>>>  $preservedTagSelection
+     * @param  Collection<int, MedicalTestDefinition>  $definitions
+     * @param  Collection<int, MedicalCauseDefinition>  $causeCatalog
+     * @param  array{active_ids:list<int>,global_ids:list<int>,historical_ids:list<int>,ids_by_name:array<string,list<int>>,metadata:array<int,array{id:int,name:string,is_global:bool,is_active:bool,direction_key:?string}>}  $tagCatalog
      * @return array<int, array{test_id:int,before_value_id:int|null,after_value_id:int|null,cause_ids:array<int, int>,structured_payload:array<string,mixed>|null,before_violation_count:int,after_violation_count:int,review_again:bool,is_priority:bool,priority_regions:array<int,string>,is_stabilized:bool,is_complex_case:bool,new_cause_ids:array<int,int> }>
      */
-    private function normalizeTests(int $organizationId, array $tests, array $preservedTestIds, array $preservedValueIds, array $preservedCauseIds, array $preservedTagIds, array $preservedTagSelection): array
+    private function normalizeTests(
+        int $organizationId,
+        array $tests,
+        array $preservedTestIds,
+        array $preservedValueIds,
+        array $preservedCauseIds,
+        array $preservedTagIds,
+        array $preservedTagSelection,
+        Collection $definitions,
+        Collection $causeCatalog,
+        array $tagCatalog,
+    ): array
     {
         $normalized = [];
         $seen = [];
@@ -224,7 +284,7 @@ final readonly class MedicalSessionTestWriter
             if ($testId <= 0 || isset($seen[$testId])) {
                 throw ValidationException::withMessages(['test_results' => 'Каждый тест можно добавить только один раз.']);
             }
-            $definition = MedicalTestDefinition::query()->where('organization_id', $organizationId)->whereKey($testId)->first();
+            $definition = $definitions->get($testId);
             if ($definition === null || (! $definition->is_active && ! in_array($testId, $preservedTestIds, true))) {
                 throw ValidationException::withMessages(['test_results' => 'Выбранный тест недоступен.']);
             }
@@ -237,6 +297,7 @@ final readonly class MedicalSessionTestWriter
                 $preservedCauseIds,
                 $preservedTagIds[$testId] ?? [],
                 $preservedTagSelection[$testId] ?? [],
+                $tagCatalog,
             );
             $causeIds = collect(is_array($raw['cause_ids'] ?? null) ? $raw['cause_ids'] : [])
                 ->map(static fn (mixed $id): int => (int) $id)
@@ -262,10 +323,10 @@ final readonly class MedicalSessionTestWriter
             if ($causeIds !== [] && ! $hasStructuredViolation && ! ($before !== null && $before->is_abnormal) && ! ($after !== null && $after->is_abnormal)) {
                 throw ValidationException::withMessages(['test_results' => 'Причины можно указать только для теста с отклонением.']);
             }
-            $causes = $causeIds === [] ? collect() : MedicalCauseDefinition::query()
-                ->where('organization_id', $organizationId)
-                ->whereIn('id', $causeIds)
-                ->get(['id', 'is_active', 'moderation_status', 'merged_into_id']);
+            $causes = collect($causeIds)
+                ->map(fn (int $causeId): ?MedicalCauseDefinition => $causeCatalog->get($causeId))
+                ->filter(static fn (?MedicalCauseDefinition $cause): bool => $cause instanceof MedicalCauseDefinition)
+                ->values();
             if ($causes->count() !== count($causeIds) || $causes->contains(static fn (MedicalCauseDefinition $cause): bool => (
                 ! $cause->is_active
                 || $cause->moderation_status !== MedicalCauseDefinition::MODERATION_ACTIVE
@@ -300,18 +361,130 @@ final readonly class MedicalSessionTestWriter
         return $normalized;
     }
 
-    /** @return list<int> */
-    private function activeCauseIds(int $organizationId): array
+    /**
+     * @param list<int> $testIds
+     * @return Collection<int, MedicalTestDefinition>
+     */
+    private function testDefinitions(int $organizationId, array $testIds): Collection
     {
-        $ids = MedicalCauseDefinition::query()
+        if ($testIds === []) {
+            return new Collection;
+        }
+
+        return MedicalTestDefinition::query()
             ->where('organization_id', $organizationId)
-            ->where('is_active', true)
-            ->where('moderation_status', MedicalCauseDefinition::MODERATION_ACTIVE)
-            ->whereNull('merged_into_id')
-            ->pluck('id')
+            ->whereIn('id', $testIds)
+            ->with(['values', 'causeLinks'])
+            ->get()
+            ->keyBy('id');
+    }
+
+    /** @return Collection<int, MedicalCauseDefinition> */
+    private function causeCatalog(int $organizationId): Collection
+    {
+        return MedicalCauseDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->get(['id', 'is_active', 'moderation_status', 'merged_into_id'])
+            ->keyBy('id');
+    }
+
+    /**
+     * @param array<int, list<int>> $preservedTagIds
+     * @return array{active_ids:list<int>,global_ids:list<int>,historical_ids:list<int>,ids_by_name:array<string,list<int>>,metadata:array<int,array{id:int,name:string,is_global:bool,is_active:bool,direction_key:?string}>}
+     */
+    private function tagCatalog(int $organizationId, array $preservedTagIds): array
+    {
+        $historicalIds = collect($preservedTagIds)
+            ->flatten()
             ->map(static fn (mixed $id): int => (int) $id)
+            ->filter(static fn (int $id): bool => $id > 0)
+            ->unique()
             ->values()
             ->all();
+        $tags = MedicalProblemTag::query()
+            ->where('organization_id', $organizationId)
+            ->get(['id', 'name', 'is_global', 'is_active', 'direction_key']);
+        $activeIds = $tags
+            ->filter(static fn (MedicalProblemTag $tag): bool => (bool) $tag->is_active)
+            ->map(static fn (MedicalProblemTag $tag): int => (int) $tag->getKey())
+            ->values()
+            ->all();
+        $globalIds = $tags
+            ->filter(static fn (MedicalProblemTag $tag): bool => (bool) $tag->is_active && (bool) $tag->is_global)
+            ->map(static fn (MedicalProblemTag $tag): int => (int) $tag->getKey())
+            ->values()
+            ->all();
+        $idsByName = [];
+        $metadata = [];
+        foreach ($tags as $tag) {
+            $tagId = (int) $tag->getKey();
+            $name = (string) $tag->name;
+            $idsByName[$name][] = $tagId;
+            $metadata[$tagId] = [
+                'id' => $tagId,
+                'name' => $name,
+                'is_global' => (bool) $tag->is_global,
+                'is_active' => (bool) $tag->is_active,
+                'direction_key' => $tag->direction_key === null ? null : (string) $tag->direction_key,
+            ];
+        }
+
+        return [
+            'active_ids' => $activeIds,
+            'global_ids' => $globalIds,
+            'historical_ids' => array_values(array_intersect($historicalIds, array_keys($metadata))),
+            'ids_by_name' => $idsByName,
+            'metadata' => $metadata,
+        ];
+    }
+
+    /** @param array<string, list<int>> $idsByName
+     * @return list<int>
+     */
+    private function relatedTagIds(MedicalTestDefinition $definition, array $idsByName): array
+    {
+        $relatedIds = $this->tagSelection->relatedTagIds($definition);
+        if ($relatedIds !== []) {
+            return $relatedIds;
+        }
+
+        $configuration = $definition->catalogConfiguration();
+        $tagNames = is_array($configuration['tag_names'] ?? null) ? $configuration['tag_names'] : [];
+        $relatedIds = [];
+        foreach ($tagNames as $tagName) {
+            $name = trim((string) $tagName);
+            if ($name !== '') {
+                $relatedIds = [...$relatedIds, ...($idsByName[$name] ?? [])];
+            }
+        }
+
+        return array_values(array_unique($relatedIds));
+    }
+
+    /** @param Collection<int, MedicalCauseDefinition>|null $catalog
+     * @return list<int>
+     */
+    private function activeCauseIds(int $organizationId, ?Collection $catalog = null): array
+    {
+        $ids = $catalog instanceof Collection
+            ? $catalog
+                ->filter(static fn (MedicalCauseDefinition $cause): bool => (
+                    (bool) $cause->is_active
+                    && $cause->moderation_status === MedicalCauseDefinition::MODERATION_ACTIVE
+                    && $cause->merged_into_id === null
+                ))
+                ->map(static fn (MedicalCauseDefinition $cause): int => (int) $cause->getKey())
+                ->values()
+                ->all()
+            : MedicalCauseDefinition::query()
+                ->where('organization_id', $organizationId)
+                ->where('is_active', true)
+                ->where('moderation_status', MedicalCauseDefinition::MODERATION_ACTIVE)
+                ->whereNull('merged_into_id')
+                ->pluck('id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->values()
+                ->all();
 
         /** @var list<int> $ids */
         return $ids;
@@ -399,6 +572,75 @@ final readonly class MedicalSessionTestWriter
         return is_array($decoded) ? $decoded : null;
     }
 
+    /** @return list<string> */
+    private function decryptListPayload(MedicalSession $session, mixed $encrypted, int $keyVersion, string $key): array
+    {
+        if ($encrypted === null) {
+            return [];
+        }
+        $decoded = json_decode((string) $this->encryptor->decryptField(
+            (int) $session->organization_id,
+            $encrypted,
+            $keyVersion,
+        ), true, 12);
+
+        return is_array($decoded) ? $this->stringList($decoded[$key] ?? []) : [];
+    }
+
+    /** @return list<int> */
+    private function decryptIntListPayload(MedicalSession $session, mixed $encrypted, int $keyVersion, string $key): array
+    {
+        if ($encrypted === null) {
+            return [];
+        }
+        $decoded = json_decode((string) $this->encryptor->decryptField(
+            (int) $session->organization_id,
+            $encrypted,
+            $keyVersion,
+        ), true, 12);
+
+        return is_array($decoded) ? $this->positiveIds($decoded[$key] ?? []) : [];
+    }
+
+    /**
+     * @param array<string,mixed>|null $preservedStructuredPayload
+     * @param list<string> $preservedPriorityRegions
+     * @param list<int> $preservedNewCauseIds
+     */
+    private function testResultMatches(
+        MedicalSessionTestResult $result,
+        array $test,
+        ?array $preservedStructuredPayload,
+        array $preservedPriorityRegions,
+        array $preservedNewCauseIds,
+        int $keyVersion,
+    ): bool {
+        $existingCauseIds = $result->causes
+            ->pluck('id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
+        $expectedCauseIds = array_values(array_map('intval', $test['cause_ids']));
+        sort($existingCauseIds);
+        sort($expectedCauseIds);
+
+        return (int) $result->before_value_id === (int) ($test['before_value_id'] ?? 0)
+            && (int) $result->after_value_id === (int) ($test['after_value_id'] ?? 0)
+            && $existingCauseIds === $expectedCauseIds
+            && $preservedStructuredPayload == $test['structured_payload']
+            && ($test['structured_payload'] === null || (int) $result->structured_payload_key_version === $keyVersion)
+            && (bool) $result->review_again === (bool) $test['review_again']
+            && (bool) $result->is_priority === (bool) $test['is_priority']
+            && $preservedPriorityRegions === $test['priority_regions']
+            && ($test['priority_regions'] === [] || (int) $result->priority_regions_key_version === $keyVersion)
+            && (int) $result->before_violation_count === (int) $test['before_violation_count']
+            && (int) $result->after_violation_count === (int) $test['after_violation_count']
+            && (bool) $result->is_stabilized === (bool) $test['is_stabilized']
+            && (bool) $result->is_complex_case === (bool) $test['is_complex_case']
+            && $preservedNewCauseIds === array_values(array_map('intval', $test['new_cause_ids']))
+            && ($test['new_cause_ids'] === [] || (int) $result->new_cause_ids_key_version === $keyVersion);
+    }
+
     /** @param array<int, mixed> $testResults
      * @return list<int>
      */
@@ -445,9 +687,18 @@ final readonly class MedicalSessionTestWriter
      * @param  array<int, int>  $preservedCauseIds
      * @param  list<int>  $preservedTagIds
      * @param  array{tag_selection_mirror_ids?:list<int>,tag_selection_legacy_nested_ids?:list<int>}  $preservedTagSelection
+     * @param  array{active_ids:list<int>,global_ids:list<int>,historical_ids:list<int>,ids_by_name:array<string,list<int>>,metadata:array<int,array{id:int,name:string,is_global:bool,is_active:bool,direction_key:?string}>}  $tagCatalog
      * @return array<string, mixed>|null
      */
-    private function structuredPayload(int $organizationId, MedicalTestDefinition $definition, array $raw, array $preservedCauseIds = [], array $preservedTagIds = [], array $preservedTagSelection = []): ?array
+    private function structuredPayload(
+        int $organizationId,
+        MedicalTestDefinition $definition,
+        array $raw,
+        array $preservedCauseIds = [],
+        array $preservedTagIds = [],
+        array $preservedTagSelection = [],
+        ?array $tagCatalog = null,
+    ): ?array
     {
         $hasPayload = array_key_exists('structured', $raw) || array_key_exists('structured_payload', $raw);
         if (! $hasPayload) {
@@ -476,8 +727,16 @@ final readonly class MedicalSessionTestWriter
         $before = $this->structuredPhase($input['before'] ?? null);
         $after = $this->structuredPhase($input['after'] ?? null);
         $configuration = $definition->catalogConfiguration();
-        $this->validateTagSelections($organizationId, $configuration, $input, $preservedTagIds);
-        $normalizedTagState = $this->tagSelection->normalize($definition, $input, $organizationId);
+        $tagCatalog ??= [];
+        $this->validateTagSelections($organizationId, $configuration, $input, $preservedTagIds, $tagCatalog);
+        $relatedTagIds = $this->relatedTagIds($definition, $tagCatalog['ids_by_name'] ?? []);
+        $normalizedTagState = $this->tagSelection->normalize(
+            $definition,
+            $input,
+            $organizationId,
+            $relatedTagIds,
+            $tagCatalog['metadata'] ?? null,
+        );
         $tagIds = $this->positiveIds($normalizedTagState['tag_ids'] ?? []);
         $globalTagIds = $this->positiveIds($normalizedTagState['global_tag_ids'] ?? []);
         $staffMedicationNote = $this->staffMedicationNote($configuration, $input['staff_medication_note'] ?? null);
@@ -669,58 +928,64 @@ final readonly class MedicalSessionTestWriter
     /** @param array<string,mixed> $configuration
      * @param array<string,mixed> $input
      * @param list<int> $preservedTagIds
+     * @param array{active_ids:list<int>,global_ids:list<int>,historical_ids:list<int>,ids_by_name:array<string,list<int>>,metadata:array<int,array{id:int,name:string,is_global:bool,is_active:bool,direction_key:?string}>}|null $tagCatalog
      */
-    private function validateTagSelections(int $organizationId, array $configuration, array $input, array $preservedTagIds = []): void
+    private function validateTagSelections(int $organizationId, array $configuration, array $input, array $preservedTagIds = [], ?array $tagCatalog = null): void
     {
         $tagSelectionEnabled = $this->tagSelectionEnabled($configuration);
         $configuredIds = $this->positiveIds($configuration['tag_ids'] ?? []);
-        $activeDirectoryIds = MedicalProblemTag::query()
-            ->where('organization_id', $organizationId)
-            ->where('is_active', true)
-            ->pluck('id')
-            ->map(static fn (mixed $id): int => (int) $id)
-            ->all();
+        $activeDirectoryIds = $tagCatalog['active_ids'] ?? null;
+        if (! is_array($activeDirectoryIds)) {
+            $activeDirectoryIds = MedicalProblemTag::query()
+                ->where('organization_id', $organizationId)
+                ->where('is_active', true)
+                ->pluck('id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->all();
+        }
         $nestedAllowedIds = [];
         if ($tagSelectionEnabled && ($configuration['tag_source'] ?? null) === 'problem_tags') {
             if ($configuredIds !== []) {
-                $nestedAllowedIds = MedicalProblemTag::query()
-                    ->where('organization_id', $organizationId)
-                    ->where('is_active', true)
-                    ->whereIn('id', $configuredIds)
-                    ->pluck('id')
-                    ->map(static fn (mixed $id): int => (int) $id)
-                    ->all();
+                $nestedAllowedIds = array_values(array_intersect($configuredIds, $activeDirectoryIds));
             } else {
                 $tagNames = is_array($configuration['tag_names'] ?? null)
                     ? array_values(array_filter(array_map(static fn (mixed $name): string => trim((string) $name), $configuration['tag_names'])))
                     : [];
                 if ($tagNames !== []) {
-                    $nestedAllowedIds = MedicalProblemTag::query()
-                        ->where('organization_id', $organizationId)
-                        ->where('is_active', true)
-                        ->whereIn('name', $tagNames)
-                        ->pluck('id')
-                        ->map(static fn (mixed $id): int => (int) $id)
-                        ->all();
+                    $idsByName = $tagCatalog['ids_by_name'] ?? [];
+                    foreach ($tagNames as $tagName) {
+                        $nestedAllowedIds = [
+                            ...$nestedAllowedIds,
+                            ...array_intersect($idsByName[$tagName] ?? [], $activeDirectoryIds),
+                        ];
+                    }
                 }
             }
         } elseif ($tagSelectionEnabled) {
             $nestedAllowedIds = $activeDirectoryIds;
         }
 
-        $historicalAllowedIds = MedicalProblemTag::query()
-            ->where('organization_id', $organizationId)
-            ->whereIn('id', $this->positiveIds($preservedTagIds))
-            ->pluck('id')
-            ->map(static fn (mixed $id): int => (int) $id)
-            ->all();
-        $globalIds = MedicalProblemTag::query()
-            ->where('organization_id', $organizationId)
-            ->where('is_active', true)
-            ->where('is_global', true)
-            ->pluck('id')
-            ->map(static fn (mixed $id): int => (int) $id)
-            ->all();
+        $historicalAllowedIds = isset($tagCatalog['historical_ids'])
+            ? array_values(array_intersect($tagCatalog['historical_ids'], $this->positiveIds($preservedTagIds)))
+            : null;
+        if ($historicalAllowedIds === null) {
+            $historicalAllowedIds = MedicalProblemTag::query()
+                ->where('organization_id', $organizationId)
+                ->whereIn('id', $this->positiveIds($preservedTagIds))
+                ->pluck('id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->all();
+        }
+        $globalIds = $tagCatalog['global_ids'] ?? null;
+        if (! is_array($globalIds)) {
+            $globalIds = MedicalProblemTag::query()
+                ->where('organization_id', $organizationId)
+                ->where('is_active', true)
+                ->where('is_global', true)
+                ->pluck('id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->all();
+        }
         $nestedAllowedIds = array_values(array_unique([...$nestedAllowedIds, ...$globalIds, ...$historicalAllowedIds]));
         $topLevelAllowedIds = array_values(array_unique([...$activeDirectoryIds, ...$historicalAllowedIds]));
 
@@ -1106,10 +1371,17 @@ final readonly class MedicalSessionTestWriter
             return;
         }
 
-        $links = $definition->causeLinks()
-            ->where('organization_id', $organizationId)
-            ->where('is_active', true)
-            ->get(['medical_cause_definition_id', 'scope_key']);
+        $links = $definition->relationLoaded('causeLinks')
+            ? $definition->causeLinks
+                ->filter(static fn ($link): bool => (
+                    (int) $link->organization_id === $organizationId
+                    && (bool) $link->is_active
+                ))
+                ->values()
+            : $definition->causeLinks()
+                ->where('organization_id', $organizationId)
+                ->where('is_active', true)
+                ->get(['medical_cause_definition_id', 'scope_key']);
         if ($links->isEmpty()) {
             if ($definition->type() !== null && array_diff($causeIds, $preservedCauseIds) !== []) {
                 throw ValidationException::withMessages(['test_results' => 'Для этого теста причины ещё не настроены.']);
@@ -1352,11 +1624,16 @@ final readonly class MedicalSessionTestWriter
         if ($valueId === null || $valueId === '') {
             return null;
         }
-        $value = MedicalTestValue::query()
-            ->where('organization_id', $organizationId)
-            ->where('medical_test_definition_id', $definition->getKey())
-            ->whereKey((int) $valueId)
-            ->first();
+        $value = $definition->relationLoaded('values')
+            ? $definition->values->first(static fn (MedicalTestValue $candidate): bool => (
+                (int) $candidate->organization_id === $organizationId
+                && (int) $candidate->getKey() === (int) $valueId
+            ))
+            : MedicalTestValue::query()
+                ->where('organization_id', $organizationId)
+                ->where('medical_test_definition_id', $definition->getKey())
+                ->whereKey((int) $valueId)
+                ->first();
         if ($value === null || (! $value->is_active && ! in_array((int) $value->getKey(), $preservedValueIds, true))) {
             throw ValidationException::withMessages(['test_results' => 'Выбранное значение теста недоступно.']);
         }
