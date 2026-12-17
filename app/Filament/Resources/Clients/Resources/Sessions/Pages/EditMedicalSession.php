@@ -125,6 +125,9 @@ class EditMedicalSession extends LocalizedEditRecord
     #[Locked]
     public bool $autosaveReady = false;
 
+    #[Locked]
+    public bool $clinicalTestRetryReady = false;
+
     protected bool $autosaveInProgress = false;
 
     protected function getHeaderActions(): array
@@ -2436,6 +2439,9 @@ class EditMedicalSession extends LocalizedEditRecord
 
         $state = $formData ?? $this->data;
         $this->data = SessionForm::withStableLineageKeys(is_array($state) ? $state : []);
+        if ($formData !== null && $this->clinicalTestRetryReady) {
+            $this->data['expected_snapshot'] = null;
+        }
         $this->autosaveInProgress = true;
         try {
             if ($formData === null) {
@@ -2443,6 +2449,7 @@ class EditMedicalSession extends LocalizedEditRecord
             } else {
                 $this->handleRecordUpdate($this->getRecord(), $this->data);
             }
+            $this->clinicalTestRetryReady = false;
             Notification::make()->success()->title(__('Изменения сохранены'))->send();
             return true;
         } catch (ValidationException $exception) {
@@ -2499,6 +2506,7 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->data = $freshData;
         $this->form->fill($freshData);
         $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
+        $this->clinicalTestRetryReady = true;
 
         return true;
     }
