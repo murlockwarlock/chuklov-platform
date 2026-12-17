@@ -2453,6 +2453,17 @@ class EditMedicalSession extends LocalizedEditRecord
                 return $retryResult;
             }
 
+            if ($formData !== null && $this->refreshSnapshotForModalRetry($exception)) {
+                Notification::make()
+                    ->danger()
+                    ->title(__('Изменения не сохранены'))
+                    ->body(__('Сеанс изменился в другой вкладке, поэтому данные не сохранены. Введённые значения остались в форме. Проверьте актуальные данные и нажмите «Сохранить тест» ещё раз.'))
+                    ->persistent()
+                    ->send();
+
+                return false;
+            }
+
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($exception->errors())->flatten()->first())->send();
             return false;
         } catch (Throwable $exception) {
@@ -2466,6 +2477,27 @@ class EditMedicalSession extends LocalizedEditRecord
         } finally {
             $this->autosaveInProgress = false;
         }
+    }
+
+    private function refreshSnapshotForModalRetry(ValidationException $exception): bool
+    {
+        if (! $this->isSnapshotConflict($exception)) {
+            return false;
+        }
+
+        $fresh = MedicalSession::query()
+            ->where('organization_id', $this->session()->organization_id)
+            ->whereKey($this->session()->getKey())
+            ->first();
+        if ($fresh === null) {
+            return false;
+        }
+
+        $this->record = $fresh;
+        $this->form->model($fresh);
+        $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
+
+        return true;
     }
 
     private function retryAutosaveAfterSnapshotConflict(

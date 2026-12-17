@@ -1068,6 +1068,12 @@ final class SessionCockpitTest extends TestCase
         self::assertNotNull($reloaded);
         self::assertSame('Изменение из второй вкладки', $reloaded->result);
         self::assertNull($reloaded->testResults[0]->structuredPayload['before']['rows'][0]['measurement'] ?? null);
+
+        $firstTab->callMountedFormComponentAction();
+
+        $reloadedAfterRetry = app(GetSession::class)->handle($admin, $session->fresh(), $client);
+        self::assertNotNull($reloadedAfterRetry);
+        self::assertSame(12, $reloadedAfterRetry->testResults[0]->structuredPayload['before']['rows'][0]['measurement'] ?? null);
     }
 
     public function test_filament_tag_state_dehydrates_after_repeater_item_selection_changes(): void
