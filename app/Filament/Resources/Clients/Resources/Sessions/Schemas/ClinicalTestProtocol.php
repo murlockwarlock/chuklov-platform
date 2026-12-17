@@ -202,7 +202,7 @@ final class ClinicalTestProtocol
                         ->modalDescription(__('В протокол добавится пустой тест. Специалист заполнит и подтвердит его результат отдельно.'))
                         ->modalSubmitActionLabel(__('Добавить тест'))
                         ->visible(fn (): bool => self::suggestionList($readProvider) !== [])
-                        ->action(function (array $data, Get $get, Set $set, Component $livewire) use ($readProvider): void {
+                        ->action(function (Action $action, array $data, Get $get, Set $set, Component $livewire) use ($readProvider): void {
                             $suggestions = self::suggestionList($readProvider);
                             $targetTestId = (int) ($data['suggested_test_id'] ?? ($suggestions[0]->targetTestId ?? 0));
                             $suggestion = collect($suggestions)->first(static fn (MedicalSpecializedTestSuggestionData $item): bool => $item->targetTestId === $targetTestId);
@@ -219,8 +219,10 @@ final class ClinicalTestProtocol
                                 return;
                             }
                             $set('test_results', $next);
-                            if ($livewire instanceof EditMedicalSession) {
-                                $livewire->persistClinicalTestResults();
+                            if ($livewire instanceof EditMedicalSession && ! $livewire->persistClinicalTestResults()) {
+                                $action->halt();
+
+                                return;
                             }
                             Notification::make()
                                 ->success()
@@ -387,25 +389,13 @@ final class ClinicalTestProtocol
             ->modalHeading(__('Заполнить клинический тест'))
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
-            ->action(function (array $data, array $arguments, Repeater $component, Component $livewire): void {
+            ->action(function (Action $action, array $data, array $arguments, Repeater $component, Component $livewire): void {
                 if (! $livewire instanceof EditMedicalSession) {
                     return;
                 }
 
-                $testResults = $component->getState();
-                if (! is_array($testResults)) {
-                    return;
-                }
-
                 $itemKey = (string) ($arguments['item'] ?? '');
-                if (! is_array($testResults[$itemKey] ?? null)) {
-                    $testId = (int) ($data['test_id'] ?? 0);
-                    $itemKey = (string) collect($testResults)
-                        ->keys()
-                        ->first(static fn (string|int $key): bool => is_array($testResults[$key] ?? null)
-                            && (int) ($testResults[$key]['test_id'] ?? 0) === $testId);
-                }
-                $testResult = $testResults[$itemKey] ?? null;
+                $testResult = $itemKey !== '' ? $component->getRawItemState($itemKey) : null;
                 if (! is_array($testResult)) {
                     Notification::make()->danger()->title(__('Тест не сохранён'))->body(__('Не удалось определить строку теста. Обновите страницу и повторите действие.'))->send();
 
@@ -418,9 +408,17 @@ final class ClinicalTestProtocol
                         $updatedItem[$key] = $value;
                     }
                 }
+                $rawActionData = $action->getRawData();
                 if (is_array($data['structured'] ?? null)) {
                     $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
-                    $updatedStructured = array_replace($currentStructured, $data['structured']);
+                    $actionStructured = $data['structured'];
+                    if (is_array($rawActionData['structured'] ?? null)) {
+                        $actionStructured = self::mergeMissingStructuredValues(
+                            $actionStructured,
+                            $rawActionData['structured'],
+                        );
+                    }
+                    $updatedStructured = array_replace_recursive($currentStructured, $actionStructured);
                     foreach ([
                         'tag_ids',
                         'global_tag_ids',
@@ -438,20 +436,35 @@ final class ClinicalTestProtocol
                     $updatedItem['structured'] = $updatedStructured;
                 }
 
+                $statePath = $component->getStatePath();
+                if (! is_string($statePath) || $statePath === '' || $itemKey === '') {
+                    Notification::make()->danger()->title(__('Тест не сохранён'))->body(__('Не удалось определить строку теста. Обновите страницу и повторите действие.'))->send();
+
+                    return;
+                }
+                $formData = is_array($livewire->data) ? $livewire->data : [];
+                $testResults = is_array($formData['test_results'] ?? null) ? $formData['test_results'] : [];
                 $testResults[$itemKey] = $updatedItem;
-                $component->state($testResults);
-                $livewire->persistClinicalTestResults();
+                $formData['test_results'] = $testResults;
+                $livewire->data = $formData;
+                if (! $livewire->persistClinicalTestResults(
+                    formData: $formData,
+                    retryTestId: (int) ($updatedItem['test_id'] ?? 0),
+                )) {
+                    $action->halt();
+
+                    return;
+                }
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
+                $livewire->data = [];
+                $livewire->unmountAction(cancelParentActions: false);
                 $livewire->redirect(MedicalSessionResource::getUrl('edit', [
                     'record' => $livewire->getRecord(),
                 ], shouldGuessMissingParameters: true), navigate: false);
             });
     }
 
-    /**
-     * @param  array<string, mixed>  $arguments
-     * @return array<string, mixed>
-     */
+    /** @param array<string, mixed> $arguments */
     private static function itemState(Repeater $component, array $arguments): array
     {
         $itemKey = (string) ($arguments['item'] ?? '');
@@ -459,9 +472,32 @@ final class ClinicalTestProtocol
             return [];
         }
 
-        $state = $component->getState();
+        $state = $component->getRawItemState($itemKey);
 
-        return is_array($state[$itemKey] ?? null) ? $state[$itemKey] : [];
+        return is_array($state) ? $state : [];
+    }
+
+    private static function mergeMissingStructuredValues(array $validated, array $raw): array
+    {
+        foreach ($raw as $key => $rawValue) {
+            if (! array_key_exists($key, $validated)) {
+                $validated[$key] = $rawValue;
+
+                continue;
+            }
+
+            if (is_array($validated[$key]) && is_array($rawValue)) {
+                $validated[$key] = self::mergeMissingStructuredValues($validated[$key], $rawValue);
+
+                continue;
+            }
+
+            if ($validated[$key] === null && $rawValue !== null) {
+                $validated[$key] = $rawValue;
+            }
+        }
+
+        return $validated;
     }
 
     public static function counters(): Placeholder
@@ -1931,10 +1967,10 @@ final class ClinicalTestProtocol
             return null;
         }
 
-        return MedicalTestDefinition::query()
-            ->where('organization_id', app(OrganizationContext::class)->id())
-            ->whereKey($id)
-            ->first();
+        return app(MedicalClinicalCatalog::class)->testDefinition(
+            app(OrganizationContext::class)->id(),
+            $id,
+        );
     }
 
     /** @param array<string, mixed> $state */

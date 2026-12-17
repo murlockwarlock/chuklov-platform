@@ -10,6 +10,15 @@ use Illuminate\Database\Eloquent\Collection;
 
 final class MedicalClinicalCatalog
 {
+    /** @var array<string, Collection<int, MedicalTestDefinition>> */
+    private array $testProtocolRowsCache = [];
+
+    /** @var array<string, MedicalTestDefinition|null> */
+    private array $testDefinitionCache = [];
+
+    /** @var array<string, mixed> */
+    private array $optionsCache = [];
+
     /** @var array<string, string> */
     private const array TestTypeLabels = [
         'T1' => 'Индекс и тонус',
@@ -211,7 +220,16 @@ final class MedicalClinicalCatalog
      */
     public function problemTagIdOptions(int $organizationId, array $names = [], array $ids = []): array
     {
-        return MedicalProblemTag::query()
+        $names = array_values(array_unique(array_filter(array_map(static fn (mixed $name): string => trim((string) $name), $names))));
+        $ids = $this->positiveIds($ids);
+        sort($names);
+        sort($ids);
+        $cacheKey = $this->cacheKey('problem-tag-id-options', $organizationId, $names, $ids);
+        if (array_key_exists($cacheKey, $this->optionsCache)) {
+            return $this->optionsCache[$cacheKey];
+        }
+
+        return $this->optionsCache[$cacheKey] = MedicalProblemTag::query()
             ->where('organization_id', $organizationId)
             ->where('is_active', true)
             ->when($ids !== [], fn ($query) => $query->whereIn('id', $ids))
@@ -227,8 +245,13 @@ final class MedicalClinicalCatalog
     public function problemTagDirectoryOptions(int $organizationId, array $selectedIds = []): array
     {
         $selectedIds = $this->positiveIds($selectedIds);
+        sort($selectedIds);
+        $cacheKey = $this->cacheKey('problem-tag-directory-options', $organizationId, $selectedIds);
+        if (array_key_exists($cacheKey, $this->optionsCache)) {
+            return $this->optionsCache[$cacheKey];
+        }
 
-        return MedicalProblemTag::query()
+        return $this->optionsCache[$cacheKey] = MedicalProblemTag::query()
             ->where('organization_id', $organizationId)
             ->where(function ($query) use ($selectedIds): void {
                 $query->where('is_active', true);
@@ -257,12 +280,19 @@ final class MedicalClinicalCatalog
         $configuredIds = $this->positiveIds($configuredIds);
         $selectedIds = $this->positiveIds($selectedIds);
         $configuredNames = array_values(array_filter(array_map(static fn (mixed $name): string => trim((string) $name), $configuredNames)));
+        sort($configuredIds);
+        sort($selectedIds);
+        sort($configuredNames);
 
         if ($configuredIds === [] && $configuredNames === []) {
             return [];
         }
+        $cacheKey = $this->cacheKey('problem-tag-options-for-test', $organizationId, $configuredIds, $configuredNames, $selectedIds);
+        if (array_key_exists($cacheKey, $this->optionsCache)) {
+            return $this->optionsCache[$cacheKey];
+        }
 
-        return MedicalProblemTag::query()
+        return $this->optionsCache[$cacheKey] = MedicalProblemTag::query()
             ->where('organization_id', $organizationId)
             ->where('is_global', false)
             ->where(function ($query) use ($configuredIds, $configuredNames, $selectedIds): void {
@@ -296,8 +326,13 @@ final class MedicalClinicalCatalog
     public function globalProblemTagOptions(int $organizationId, array $selectedIds = []): array
     {
         $selectedIds = $this->positiveIds($selectedIds);
+        sort($selectedIds);
+        $cacheKey = $this->cacheKey('global-problem-tag-options', $organizationId, $selectedIds);
+        if (array_key_exists($cacheKey, $this->optionsCache)) {
+            return $this->optionsCache[$cacheKey];
+        }
 
-        return MedicalProblemTag::query()
+        return $this->optionsCache[$cacheKey] = MedicalProblemTag::query()
             ->where('organization_id', $organizationId)
             ->where('is_global', true)
             ->where(function ($query) use ($selectedIds): void {
@@ -321,8 +356,13 @@ final class MedicalClinicalCatalog
     {
         $selectedIds = $this->positiveIds($selectedIds);
         $search = trim($search);
+        sort($selectedIds);
+        $cacheKey = $this->cacheKey('problem-tag-search-options', $organizationId, $search, $selectedIds);
+        if (array_key_exists($cacheKey, $this->optionsCache)) {
+            return $this->optionsCache[$cacheKey];
+        }
 
-        return MedicalProblemTag::query()
+        return $this->optionsCache[$cacheKey] = MedicalProblemTag::query()
             ->where('organization_id', $organizationId)
             ->where(function ($query) use ($selectedIds): void {
                 $query->where('is_active', true);
@@ -356,8 +396,13 @@ final class MedicalClinicalCatalog
         if ($ids === []) {
             return [];
         }
+        sort($ids);
+        $cacheKey = $this->cacheKey('problem-tag-options-for-ids', $organizationId, $ids);
+        if (array_key_exists($cacheKey, $this->optionsCache)) {
+            return $this->optionsCache[$cacheKey];
+        }
 
-        return MedicalProblemTag::query()
+        return $this->optionsCache[$cacheKey] = MedicalProblemTag::query()
             ->where('organization_id', $organizationId)
             ->whereIn('id', $ids)
             ->get(['id', 'name', 'group_name', 'is_active', 'is_global', 'direction_key'])
@@ -370,9 +415,16 @@ final class MedicalClinicalCatalog
     /** @return array<int, array{id:int,name:string,is_global:bool,is_active:bool,direction_key:?string}> */
     public function problemTagMetadata(int $organizationId, array $ids): array
     {
-        return MedicalProblemTag::query()
+        $ids = $this->positiveIds($ids);
+        sort($ids);
+        $cacheKey = $this->cacheKey('problem-tag-metadata', $organizationId, $ids);
+        if (array_key_exists($cacheKey, $this->optionsCache)) {
+            return $this->optionsCache[$cacheKey];
+        }
+
+        return $this->optionsCache[$cacheKey] = MedicalProblemTag::query()
             ->where('organization_id', $organizationId)
-            ->whereIn('id', $this->positiveIds($ids))
+            ->whereIn('id', $ids)
             ->get(['id', 'name', 'is_global', 'is_active', 'direction_key'])
             ->mapWithKeys(static fn (MedicalProblemTag $tag): array => [(int) $tag->getKey() => [
                 'id' => (int) $tag->getKey(),
@@ -391,8 +443,14 @@ final class MedicalClinicalCatalog
         if ($names === []) {
             return [];
         }
+        $names = array_values(array_unique($names));
+        sort($names);
+        $cacheKey = $this->cacheKey('problem-tag-ids-by-names', $organizationId, $names);
+        if (array_key_exists($cacheKey, $this->optionsCache)) {
+            return $this->optionsCache[$cacheKey];
+        }
 
-        return MedicalProblemTag::query()
+        return $this->optionsCache[$cacheKey] = MedicalProblemTag::query()
             ->where('organization_id', $organizationId)
             ->whereIn('name', $names)
             ->pluck('id')
@@ -425,7 +483,14 @@ final class MedicalClinicalCatalog
      */
     public function testProtocolRows(int $organizationId, array $selectedTestIds = []): Collection
     {
-        return MedicalTestDefinition::query()
+        $selectedTestIds = $this->positiveIds($selectedTestIds);
+        sort($selectedTestIds);
+        $cacheKey = $this->cacheKey('test-protocol-rows', $organizationId, $selectedTestIds);
+        if (array_key_exists($cacheKey, $this->testProtocolRowsCache)) {
+            return $this->testProtocolRowsCache[$cacheKey];
+        }
+
+        $rows = MedicalTestDefinition::query()
             ->where('organization_id', $organizationId)
             ->when($selectedTestIds === [], fn ($query) => $query->where('is_active', true))
             ->when($selectedTestIds !== [], fn ($query) => $query->whereIn('id', $selectedTestIds))
@@ -445,6 +510,37 @@ final class MedicalClinicalCatalog
                 'default_in_session',
                 'is_active',
             ]);
+
+        foreach ($rows as $row) {
+            $this->testDefinitionCache[$this->cacheKey('test-definition', $organizationId, (int) $row->getKey())] = $row;
+        }
+
+        return $this->testProtocolRowsCache[$cacheKey] = $rows;
+    }
+
+    public function testDefinition(int $organizationId, int $testId): ?MedicalTestDefinition
+    {
+        if ($testId < 1) {
+            return null;
+        }
+
+        $cacheKey = $this->cacheKey('test-definition', $organizationId, $testId);
+        if (array_key_exists($cacheKey, $this->testDefinitionCache)) {
+            return $this->testDefinitionCache[$cacheKey];
+        }
+
+        return $this->testDefinitionCache[$cacheKey] = MedicalTestDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->whereKey($testId)
+            ->with(['values', 'causeLinks'])
+            ->first();
+    }
+
+    public function clearRuntimeCache(): void
+    {
+        $this->testProtocolRowsCache = [];
+        $this->testDefinitionCache = [];
+        $this->optionsCache = [];
     }
 
     /** @param array<int, mixed> $results
@@ -561,7 +657,12 @@ final class MedicalClinicalCatalog
     /** @return array<int, string> */
     public function valueOptions(int $organizationId, int $testId): array
     {
-        return MedicalTestValue::query()
+        $cacheKey = $this->cacheKey('value-options', $organizationId, $testId);
+        if (array_key_exists($cacheKey, $this->optionsCache)) {
+            return $this->optionsCache[$cacheKey];
+        }
+
+        return $this->optionsCache[$cacheKey] = MedicalTestValue::query()
             ->where('organization_id', $organizationId)
             ->where('medical_test_definition_id', $testId)
             ->where('is_active', true)
@@ -579,10 +680,16 @@ final class MedicalClinicalCatalog
      */
     public function valueOptionsForSelection(int $organizationId, int $testId, array $selectedValueIds): array
     {
-        $options = $this->valueOptions($organizationId, $testId);
         $ids = array_values(array_unique(array_map(static fn (mixed $id): int => (int) $id, $selectedValueIds)));
+        sort($ids);
+        $cacheKey = $this->cacheKey('value-options-for-selection', $organizationId, $testId, $ids);
+        if (array_key_exists($cacheKey, $this->optionsCache)) {
+            return $this->optionsCache[$cacheKey];
+        }
+
+        $options = $this->valueOptions($organizationId, $testId);
         if ($testId < 1 || $ids === []) {
-            return $options;
+            return $this->optionsCache[$cacheKey] = $options;
         }
 
         MedicalTestValue::query()
@@ -597,13 +704,18 @@ final class MedicalClinicalCatalog
                 $options[(int) $value->getKey()] = $value->label.($value->is_abnormal ? ' · '.__('нарушение') : '').' ('.__('неактивно').')';
             });
 
-        return $options;
+        return $this->optionsCache[$cacheKey] = $options;
     }
 
     /** @return array<int, string> */
     public function causeOptions(int $organizationId): array
     {
-        return MedicalCauseDefinition::query()
+        $cacheKey = $this->cacheKey('cause-options', $organizationId);
+        if (array_key_exists($cacheKey, $this->optionsCache)) {
+            return $this->optionsCache[$cacheKey];
+        }
+
+        return $this->optionsCache[$cacheKey] = MedicalCauseDefinition::query()
             ->where('organization_id', $organizationId)
             ->where('is_active', true)
             ->where('moderation_status', MedicalCauseDefinition::MODERATION_ACTIVE)
@@ -624,10 +736,16 @@ final class MedicalClinicalCatalog
      */
     public function causeOptionsForSelection(int $organizationId, array $selectedCauseIds): array
     {
-        $options = $this->causeOptions($organizationId);
         $ids = array_values(array_unique(array_map(static fn (mixed $id): int => (int) $id, $selectedCauseIds)));
+        sort($ids);
+        $cacheKey = $this->cacheKey('cause-options-for-selection', $organizationId, $ids);
+        if (array_key_exists($cacheKey, $this->optionsCache)) {
+            return $this->optionsCache[$cacheKey];
+        }
+
+        $options = $this->causeOptions($organizationId);
         if ($ids === []) {
-            return $options;
+            return $this->optionsCache[$cacheKey] = $options;
         }
 
         MedicalCauseDefinition::query()
@@ -652,7 +770,7 @@ final class MedicalClinicalCatalog
                 $options[(int) $cause->getKey()] = $label.' ('.$status.')';
             });
 
-        return $options;
+        return $this->optionsCache[$cacheKey] = $options;
     }
 
     private function testLabel(MedicalTestDefinition $test): string
@@ -701,5 +819,10 @@ final class MedicalClinicalCatalog
             array_map(static fn (mixed $id): int => is_numeric($id) ? (int) $id : 0, $value),
             static fn (int $id): bool => $id > 0,
         )));
+    }
+
+    private function cacheKey(string $prefix, mixed ...$parts): string
+    {
+        return $prefix.':'.serialize($parts);
     }
 }

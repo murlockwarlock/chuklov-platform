@@ -93,6 +93,7 @@ use App\Modules\Scenarios\Application\SurveyAvailableConditionEvaluator;
 use App\Modules\Scenarios\Application\SurveyProgressAvailableConditionEvaluator;
 use App\Modules\Scenarios\Domain\Contracts\NotificationTemplateMediaStorageInterface;
 use App\Modules\Scenarios\Domain\Contracts\NotificationTemplateRenderer;
+use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Scenarios\Domain\Contracts\ScenarioRecipientResolver;
 use App\Modules\Scenarios\Infrastructure\Storage\FilesystemNotificationTemplateMediaStorage;
 use App\Modules\Scheduling\Domain\Contracts\BookingVideoMeetingLifecycle;
@@ -177,6 +178,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(ClientPortalContext::class);
         $this->app->scoped(GetMedicalProfile::class);
         $this->app->scoped(GetSession::class);
+        $this->app->scoped(MedicalClinicalCatalog::class);
         $this->app->bind(EmailVerificationCodeSender::class, LaravelEmailVerificationCodeSender::class);
         $this->app->bind(MessagingChannel::class, TelegramMessagingChannel::class);
         $this->app->bind(VideoMeetingProvider::class, ZoomVideoMeetingProvider::class);
