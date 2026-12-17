@@ -436,7 +436,7 @@ final class ClinicalTestProtocol
                     return;
                 }
                 data_set($livewire, $statePath, $updatedItem);
-                $livewire->persistClinicalTestResults();
+                $livewire->persistClinicalTestResults(formData: $livewire->data);
                 file_put_contents(storage_path('logs/medical-session-perf.log'), 'medical_session.performance '.json_encode([
                     'phase' => 'edit_action_after_persist',
                     'observed_at' => microtime(true),
