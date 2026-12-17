@@ -413,9 +413,12 @@ final class ClinicalTestProtocol
                     $actionStructured = $data['structured'];
                     $rawActionData = $action->getRawData();
                     if (is_array($rawActionData['structured'] ?? null)) {
-                        $actionStructured = $rawActionData['structured'];
+                        $actionStructured = self::mergeMissingStructuredValues(
+                            $actionStructured,
+                            $rawActionData['structured'],
+                        );
                     }
-                    $updatedStructured = array_replace($currentStructured, $actionStructured);
+                    $updatedStructured = array_replace_recursive($currentStructured, $actionStructured);
                     foreach ([
                         'tag_ids',
                         'global_tag_ids',
@@ -474,6 +477,29 @@ final class ClinicalTestProtocol
         $state = $component->getRawItemState($itemKey);
 
         return is_array($state) ? $state : [];
+    }
+
+    private static function mergeMissingStructuredValues(array $validated, array $raw): array
+    {
+        foreach ($raw as $key => $rawValue) {
+            if (! array_key_exists($key, $validated)) {
+                $validated[$key] = $rawValue;
+
+                continue;
+            }
+
+            if (is_array($validated[$key]) && is_array($rawValue)) {
+                $validated[$key] = self::mergeMissingStructuredValues($validated[$key], $rawValue);
+
+                continue;
+            }
+
+            if ($validated[$key] === null && $rawValue !== null) {
+                $validated[$key] = $rawValue;
+            }
+        }
+
+        return $validated;
     }
 
     public static function counters(): Placeholder
