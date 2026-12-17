@@ -1069,7 +1069,9 @@ final class SessionCockpitTest extends TestCase
             ->filter(static fn (mixed $row): bool => is_array($row))
             ->map(static fn (array $row): array => [
                 (int) ($row['test_id'] ?? 0),
-                data_get($row, 'structured.before.rows.0.measurement'),
+                is_numeric(data_get($row, 'structured.before.rows.0.measurement'))
+                    ? (int) data_get($row, 'structured.before.rows.0.measurement')
+                    : data_get($row, 'structured.before.rows.0.measurement'),
             ])
             ->values()
             ->all();
