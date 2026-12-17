@@ -202,7 +202,7 @@ final class ClinicalTestProtocol
                         ->modalDescription(__('В протокол добавится пустой тест. Специалист заполнит и подтвердит его результат отдельно.'))
                         ->modalSubmitActionLabel(__('Добавить тест'))
                         ->visible(fn (): bool => self::suggestionList($readProvider) !== [])
-                        ->action(function (array $data, Get $get, Set $set, Component $livewire) use ($readProvider): void {
+                        ->action(function (Action $action, array $data, Get $get, Set $set, Component $livewire) use ($readProvider): void {
                             $suggestions = self::suggestionList($readProvider);
                             $targetTestId = (int) ($data['suggested_test_id'] ?? ($suggestions[0]->targetTestId ?? 0));
                             $suggestion = collect($suggestions)->first(static fn (MedicalSpecializedTestSuggestionData $item): bool => $item->targetTestId === $targetTestId);
@@ -219,8 +219,10 @@ final class ClinicalTestProtocol
                                 return;
                             }
                             $set('test_results', $next);
-                            if ($livewire instanceof EditMedicalSession) {
-                                $livewire->persistClinicalTestResults();
+                            if ($livewire instanceof EditMedicalSession && ! $livewire->persistClinicalTestResults()) {
+                                $action->halt();
+
+                                return;
                             }
                             Notification::make()
                                 ->success()

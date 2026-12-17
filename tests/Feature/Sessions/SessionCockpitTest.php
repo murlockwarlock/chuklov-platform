@@ -1056,7 +1056,9 @@ final class SessionCockpitTest extends TestCase
             app(GetSession::class)->handle($admin, $session->fresh(), $client)?->result,
         );
 
-        $firstTab->callMountedFormComponentAction();
+        $firstTab
+            ->callMountedFormComponentAction()
+            ->assertNoRedirect();
 
         $entered = $firstTab->get('mountedActions.0.data.structured.before.rows.0.measurement');
         self::assertSame(12, (int) $entered);
@@ -1205,24 +1207,12 @@ final class SessionCockpitTest extends TestCase
             ->callMountedFormComponentAction()
             ->assertHasNoActionErrors();
 
-        $updated = collect(array_values($component->get('data.test_results') ?? []))
-            ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
-
-        self::assertIsArray($updated);
-        self::assertSame(
-            [],
-            $updated['structured']['hypothesis_keys'] ?? null,
-        );
-        self::assertSame(
-            'no',
-            $updated['structured']['before']['rows'][0]['answer'] ?? null,
-        );
-
         $component->call('save', false, false)->assertHasNoErrors();
 
         $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
         self::assertNotNull($reloaded);
         self::assertSame([], $reloaded->testResults[0]->structuredPayload['hypothesis_keys'] ?? null);
+        self::assertSame('no', $reloaded->testResults[0]->structuredPayload['before']['rows'][0]['answer'] ?? null);
     }
 
     public function test_filament_state_restores_configured_direction_rows_after_empty_payload_reload(): void
