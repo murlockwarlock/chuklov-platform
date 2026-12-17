@@ -1083,6 +1083,7 @@ final class SessionCockpitTest extends TestCase
         self::assertNull($reloaded->testResults[0]->structuredPayload['before']['rows'][0]['measurement'] ?? null);
 
         $firstTab->callMountedFormComponentAction();
+        self::assertSame([], $firstTab->get('mountedActions'));
 
         $reloadedAfterRetry = app(GetSession::class)->handle($admin, $session->fresh(), $client);
         self::assertNotNull($reloadedAfterRetry);
