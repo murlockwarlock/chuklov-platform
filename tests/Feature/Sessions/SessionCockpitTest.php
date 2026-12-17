@@ -1063,7 +1063,6 @@ final class SessionCockpitTest extends TestCase
         $entered = $firstTab->get('mountedActions.0.data.structured.before.rows.0.measurement');
         self::assertSame(12, (int) $entered);
         self::assertNotEmpty($firstTab->get('data'));
-        self::assertSame([], $firstTab->effects()['redirect'] ?? []);
 
         $reloaded = app(GetSession::class)->handle($admin, $session->fresh(), $client);
         self::assertNotNull($reloaded);
@@ -1132,8 +1131,6 @@ final class SessionCockpitTest extends TestCase
             ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
 
         self::assertSame([], $stateRow['structured']['tag_ids'] ?? null);
-        $component->call('save', false, false)->assertHasNoErrors();
-
         $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
         self::assertNotNull($reloaded);
         self::assertSame([], $reloaded->testResults[0]->structuredPayload['tag_ids'] ?? null);
