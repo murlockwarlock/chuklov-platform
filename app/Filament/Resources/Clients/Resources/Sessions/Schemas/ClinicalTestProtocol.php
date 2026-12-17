@@ -266,7 +266,12 @@ final class ClinicalTestProtocol
             return null;
         }
 
-        return self::stateFor([...$current, ['test_id' => $testId]]);
+        $added = self::stateFor([['test_id' => $testId]]);
+        if ($added === []) {
+            return null;
+        }
+
+        return [...$current, $added[0]];
     }
 
     private static function suggestionButtonLabel(mixed $value): string
