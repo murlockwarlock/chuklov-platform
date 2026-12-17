@@ -2558,6 +2558,7 @@ class EditMedicalSession extends LocalizedEditRecord
         $freshData = SessionForm::withStableLineageKeys($this->mutateFormDataBeforeFill([]));
         $freshData = $this->mergeModalTestIntoFreshData($freshData, $formData, $retryTestId);
         $this->data = $freshData;
+        $this->form->fill($freshData);
         $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
         $this->clinicalTestRetryReady = true;
 
