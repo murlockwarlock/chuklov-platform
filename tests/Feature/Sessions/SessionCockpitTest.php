@@ -1131,6 +1131,8 @@ final class SessionCockpitTest extends TestCase
             ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
 
         self::assertSame([], $stateRow['structured']['tag_ids'] ?? null);
+        $component->call('save', false, false)->assertHasNoErrors();
+
         $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
         self::assertNotNull($reloaded);
         self::assertSame([], $reloaded->testResults[0]->structuredPayload['tag_ids'] ?? null);
@@ -1204,15 +1206,9 @@ final class SessionCockpitTest extends TestCase
             ->callMountedFormComponentAction()
             ->assertHasNoActionErrors();
 
-        $component->call('save', false, false)->assertHasNoErrors();
-
         $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
         self::assertNotNull($reloaded);
-        self::assertSame(
-            [],
-            $reloaded->testResults[0]->structuredPayload['hypothesis_keys'] ?? null,
-            json_encode($reloaded->testResults[0]->structuredPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        );
+        self::assertSame([], $reloaded->testResults[0]->structuredPayload['hypothesis_keys'] ?? null);
         self::assertSame('no', $reloaded->testResults[0]->structuredPayload['before']['rows'][0]['answer'] ?? null);
     }
 
