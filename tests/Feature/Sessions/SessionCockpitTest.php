@@ -1062,6 +1062,8 @@ final class SessionCockpitTest extends TestCase
 
         $entered = $firstTab->get('mountedActions.0.data.structured.before.rows.0.measurement');
         self::assertSame(12, (int) $entered);
+        self::assertSame(12, (int) data_get($firstTab->get('data.test_results'), $itemKey.'.structured.before.rows.0.measurement'));
+        self::assertTrue($firstTab->get('clinicalTestRetryReady'));
         self::assertNotEmpty($firstTab->get('data'));
 
         $reloaded = app(GetSession::class)->handle($admin, $session->fresh(), $client);
