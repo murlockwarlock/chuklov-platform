@@ -2511,6 +2511,7 @@ class EditMedicalSession extends LocalizedEditRecord
                     'session_id' => (int) $this->session()->getKey(),
                     'retry_test_id' => $retryTestId,
                     'error_keys' => array_keys($exception->errors()),
+                    'first_error' => mb_substr((string) collect($exception->errors())->flatten()->first(), 0, 160),
                 ]);
             }
 
