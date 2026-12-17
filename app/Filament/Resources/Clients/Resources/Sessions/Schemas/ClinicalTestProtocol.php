@@ -387,13 +387,12 @@ final class ClinicalTestProtocol
             ->modalHeading(__('Заполнить клинический тест'))
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
-            ->action(function (array $data, array $arguments, Component $livewire): void {
+            ->action(function (array $data, array $arguments, Repeater $component, Component $livewire): void {
                 if (! $livewire instanceof EditMedicalSession) {
                     return;
                 }
 
-                $formState = $livewire->form->getState();
-                $testResults = $formState['test_results'] ?? null;
+                $testResults = $component->getState();
                 if (! is_array($testResults)) {
                     return;
                 }
@@ -440,10 +439,12 @@ final class ClinicalTestProtocol
                 }
 
                 $testResults[$itemKey] = $updatedItem;
-                $formState['test_results'] = $testResults;
-                $livewire->form->fill($formState);
-                $livewire->persistClinicalTestResults(formData: $formState);
+                $component->state($testResults);
+                $livewire->persistClinicalTestResults();
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
+                $livewire->redirect(MedicalSessionResource::getUrl('edit', [
+                    'record' => $livewire->getRecord(),
+                ], shouldGuessMissingParameters: true), navigate: false);
             });
     }
 
