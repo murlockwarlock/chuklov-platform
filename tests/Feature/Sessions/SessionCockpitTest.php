@@ -1045,8 +1045,12 @@ final class SessionCockpitTest extends TestCase
         $itemKey = (string) $itemKey;
         $firstTab->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => $itemKey]);
         self::assertIsArray($firstTab->get('mountedActions.0.data.structured'));
-        $firstTab->set('mountedActions.0.data.structured.before.rows.0.measurement', 12);
-        $firstTab->set('mountedActions.0.data.structured.before.rows.0.unit', 'cm');
+        $actionRows = $firstTab->get('mountedActions.0.data.structured.before.rows');
+        self::assertIsArray($actionRows);
+        $actionRowKey = array_key_first($actionRows);
+        self::assertNotNull($actionRowKey);
+        $firstTab->set("mountedActions.0.data.structured.before.rows.{$actionRowKey}.measurement", 12);
+        $firstTab->set("mountedActions.0.data.structured.before.rows.{$actionRowKey}.unit", 'cm');
 
         $secondTab->set('data.result', 'Изменение из второй вкладки');
         self::assertSame(
@@ -1059,7 +1063,7 @@ final class SessionCockpitTest extends TestCase
             ->assertHasNoActionErrors()
             ->assertNoRedirect();
 
-        $entered = $firstTab->get('mountedActions.0.data.structured.before.rows.0.measurement');
+        $entered = $firstTab->get("mountedActions.0.data.structured.before.rows.{$actionRowKey}.measurement");
         self::assertSame(12, (int) $entered);
         $parentTestState = collect(array_values($firstTab->get('data.test_results') ?? []))
             ->filter(static fn (mixed $row): bool => is_array($row))
