@@ -1062,7 +1062,15 @@ final class SessionCockpitTest extends TestCase
 
         $entered = $firstTab->get('mountedActions.0.data.structured.before.rows.0.measurement');
         self::assertSame(12, (int) $entered);
-        self::assertSame(12, (int) data_get($firstTab->get('data.test_results'), $itemKey.'.structured.before.rows.0.measurement'));
+        $parentTestState = collect(array_values($firstTab->get('data.test_results') ?? []))
+            ->filter(static fn (mixed $row): bool => is_array($row))
+            ->map(static fn (array $row): array => [
+                (int) ($row['test_id'] ?? 0),
+                data_get($row, 'structured.before.rows.0.measurement'),
+            ])
+            ->values()
+            ->all();
+        self::assertSame([[(int) $definition->getKey(), 12]], $parentTestState);
         self::assertTrue($firstTab->get('clinicalTestRetryReady'));
         self::assertNotEmpty($firstTab->get('data'));
 
