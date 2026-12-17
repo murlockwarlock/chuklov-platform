@@ -250,7 +250,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->guardAgainstProtectedTestDatabase();
 
-        Livewire::setUpdateRoute(static function (callable $handle, string $path) {
+        Livewire::setUpdateRoute(static function ($handle, string $path) {
             return Route::post($path, $handle)
                 ->middleware('web')
                 ->block(60, 60);
