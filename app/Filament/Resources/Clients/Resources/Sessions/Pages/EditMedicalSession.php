@@ -2428,10 +2428,10 @@ class EditMedicalSession extends LocalizedEditRecord
     }
 
     /** @param array<string, mixed>|null $formData */
-    public function persistClinicalTestResults(?string $changedKey = null, mixed $changedValue = null, ?array $formData = null): void
+    public function persistClinicalTestResults(?string $changedKey = null, mixed $changedValue = null, ?array $formData = null): bool
     {
         if (! $this->autosaveReady || $this->autosaveInProgress) {
-            return;
+            return false;
         }
 
         $state = $formData ?? $this->data;
@@ -2444,12 +2444,17 @@ class EditMedicalSession extends LocalizedEditRecord
                 $this->handleRecordUpdate($this->getRecord(), $this->data);
             }
             Notification::make()->success()->title(__('Изменения сохранены'))->send();
+            return true;
         } catch (ValidationException $exception) {
-            if ($this->retryAutosaveAfterSnapshotConflict($exception, $changedKey, $changedValue)) {
-                return;
+            $retryResult = $formData === null
+                ? $this->retryAutosaveAfterSnapshotConflict($exception, $changedKey, $changedValue)
+                : null;
+            if ($retryResult !== null) {
+                return $retryResult;
             }
 
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($exception->errors())->flatten()->first())->send();
+            return false;
         } catch (Throwable $exception) {
             $mapped = $this->unexpectedAutosaveFailure($exception, $this->data, [
                 'organization_id' => app(OrganizationContext::class)->id(),
@@ -2457,6 +2462,7 @@ class EditMedicalSession extends LocalizedEditRecord
                 'entity_id' => (int) $this->session()->getKey(),
             ]);
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($mapped->errors())->flatten()->first())->send();
+            return false;
         } finally {
             $this->autosaveInProgress = false;
         }
@@ -2466,9 +2472,9 @@ class EditMedicalSession extends LocalizedEditRecord
         ValidationException $exception,
         ?string $changedKey,
         mixed $changedValue,
-    ): bool {
-        if (! $this->isSnapshotConflict($exception)) {
-            return false;
+    ): ?bool {
+        if (! $this->isSnapshotConflict($exception) || $changedKey === null) {
+            return null;
         }
 
         $fresh = MedicalSession::query()
@@ -2476,7 +2482,7 @@ class EditMedicalSession extends LocalizedEditRecord
             ->whereKey($this->session()->getKey())
             ->first();
         if ($fresh === null) {
-            return false;
+            return null;
         }
 
         $this->record = $fresh;
@@ -2494,6 +2500,7 @@ class EditMedicalSession extends LocalizedEditRecord
             Notification::make()->success()->title(__('Изменения сохранены'))->send();
         } catch (ValidationException $retryException) {
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($retryException->errors())->flatten()->first())->send();
+            return false;
         } catch (Throwable $retryException) {
             $mapped = $this->unexpectedAutosaveFailure($retryException, $this->data, [
                 'organization_id' => app(OrganizationContext::class)->id(),
@@ -2501,6 +2508,7 @@ class EditMedicalSession extends LocalizedEditRecord
                 'entity_id' => (int) $this->session()->getKey(),
             ]);
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($mapped->errors())->flatten()->first())->send();
+            return false;
         }
 
         return true;
