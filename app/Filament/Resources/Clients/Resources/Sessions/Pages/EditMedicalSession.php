@@ -2434,29 +2434,12 @@ class EditMedicalSession extends LocalizedEditRecord
     public function persistClinicalTestResults(?string $changedKey = null, mixed $changedValue = null, ?array $formData = null, ?int $retryTestId = null): bool
     {
         if (! $this->autosaveReady || $this->autosaveInProgress) {
-            if ($formData !== null) {
-                logger()->warning('clinical_test_modal_retry_not_started', [
-                    'organization_id' => (int) $this->session()->organization_id,
-                    'session_id' => (int) $this->session()->getKey(),
-                    'autosave_ready' => $this->autosaveReady,
-                    'autosave_in_progress' => $this->autosaveInProgress,
-                ]);
-            }
-
             return false;
         }
 
         $state = $formData ?? $this->data;
         $this->data = SessionForm::withStableLineageKeys(is_array($state) ? $state : []);
         if ($formData !== null && $this->clinicalTestRetryReady) {
-            logger()->warning('clinical_test_modal_retry_started', [
-                'organization_id' => (int) $this->session()->organization_id,
-                'session_id' => (int) $this->session()->getKey(),
-                'retry_test_id' => $retryTestId,
-                'has_expected_snapshot' => is_string($this->data['expected_snapshot'] ?? null),
-                'expected_snapshot_is_null' => array_key_exists('expected_snapshot', $this->data)
-                    && $this->data['expected_snapshot'] === null,
-            ]);
             $fresh = MedicalSession::query()
                 ->where('organization_id', $this->session()->organization_id)
                 ->whereKey($this->session()->getKey())
@@ -2490,11 +2473,6 @@ class EditMedicalSession extends LocalizedEditRecord
             }
 
             if ($formData !== null && $this->refreshSnapshotForModalRetry($exception, $this->data, $retryTestId)) {
-                logger()->warning('clinical_test_modal_retry_conflict', [
-                    'organization_id' => (int) $this->session()->organization_id,
-                    'session_id' => (int) $this->session()->getKey(),
-                    'retry_test_id' => $retryTestId,
-                ]);
                 Notification::make()
                     ->danger()
                     ->title(__('Изменения не сохранены'))
@@ -2505,28 +2483,9 @@ class EditMedicalSession extends LocalizedEditRecord
                 return false;
             }
 
-            if ($formData !== null && $this->clinicalTestRetryReady) {
-                logger()->warning('clinical_test_modal_retry_validation_failure', [
-                    'organization_id' => (int) $this->session()->organization_id,
-                    'session_id' => (int) $this->session()->getKey(),
-                    'retry_test_id' => $retryTestId,
-                    'error_keys' => array_keys($exception->errors()),
-                    'first_error' => mb_substr((string) collect($exception->errors())->flatten()->first(), 0, 160),
-                ]);
-            }
-
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($exception->errors())->flatten()->first())->send();
             return false;
         } catch (Throwable $exception) {
-            if ($formData !== null && $this->clinicalTestRetryReady) {
-                logger()->warning('clinical_test_modal_retry_throwable_failure', [
-                    'organization_id' => (int) $this->session()->organization_id,
-                    'session_id' => (int) $this->session()->getKey(),
-                    'retry_test_id' => $retryTestId,
-                    'exception' => $exception::class,
-                ]);
-            }
-
             $mapped = $this->unexpectedAutosaveFailure($exception, $this->data, [
                 'organization_id' => app(OrganizationContext::class)->id(),
                 'actor_user_id' => $this->actor()->getKey(),
@@ -2557,11 +2516,6 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->form->model($fresh);
         $freshData = SessionForm::withStableLineageKeys($this->mutateFormDataBeforeFill([]));
         $freshData = $this->mergeModalTestIntoFreshData($freshData, $formData, $retryTestId);
-        logger()->warning('clinical_test_modal_retry_state_diagnostic', [
-            'retry_test_id' => $retryTestId,
-            'input_measurement_present' => collect($formData['test_results'] ?? [])->contains(static fn (mixed $row): bool => is_numeric(data_get($row, 'structured.before.rows.0.measurement'))),
-            'fresh_measurement_present' => collect($freshData['test_results'] ?? [])->contains(static fn (mixed $row): bool => is_numeric(data_get($row, 'structured.before.rows.0.measurement'))),
-        ]);
         $this->data = $freshData;
         $this->form->fill($freshData);
         $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);

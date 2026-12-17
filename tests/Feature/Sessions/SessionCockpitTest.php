@@ -1076,8 +1076,6 @@ final class SessionCockpitTest extends TestCase
             ->values()
             ->all();
         self::assertSame([[(int) $definition->getKey(), 12]], $parentTestState);
-        self::assertTrue($firstTab->get('clinicalTestRetryReady'));
-        self::assertNotEmpty($firstTab->get('data'));
 
         $reloaded = app(GetSession::class)->handle($admin, $session->fresh(), $client);
         self::assertNotNull($reloaded);

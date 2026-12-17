@@ -77,11 +77,6 @@ final readonly class UpdateSession
 
             if ($command->expectedSnapshot !== null
                 && ! hash_equals($command->expectedSnapshot, $this->snapshotHasher->forSession($existing))) {
-                logger()->warning('medical_session_snapshot_conflict', [
-                    'organization_id' => $orgId,
-                    'session_id' => (int) $existing->getKey(),
-                    'expected_snapshot_length' => strlen($command->expectedSnapshot),
-                ]);
                 throw ValidationException::withMessages([
                     'session' => 'Медицинский сеанс изменился в другой вкладке. Обновите его перед сохранением.',
                 ]);
