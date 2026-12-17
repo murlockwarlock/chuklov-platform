@@ -2834,7 +2834,7 @@ test('owner remediation configuration pages explain empty states and usage', asy
     await expect(page.getByText('Расход записан', { exact: true })).toBeVisible({ timeout: 20_000 });
 
     await page.goto('/admin/medical-clinical-catalog-configuration');
-    await expect(page.getByRole('heading', { name: 'Клинические справочники', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Клинические тесты и справочники', exact: true })).toBeVisible();
     await expect(page.getByText('Эти тесты появляются у специалиста в блоке «Кинезиологические/мануальные тесты» медицинского сеанса.', { exact: false })).toBeVisible();
     await expect(page.getByText('Добавьте первый тест кнопкой «Добавить тест». После сохранения он станет доступен в новом медицинском сеансе.', { exact: true })).toBeVisible();
 
@@ -4050,7 +4050,7 @@ test('staff can maintain the clinical test catalog and use it in a new session',
 
     await login(page, fixture);
     await page.goto('/admin/medical-clinical-catalog-configuration');
-    await expect(page.getByRole('heading', { name: 'Клинические справочники', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Клинические тесты и справочники', exact: true })).toBeVisible();
 
     const testNameInputs = page.getByLabel('Название теста*', { exact: true });
     const existingTestCount = await testNameInputs.count();

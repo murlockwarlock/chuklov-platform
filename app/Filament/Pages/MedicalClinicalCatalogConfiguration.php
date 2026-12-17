@@ -47,13 +47,14 @@ use Illuminate\Validation\ValidationException;
 use LogicException;
 use Throwable;
 use UnitEnum;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /** @property-read Schema $form */
 final class MedicalClinicalCatalogConfiguration extends LocalizedPage
 {
-    protected static ?string $title = 'Клинические справочники';
+    protected static ?string $title = 'Клинические тесты и справочники';
 
-    protected static ?string $navigationLabel = 'Клинические справочники';
+    protected static ?string $navigationLabel = 'Клинические тесты и справочники';
 
     protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentCheck;
 
@@ -72,6 +73,9 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
     public bool $showArchivedCauses = false;
 
     public bool $showArchivedProblemTags = false;
+
+    /** @var array<string, string>|null */
+    private static ?array $specializedSuggestionTestOptions = null;
 
     protected string $view = 'filament.pages.medical-clinical-catalog-configuration';
 
@@ -426,6 +430,63 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                         ->content(__('Механические, висцеральные, психосоматика, биохимические, энергетические и информационные. Специалист отметит до и после сеанса и выберет одну или две гипотезы.'))
                         ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_035')
                         ->columnSpanFull(),
+                    Repeater::make($path('specialized_test_suggestions'))
+                        ->label(__('Подсказки между тестами'))
+                        ->helperText(__('Подсказка только показывает специалисту следующий тест по сохранённому условию. Тест не добавляется автоматически, не является диагнозом и не видна клиенту.'))
+                        ->schema([
+                            Hidden::make('key')->default(fn (): string => 'suggestion_'.Str::lower(Str::random(12))),
+                            Toggle::make('enabled')->label(__('Включить подсказку'))->default(true),
+                            Select::make('condition_type')
+                                ->label(__('Условие'))
+                                ->options(self::specializedSuggestionConditionOptions())
+                                ->required()
+                                ->live(),
+                            Select::make('source_test_key')
+                                ->label(__('Исходный тест'))
+                                ->options(fn (): array => app(MedicalClinicalCatalog::class)->testKeyOptions(app(OrganizationContext::class)->id()))
+                                ->searchable()
+                                ->required()
+                                ->live(),
+                            Select::make('source_scope_key')
+                                ->label(__('Область исходного теста'))
+                                ->options(fn (Get $get): array => self::suggestionScopeOptions((string) $get('source_test_key')))
+                                ->searchable()
+                                ->nullable()
+                                ->visible(fn (Get $get): bool => in_array($get('condition_type'), ['nested_tag', 'entity_records'], true)),
+                            Select::make('direction_key')
+                                ->label(__('Направление теста 35'))
+                                ->options(MedicalStage1BCatalogPreset::violationDirections())
+                                ->searchable()
+                                ->nullable()
+                                ->visible(fn (Get $get): bool => in_array($get('condition_type'), ['test_35_direction', 'test_35_direction_tag'], true)),
+                            Select::make('tag_ids')
+                                ->label(__('Теги условия'))
+                                ->options(fn (): array => app(MedicalClinicalCatalog::class)->problemTagDirectoryOptions(app(OrganizationContext::class)->id()))
+                                ->multiple()
+                                ->searchable()
+                                ->visible(fn (Get $get): bool => in_array($get('condition_type'), ['test_tag', 'nested_tag', 'test_35_direction_tag'], true))
+                                ->helperText(__('Выбирайте только согласованные теги из справочника.')),
+                            Select::make('violation_type_key')
+                                ->label(__('Тип нарушения'))
+                                ->options(['mechanical' => 'Механическое', 'informational' => 'Информационное'])
+                                ->nullable()
+                                ->visible(fn (Get $get): bool => $get('condition_type') === 'violation_type'),
+                            Select::make('target_test_key')
+                                ->label(__('Предлагать тест'))
+                                ->options(fn (): array => app(MedicalClinicalCatalog::class)->testKeyOptions(app(OrganizationContext::class)->id()))
+                                ->searchable()
+                                ->required(),
+                        ])
+                        ->columns(2)
+                        ->defaultItems(0)
+                        ->reorderable()
+                        ->reorderableWithButtons()
+                        ->collapsible()
+                        ->collapsed()
+                        ->itemLabel(fn (array $state): string => self::specializedSuggestionItemLabel($state))
+                        ->addActionLabel(__('Добавить подсказку'))
+                        ->visible(fn (Get $get): bool => $get($path('key')) === 'medical_test_035')
+                        ->columnSpanFull(),
                     Placeholder::make($path('wave_categories_summary'))
                         ->label(__('Категории волнового теста'))
                         ->content(__('Доступны 23 категории с отметками «Да» или «Нет». Запись о препаратах остаётся внутренней и не создаёт назначения.'))
@@ -678,6 +739,86 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
         return $options;
     }
 
+    /** @return array<string,string> */
+    private static function specializedSuggestionConditionOptions(): array
+    {
+        return [
+            'test_35_direction' => __('Отмечено направление теста 35'),
+            'test_35_direction_tag' => __('Направление 35 и отмеченный тег'),
+            'test_tag' => __('Отмечен тег в тесте'),
+            'nested_tag' => __('Отмечен тег в строке или фазе'),
+            'entity_records' => __('Сохранена запись сущности'),
+            'violation_type' => __('Выбран тип нарушения'),
+        ];
+    }
+
+    /** @param array<string, mixed> $state */
+    private static function specializedSuggestionItemLabel(array $state): string
+    {
+        $condition = self::specializedSuggestionConditionOptions()[(string) ($state['condition_type'] ?? '')] ?? __('Новая подсказка');
+        $direction = MedicalStage1BCatalogPreset::violationDirections()[(string) ($state['direction_key'] ?? '')] ?? null;
+        $testOptions = self::$specializedSuggestionTestOptions ??= app(MedicalClinicalCatalog::class)->testKeyOptions(app(OrganizationContext::class)->id());
+        $source = $testOptions[(string) ($state['source_test_key'] ?? '')] ?? null;
+        $target = $testOptions[(string) ($state['target_test_key'] ?? '')] ?? null;
+        $details = array_filter([
+            $condition,
+            filled($direction) ? __('Направление: :direction', ['direction' => $direction]) : null,
+            filled($source) ? __('Исходный тест: :test', ['test' => $source]) : null,
+            filled($target) ? __('Предлагать: :test', ['test' => $target]) : null,
+        ]);
+
+        return implode(' · ', $details);
+    }
+
+    /** @return array<string,string> */
+    private static function suggestionScopeOptions(string $testKey): array
+    {
+        $options = ['' => __('Весь тест')];
+        $test = MedicalTestDefinition::query()
+            ->where('organization_id', app(OrganizationContext::class)->id())
+            ->where('key', trim($testKey))
+            ->first();
+        if (! $test instanceof MedicalTestDefinition) {
+            return $options;
+        }
+        $configuration = $test->catalogConfiguration();
+        foreach (is_array($configuration['subtests'] ?? null) ? $configuration['subtests'] : [] as $subtest) {
+            if (! is_array($subtest)) {
+                continue;
+            }
+            $subtestKey = trim((string) ($subtest['key'] ?? ''));
+            $subtestLabel = trim((string) ($subtest['label'] ?? $subtestKey));
+            if ($subtestKey === '') {
+                continue;
+            }
+            $options[$subtestKey] = $subtestKey.' · '.$subtestLabel;
+            foreach (['rows', 'feelings', 'provoking_points'] as $field) {
+                foreach (is_array($subtest[$field] ?? null) ? $subtest[$field] : [] as $row) {
+                    if (! is_array($row)) {
+                        continue;
+                    }
+                    $rowKey = trim((string) ($row['key'] ?? ''));
+                    if ($rowKey !== '') {
+                        $options[$rowKey] = $subtestKey.' · '.trim((string) ($row['label'] ?? $rowKey));
+                    }
+                }
+            }
+        }
+        foreach (['rows', 'feelings'] as $field) {
+            foreach (is_array($configuration[$field] ?? null) ? $configuration[$field] : [] as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $rowKey = trim((string) ($row['key'] ?? ''));
+                if ($rowKey !== '') {
+                    $options[$rowKey] = trim((string) ($row['label'] ?? $rowKey));
+                }
+            }
+        }
+
+        return $options;
+    }
+
     public function selectTest(?string $key): void
     {
         $state = $this->form->getState();
@@ -796,6 +937,23 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 ->action(function (): void {
                     $this->showArchivedProblemTags = ! $this->showArchivedProblemTags;
                     $this->mount();
+                }),
+            Action::make('downloadProblemTagsTemplate')
+                ->label(__('Скачать шаблон категорий'))
+                ->icon('heroicon-o-arrow-down-tray')
+                ->color('gray')
+                ->authorize(fn (): bool => self::canAccess())
+                ->action(function (): StreamedResponse {
+                    $content = "\xEF\xBB\xBFНазвание категории;Группа;Активна;Порядок;Направление;Глобальный;Привязки\n"
+                        .'Пример заполнения;Пример группы;да;10;Механические;нет;1//|2//|34//'."\n";
+
+                    return response()->streamDownload(
+                        static function () use ($content): void {
+                            echo $content;
+                        },
+                        'medical-cause-tags-import.csv',
+                        ['Content-Type' => 'text/csv; charset=UTF-8'],
+                    );
                 }),
             Action::make('prepareStage1BCatalog')
                 ->label(__('Подготовить каталог Stage 1B'))
@@ -959,7 +1117,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                         ->required(),
                     FileUpload::make('file')
                         ->label(__('CSV/XLSX-файл'))
-                        ->helperText(__('Тесты: «Название теста», «Раздел», «Значение», «Нарушение», «Активен», «Порядок теста», «Порядок значения». Причины: «Название», «Группа», «Активна», «Порядок» и необязательно «Привязки». Категории: «Название», «Группа», «Активна», «Порядок», «Направление», «Глобальный». До 2 МБ.'))
+                        ->helperText(__('Тесты: «Название теста», «Раздел», «Значение», «Нарушение», «Активен», «Порядок теста», «Порядок значения». Причины и категории: «Название», «Группа», «Активна», «Порядок», необязательно «Привязки», «Направление», «Глобальный». Пример привязки: 1//|2//|34//. Формат привязки: тест/подтест/строка. До 2 МБ.'))
                         ->acceptedFileTypes(['text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
                         ->maxSize(2048)
                         ->storeFiles(false)
@@ -1176,6 +1334,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             'entity_type_options' => is_array($configuration['entity_type_options'] ?? null) ? array_values($configuration['entity_type_options']) : [],
             'tag_ids' => self::firstCervicalTagIds($configuration),
             'tag_names' => is_array($configuration['tag_names'] ?? null) ? array_values($configuration['tag_names']) : [],
+            'specialized_test_suggestions' => is_array($configuration['specialized_test_suggestions'] ?? null) ? array_values($configuration['specialized_test_suggestions']) : [],
             'rules' => $rules,
             'specialized_test_suggestion' => self::suggestionFormState($configuration['specialized_test_suggestion'] ?? null),
             'help_text' => $configuration['help_text'] ?? ($configuration['tooltip'] ?? null),

@@ -278,6 +278,102 @@ final readonly class SaveMedicalClinicalCatalog
     }
 
     /**
+     * @param  list<array{tag_id:int,test_id:int,scope_key:?string}>  $bindings
+     */
+    public function applyProblemTagBindings(User $actor, array $bindings): void
+    {
+        $organization = $this->context->organization();
+        if (! $this->authorizer->allows($actor, $organization, OrganizationPermission::ManageSettings)) {
+            throw ValidationException::withMessages(['catalog' => 'Недостаточно прав для изменения справочника.']);
+        }
+
+        if ($bindings === []) {
+            return;
+        }
+
+        $organizationId = (int) $organization->getKey();
+        DB::transaction(function () use ($organizationId, $organization, $actor, $bindings): void {
+            $tagIds = array_values(array_unique(array_map(static fn (array $binding): int => (int) $binding['tag_id'], $bindings)));
+            $tags = MedicalProblemTag::query()
+                ->where('organization_id', $organizationId)
+                ->whereIn('id', $tagIds)
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+            if ($tags->count() !== count($tagIds)) {
+                throw ValidationException::withMessages(['problem_tags' => 'Привязка содержит категорию из другой организации.']);
+            }
+
+            $byTest = [];
+            foreach ($bindings as $binding) {
+                $testId = (int) ($binding['test_id'] ?? 0);
+                $tagId = (int) ($binding['tag_id'] ?? 0);
+                $scopeKey = $binding['scope_key'] ?? null;
+                if ($testId < 1 || $tagId < 1 || ($scopeKey !== null && trim((string) $scopeKey) === '')) {
+                    throw ValidationException::withMessages(['problem_tags' => 'Привязка категории заполнена неверно.']);
+                }
+                $byTest[$testId][] = [
+                    'tag_id' => $tagId,
+                    'scope_key' => $scopeKey === null ? null : trim((string) $scopeKey),
+                ];
+            }
+
+            $updatedTests = 0;
+            foreach ($byTest as $testId => $testBindings) {
+                $test = MedicalTestDefinition::query()
+                    ->where('organization_id', $organizationId)
+                    ->whereKey($testId)
+                    ->lockForUpdate()
+                    ->first();
+                if (! $test instanceof MedicalTestDefinition) {
+                    throw ValidationException::withMessages(['problem_tags' => 'Привязка содержит тест из другой организации.']);
+                }
+
+                $configuration = $test->catalogConfiguration();
+                $existingBindings = $this->normalizeTagBindings($configuration['tag_bindings'] ?? []);
+                $mergedBindings = $existingBindings;
+                foreach ($testBindings as $testBinding) {
+                    $exists = collect($mergedBindings)->contains(static fn (array $existing): bool => (
+                        (int) $existing['tag_id'] === (int) $testBinding['tag_id']
+                        && ($existing['scope_key'] ?? null) === ($testBinding['scope_key'] ?? null)
+                    ));
+                    if (! $exists) {
+                        $mergedBindings[] = $testBinding;
+                    }
+                }
+
+                $configuredTagIds = $this->catalogOptionIds($configuration['tag_ids'] ?? []);
+                $configuredTagIds = array_values(array_unique([
+                    ...$configuredTagIds,
+                    ...array_map(static fn (array $binding): int => (int) $binding['tag_id'], $mergedBindings),
+                ]));
+                $configuredTags = MedicalProblemTag::query()
+                    ->where('organization_id', $organizationId)
+                    ->whereIn('id', $configuredTagIds)
+                    ->get(['id', 'name'])
+                    ->keyBy('id');
+                $configuration['tag_bindings'] = $mergedBindings;
+                $configuration['tag_ids'] = $configuredTagIds;
+                $configuration['tag_names'] = array_map(
+                    fn (int $tagId): string => (string) ($configuredTags->get($tagId)?->name ?? ''),
+                    $configuredTagIds,
+                );
+                $test->forceFill(['catalog_config' => $this->normalizeConfigValue($configuration)])->save();
+                $updatedTests++;
+            }
+
+            $this->audit->handle(
+                organization: $organization,
+                actor: $actor,
+                action: 'medical.catalog.problem-tag-bindings-updated',
+                targetType: MedicalTestDefinition::class,
+                targetId: 'medical-clinical-catalog',
+                metadata: ['test_count' => $updatedTests, 'binding_count' => count($bindings)],
+            );
+        });
+    }
+
+    /**
      * @param  array<int, mixed>  $tests
      * @return list<array<string, mixed>>
      */
@@ -544,7 +640,7 @@ final readonly class SaveMedicalClinicalCatalog
             $configuration = $raw[$field];
         }
         $configuration ??= [];
-        foreach (['rows', 'subtests', 'rules', 'help_text', 'safety_marker_text', 'default_subtests', 'measurement_units', 'movement_phases', 'knowledge', 'priority_options', 'movement_options', 'tone_options', 'finding_options', 'answer_options', 'violation_types', 'index_enabled', 'general_index_enabled', 'record_mode', 'entity_location_options', 'entity_type_options', 'entity_tor_options', 'tag_source', 'tag_names', 'tag_ids', 'hypothesis_enabled', 'staff_medication_note_enabled', 'specialized_test_suggestion'] as $field) {
+        foreach (['rows', 'subtests', 'rules', 'help_text', 'safety_marker_text', 'default_subtests', 'measurement_units', 'movement_phases', 'knowledge', 'priority_options', 'movement_options', 'tone_options', 'finding_options', 'answer_options', 'violation_types', 'index_enabled', 'general_index_enabled', 'record_mode', 'entity_location_options', 'entity_type_options', 'entity_tor_options', 'tag_source', 'tag_names', 'tag_ids', 'tag_bindings', 'hypothesis_enabled', 'staff_medication_note_enabled', 'specialized_test_suggestion', 'specialized_test_suggestions'] as $field) {
             if (array_key_exists($field, $raw)) {
                 $configuration[$field] = $raw[$field];
             }
@@ -627,7 +723,9 @@ final readonly class SaveMedicalClinicalCatalog
         }
 
         return array_key_exists('version', $configuration) && $configuration['version'] !== null
-            || (is_array($configuration['tag_ids'] ?? null) && $configuration['tag_ids'] !== []);
+            || (is_array($configuration['tag_ids'] ?? null) && $configuration['tag_ids'] !== [])
+            || (is_array($configuration['tag_bindings'] ?? null) && $configuration['tag_bindings'] !== [])
+            || (is_array($configuration['specialized_test_suggestions'] ?? null) && $configuration['specialized_test_suggestions'] !== []);
     }
 
     /**
@@ -691,8 +789,16 @@ final readonly class SaveMedicalClinicalCatalog
                 $normalized['specialized_test_suggestion'],
             );
         }
+        if (array_key_exists('specialized_test_suggestions', $normalized)) {
+            $normalized['specialized_test_suggestions'] = $this->normalizeSpecializedTestSuggestions(
+                $normalized['specialized_test_suggestions'],
+            );
+        }
         if (array_key_exists('tag_ids', $normalized)) {
             $normalized['tag_ids'] = $this->normalizeTagIds($normalized['tag_ids']);
+        }
+        if (array_key_exists('tag_bindings', $normalized)) {
+            $normalized['tag_bindings'] = $this->normalizeTagBindings($normalized['tag_bindings']);
         }
         if ($defaultSubtests !== null) {
             $normalized['default_subtests'] = $defaultSubtests;
@@ -943,6 +1049,146 @@ final readonly class SaveMedicalClinicalCatalog
         ]);
     }
 
+    /** @return list<array<string,mixed>> */
+    private function normalizeSpecializedTestSuggestions(mixed $value): array
+    {
+        if ($value === null || $value === []) {
+            return [];
+        }
+        if (! is_array($value)) {
+            throw ValidationException::withMessages(['tests' => 'Связи подсказок должны быть списком.']);
+        }
+
+        $normalized = [];
+        $keys = [];
+        foreach (array_values($value) as $index => $raw) {
+            if (! is_array($raw)) {
+                throw ValidationException::withMessages(['tests' => 'Связь подсказки заполнена неверно.']);
+            }
+            $conditionType = trim((string) ($raw['condition_type'] ?? ''));
+            if (! in_array($conditionType, MedicalStage1BCatalogPreset::specializedSuggestionConditionKeys(), true)) {
+                throw ValidationException::withMessages(['tests' => 'Укажите корректное условие подсказки.']);
+            }
+            $sourceKey = trim((string) ($raw['source_test_key'] ?? ''));
+            $targetKey = trim((string) ($raw['target_test_key'] ?? ''));
+            if ($sourceKey === '' || $targetKey === '') {
+                throw ValidationException::withMessages(['tests' => 'Выберите исходный и предлагаемый тест.']);
+            }
+            $key = trim((string) ($raw['key'] ?? ''));
+            if ($key === '') {
+                $key = 'suggestion_'.substr(hash('sha256', implode('|', [
+                    $conditionType,
+                    $sourceKey,
+                    $targetKey,
+                    (string) ($raw['direction_key'] ?? ''),
+                    (string) ($raw['source_scope_key'] ?? ''),
+                    json_encode($raw['tag_ids'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ])), 0, 24);
+            }
+            if (! preg_match('/^[a-z0-9][a-z0-9._-]{1,159}$/', $key) || isset($keys[$key])) {
+                throw ValidationException::withMessages(['tests' => 'Ключи подсказок должны быть уникальны.']);
+            }
+            $keys[$key] = true;
+
+            $directionKey = $raw['direction_key'] ?? null;
+            if ($directionKey !== null && $directionKey !== '') {
+                $directionKey = trim((string) $directionKey);
+                if (! array_key_exists($directionKey, MedicalStage1BCatalogPreset::violationDirections())) {
+                    throw ValidationException::withMessages(['tests' => 'Направление подсказки выбрано неверно.']);
+                }
+            } else {
+                $directionKey = null;
+            }
+
+            $violationTypeKey = $raw['violation_type_key'] ?? null;
+            if ($violationTypeKey !== null && $violationTypeKey !== '') {
+                $violationTypeKey = $this->canonicalViolationTypeKey($violationTypeKey);
+                if ($violationTypeKey === null) {
+                    throw ValidationException::withMessages(['tests' => 'Тип нарушения подсказки выбран неверно.']);
+                }
+            } else {
+                $violationTypeKey = null;
+            }
+
+            $scopeKey = $raw['source_scope_key'] ?? null;
+            if ($scopeKey !== null && $scopeKey !== '') {
+                if (! is_string($scopeKey) || mb_strlen(trim($scopeKey)) > 160) {
+                    throw ValidationException::withMessages(['tests' => 'Область исходного теста выбрана неверно.']);
+                }
+                $scopeKey = trim($scopeKey);
+            } else {
+                $scopeKey = null;
+            }
+
+            $normalized[] = [
+                'key' => $key,
+                'enabled' => $this->normalizeBoolean($raw['enabled'] ?? true, true),
+                'condition_type' => $conditionType,
+                'source_test_key' => $sourceKey,
+                'source_scope_key' => $scopeKey,
+                'target_test_key' => $targetKey,
+                'direction_key' => $directionKey,
+                'tag_ids' => $this->normalizeTagIds($raw['tag_ids'] ?? []),
+                'violation_type_key' => $violationTypeKey,
+            ];
+        }
+
+        return $normalized;
+    }
+
+    /** @return list<array{tag_id:int,scope_key:?string}> */
+    private function normalizeTagBindings(mixed $value): array
+    {
+        if ($value === null || $value === []) {
+            return [];
+        }
+        if (! is_array($value)) {
+            throw ValidationException::withMessages(['tests' => 'Привязки тегов должны быть списком.']);
+        }
+
+        $normalized = [];
+        $seen = [];
+        foreach (array_values($value) as $raw) {
+            if (! is_array($raw)) {
+                throw ValidationException::withMessages(['tests' => 'Привязка тега заполнена неверно.']);
+            }
+            $tagId = $raw['tag_id'] ?? null;
+            if (! is_numeric($tagId) || (float) $tagId !== (float) (int) $tagId || (int) $tagId < 1) {
+                throw ValidationException::withMessages(['tests' => 'Привязка должна содержать существующий тег.']);
+            }
+            $scopeKey = $raw['scope_key'] ?? null;
+            if ($scopeKey !== null && $scopeKey !== '' && (! is_string($scopeKey) || mb_strlen(trim($scopeKey)) > 160)) {
+                throw ValidationException::withMessages(['tests' => 'Область привязки тега выбрана неверно.']);
+            }
+            $scopeKey = $scopeKey === null || trim((string) $scopeKey) === '' ? null : trim((string) $scopeKey);
+            $identity = (int) $tagId.':'.($scopeKey ?? 'root');
+            if (isset($seen[$identity])) {
+                continue;
+            }
+            $seen[$identity] = true;
+            $normalized[] = ['tag_id' => (int) $tagId, 'scope_key' => $scopeKey];
+        }
+
+        return $normalized;
+    }
+
+    private function canonicalViolationTypeKey(mixed $value): ?string
+    {
+        $value = mb_strtolower(trim((string) $value), 'UTF-8');
+        if ($value === '') {
+            return null;
+        }
+        if (in_array($value, ['mechanical', 'informational'], true)) {
+            return $value;
+        }
+
+        return match ($value) {
+            'механическое' => 'mechanical',
+            'информационное' => 'informational',
+            default => null,
+        };
+    }
+
     /**
      * @param  list<array<string,mixed>>  $tests
      * @param  list<array<string,mixed>>|null  $problemTags
@@ -971,6 +1217,16 @@ final readonly class SaveMedicalClinicalCatalog
             foreach (is_array($suggestion['hypotonia_source_test_keys'] ?? null) ? $suggestion['hypotonia_source_test_keys'] : [] as $sourceKey) {
                 if (is_string($sourceKey)) {
                     $definitionKeys[] = trim($sourceKey);
+                }
+            }
+            foreach (is_array($configuration['specialized_test_suggestions'] ?? null) ? $configuration['specialized_test_suggestions'] : [] as $configuredSuggestion) {
+                if (! is_array($configuredSuggestion)) {
+                    continue;
+                }
+                foreach (['source_test_key', 'target_test_key'] as $field) {
+                    if (is_string($configuredSuggestion[$field] ?? null)) {
+                        $definitionKeys[] = trim($configuredSuggestion[$field]);
+                    }
                 }
             }
         }
@@ -1136,6 +1392,118 @@ final readonly class SaveMedicalClinicalCatalog
                 ]);
             }
         }
+
+        $this->validateConfiguredSpecializedTestSuggestions(
+            organizationId: $organizationId,
+            incomingByKey: $incomingByKey,
+            resolved: $resolved,
+            problemTags: $problemTags,
+        );
+    }
+
+    /**
+     * @param  array<string,array<string,mixed>>  $incomingByKey
+     * @param  array<string,array{type:MedicalTestType|null,is_active:bool,configuration:array<string,mixed>}>  $resolved
+     * @param  list<array<string,mixed>>|null  $problemTags
+     */
+    private function validateConfiguredSpecializedTestSuggestions(
+        int $organizationId,
+        array $incomingByKey,
+        array $resolved,
+        ?array $problemTags,
+    ): void {
+        $configuredTagIds = collect($problemTags ?? [])
+            ->filter(static fn (mixed $tag): bool => is_array($tag) && (bool) ($tag['is_active'] ?? false))
+            ->mapWithKeys(static fn (array $tag): array => [(int) ($tag['id'] ?? 0) => true])
+            ->all();
+        foreach (MedicalProblemTag::query()
+            ->where('organization_id', $organizationId)
+            ->where('is_active', true)
+            ->pluck('id') as $tagId) {
+            $configuredTagIds[(int) $tagId] = true;
+        }
+
+        foreach ($incomingByKey as $testKey => $test) {
+            $configuration = is_array($test['catalog_config'] ?? null) ? $test['catalog_config'] : [];
+            $suggestions = is_array($configuration['specialized_test_suggestions'] ?? null)
+                ? $configuration['specialized_test_suggestions']
+                : [];
+            if ($suggestions === []) {
+                continue;
+            }
+            if ($testKey !== 'medical_test_035') {
+                throw ValidationException::withMessages([
+                    'tests.specialized_test_suggestions' => 'Связи подсказок настраиваются в карточке теста 35.',
+                ]);
+            }
+
+            foreach ($suggestions as $index => $suggestion) {
+                if (! is_array($suggestion) || ($suggestion['enabled'] ?? false) !== true) {
+                    continue;
+                }
+                $prefix = 'tests.specialized_test_suggestions.'.(int) $index;
+                $conditionType = (string) ($suggestion['condition_type'] ?? '');
+                $sourceKey = trim((string) ($suggestion['source_test_key'] ?? ''));
+                $targetKey = trim((string) ($suggestion['target_test_key'] ?? ''));
+                $source = $resolved[$sourceKey] ?? null;
+                $target = $resolved[$targetKey] ?? null;
+                if (! is_array($source) || $source['is_active'] !== true || $source['type'] === null) {
+                    throw ValidationException::withMessages([$prefix.'.source_test_key' => 'Исходный тест должен быть активным и настроенным.']);
+                }
+                if (! is_array($target) || $target['is_active'] !== true || $target['type'] === null) {
+                    throw ValidationException::withMessages([$prefix.'.target_test_key' => 'Предлагаемый тест должен быть активным и настроенным.']);
+                }
+                if ($sourceKey === $targetKey) {
+                    throw ValidationException::withMessages([$prefix.'.target_test_key' => 'Нельзя предлагать тот же тест.']);
+                }
+
+                if (in_array($conditionType, ['test_35_direction', 'test_35_direction_tag'], true)) {
+                    if ($sourceKey !== 'medical_test_035') {
+                        throw ValidationException::withMessages([$prefix.'.source_test_key' => 'Для направления источником должен быть тест 35.']);
+                    }
+                    if (! is_string($suggestion['direction_key'] ?? null)
+                        || ! array_key_exists($suggestion['direction_key'], MedicalStage1BCatalogPreset::violationDirections())) {
+                        throw ValidationException::withMessages([$prefix.'.direction_key' => 'Выберите направление теста 35.']);
+                    }
+                }
+                if ($conditionType === 'test_35_direction_tag' && (string) ($suggestion['direction_key'] ?? '') !== 'biochemical') {
+                    throw ValidationException::withMessages([$prefix.'.direction_key' => 'Для условия с тегом выберите биохимическое направление.']);
+                }
+                if (in_array($conditionType, ['test_tag', 'nested_tag', 'test_35_direction_tag'], true)) {
+                    $tagIds = $this->catalogOptionIds($suggestion['tag_ids'] ?? []);
+                    if ($tagIds === []) {
+                        throw ValidationException::withMessages([$prefix.'.tag_ids' => 'Выберите хотя бы один тег из справочника.']);
+                    }
+                    if (array_diff($tagIds, array_keys($configuredTagIds)) !== []) {
+                        throw ValidationException::withMessages([$prefix.'.tag_ids' => 'Выберите только активные теги этой организации.']);
+                    }
+                }
+                if ($conditionType === 'violation_type') {
+                    if ($this->canonicalViolationTypeKey($suggestion['violation_type_key'] ?? null) === null) {
+                        throw ValidationException::withMessages([$prefix.'.violation_type_key' => 'Выберите тип нарушения.']);
+                    }
+                }
+                $scopeKey = $suggestion['source_scope_key'] ?? null;
+                if ($scopeKey !== null && $scopeKey !== '' && ! $this->catalogScopeExists($source['configuration'], (string) $scopeKey)) {
+                    throw ValidationException::withMessages([$prefix.'.source_scope_key' => 'Выбранная область отсутствует в исходном тесте.']);
+                }
+            }
+        }
+    }
+
+    /** @param array<string,mixed> $configuration */
+    private function catalogScopeExists(array $configuration, string $scopeKey): bool
+    {
+        if (array_key_exists($scopeKey, $this->catalogRowIdentifiers($configuration))) {
+            return true;
+        }
+        foreach (is_array($configuration['subtests'] ?? null) ? $configuration['subtests'] : [] as $subtest) {
+            if (is_array($subtest) && (string) ($subtest['key'] ?? '') === $scopeKey) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @return array<string, list<string>> */
@@ -1518,7 +1886,18 @@ final readonly class SaveMedicalClinicalCatalog
                 $tagIds = $this->catalogOptionIds($configuration['tag_ids'] ?? []);
                 if ($tagIds !== []) {
                     if (count($tagIds) !== count($expectedFirstCervicalTags)) {
-                        $this->c1ContractError($key, 'tag_ids', 'Выберите все категории теста из существующего справочника.');
+                        $configuredTags = MedicalProblemTag::query()
+                            ->where('organization_id', $organizationId)
+                            ->whereIn('id', $tagIds)
+                            ->get(['id', 'name'])
+                            ->keyBy('id');
+                        if ($configuredTags->count() !== count($tagIds)) {
+                            $this->c1ContractError($key, 'tag_ids', 'В справочнике не хватает одной или нескольких категорий теста.');
+                        }
+                        $configuredNames = $configuredTags->pluck('name')->map(static fn (mixed $name): string => (string) $name)->all();
+                        if (array_diff($expectedFirstCervicalTags, $configuredNames) !== []) {
+                            $this->c1ContractError($key, 'tag_ids', 'Выберите все категории теста из существующего справочника.');
+                        }
                     }
                     $availableTagIds = MedicalProblemTag::query()
                         ->where('organization_id', $organizationId)

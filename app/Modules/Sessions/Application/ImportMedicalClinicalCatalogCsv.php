@@ -20,6 +20,7 @@ use Throwable;
 final readonly class ImportMedicalClinicalCatalogCsv
 {
     private const int MaximumBytes = 2_097_152;
+    private const string SourceRowKey = '__catalog_source_row';
 
     public function __construct(
         private OrganizationContext $context,
@@ -49,6 +50,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         $problemTags = $this->existingProblemTags($organizationId);
 
         $importedCauses = [];
+        $importedProblemTags = [];
         if ($section === 'tests') {
             $tests = $this->parseTests($rows, $tests);
         } elseif ($section === 'causes') {
@@ -56,19 +58,23 @@ final readonly class ImportMedicalClinicalCatalogCsv
             $importedCauses = array_values(array_filter($causes, static fn (array $cause): bool => is_array($cause['bindings'] ?? null) && $cause['bindings'] !== []));
         } else {
             $problemTags = $this->parseDictionary($rows, $problemTags, 'problem_tags');
+            $importedProblemTags = array_values(array_filter($problemTags, static fn (array $tag): bool => is_array($tag['bindings'] ?? null) && $tag['bindings'] !== []));
         }
 
-        return DB::transaction(function () use ($actor, $tests, $causes, $problemTags, $importedCauses, $organizationId, $rows): int {
+        return DB::transaction(function () use ($actor, $tests, $causes, $problemTags, $importedCauses, $importedProblemTags, $organizationId, $rows): int {
             $this->catalog->handle($actor, $tests, $causes, $problemTags);
             if ($importedCauses !== []) {
                 $this->applyCauseBindings($actor, $organizationId, $importedCauses);
+            }
+            if ($importedProblemTags !== []) {
+                $this->applyProblemTagBindings($actor, $organizationId, $importedProblemTags);
             }
 
             return count($rows);
         });
     }
 
-    /** @return list<array<string, string>> */
+    /** @return list<array<string, mixed>> */
     private function readRows(UploadedFile $file): array
     {
         $path = $file->getRealPath();
@@ -84,7 +90,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         return $this->readCsvRows($path);
     }
 
-    /** @return list<array<string, string>> */
+    /** @return list<array<string, mixed>> */
     private function readCsvRows(string $path): array
     {
 
@@ -112,7 +118,10 @@ final readonly class ImportMedicalClinicalCatalogCsv
             }
 
             $rows = [];
+            $sourceRow = 2;
             while (($values = fgetcsv($handle, 0, $delimiter)) !== false) {
+                $currentSourceRow = $sourceRow;
+                $sourceRow++;
                 if ($values === [null] || count(array_filter($values, static fn (mixed $value): bool => trim((string) $value) !== '')) === 0) {
                     continue;
                 }
@@ -123,6 +132,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
                         $row[$name] = trim((string) ($values[$index] ?? ''));
                     }
                 }
+                $row[self::SourceRowKey] = $currentSourceRow;
                 $rows[] = $row;
             }
         } finally {
@@ -136,7 +146,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         return $rows;
     }
 
-    /** @return list<array<string, string>> */
+    /** @return list<array<string, mixed>> */
     private function readSpreadsheetRows(string $path): array
     {
         try {
@@ -169,7 +179,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
 
     /** @param list<string> $headers
      * @param  list<array<int, mixed>>  $matrix
-     * @return list<array<string, string>>
+     * @return list<array<string, mixed>>
      */
     private function rowsFromMatrix(array $headers, array $matrix, string $format): array
     {
@@ -178,17 +188,18 @@ final readonly class ImportMedicalClinicalCatalogCsv
         }
 
         $rows = [];
-        foreach ($matrix as $values) {
+        foreach ($matrix as $matrixIndex => $values) {
             if (count(array_filter($values, static fn (mixed $value): bool => trim((string) $value) !== '')) === 0) {
                 continue;
             }
 
             $row = [];
-            foreach ($headers as $index => $name) {
+            foreach ($headers as $columnIndex => $name) {
                 if ($name !== '') {
-                    $row[$name] = trim((string) ($values[$index] ?? ''));
+                    $row[$name] = trim((string) ($values[$columnIndex] ?? ''));
                 }
             }
+            $row[self::SourceRowKey] = $matrixIndex + 2;
             $rows[] = $row;
         }
 
@@ -199,7 +210,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         return $rows;
     }
 
-    /** @param list<array<string, string>> $rows
+    /** @param list<array<string, mixed>> $rows
      * @param  array<int, array<string, mixed>>  $existing
      * @return list<array<string, mixed>>
      */
@@ -282,17 +293,21 @@ final readonly class ImportMedicalClinicalCatalogCsv
         return array_values($parsed);
     }
 
-    /** @param list<array<string, string>> $rows
+    /** @param list<array<string, mixed>> $rows
      * @param  array<int, array<string, mixed>>  $existing
      * @return list<array<string, mixed>>
      */
     private function parseDictionary(array $rows, array $existing, string $section): array
     {
-        $nameHeader = $this->requiredHeader($rows, $section === 'causes' ? ['название причины', 'название', 'name'] : ['название категории', 'название', 'name']);
+        $nameHeader = $this->requiredHeader($rows, $section === 'causes'
+            ? ['название причины', 'название', 'name']
+            : ['название категории', 'название причины', 'название', 'name']);
         $groupHeader = $this->optionalHeader($rows, ['группа', 'group', 'group name']);
         $activeHeader = $this->optionalHeader($rows, ['активна', 'активен', 'active']);
         $orderHeader = $this->optionalHeader($rows, ['порядок', 'order', 'sort order']);
-        $bindingsHeader = $section === 'causes' ? $this->optionalHeader($rows, ['привязки', 'привязка', 'bindings', 'binding']) : null;
+        $bindingsHeader = in_array($section, ['causes', 'problem_tags'], true)
+            ? $this->optionalHeader($rows, ['привязки', 'привязка', 'bindings', 'binding'])
+            : null;
         $directionHeader = $section === 'problem_tags'
             ? $this->optionalHeader($rows, ['направление', 'направление теста 35', 'direction'])
             : null;
@@ -304,17 +319,18 @@ final readonly class ImportMedicalClinicalCatalogCsv
         $seen = [];
         $updates = [];
         foreach ($rows as $index => $row) {
+            $sourceRow = $this->sourceRow($row, $index + 2);
             $name = trim($row[$nameHeader] ?? '');
             $nameKey = $this->nameKey($name);
             if ($name === '' || isset($seen[$nameKey])) {
-                throw ValidationException::withMessages(['file' => 'Строка '.($index + 2).': названия должны быть заполнены и уникальны.']);
+                throw ValidationException::withMessages(['file' => 'Строка '.$sourceRow.': названия должны быть заполнены и уникальны.']);
             }
             $seen[$nameKey] = true;
             $current = $existingByName->get($nameKey);
             $updates[$nameKey] = [
                 'id' => is_array($current) && is_numeric($current['id'] ?? null) ? (int) $current['id'] : null,
                 'name' => $name,
-                'source_row' => $index + 2,
+                'source_row' => $sourceRow,
                 'group_name' => $groupHeader === null ? (is_array($current) ? ($current['group_name'] ?? null) : null) : $this->nullable($row[$groupHeader] ?? null),
                 'is_active' => $this->boolean($row[$activeHeader ?? ''] ?? null, is_array($current) ? (bool) ($current['is_active'] ?? true) : true),
                 'sort_order' => $this->integer($row[$orderHeader ?? ''] ?? null, $index),
@@ -327,7 +343,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
                 'synonyms' => is_array($current) && is_array($current['synonyms'] ?? null) ? $current['synonyms'] : [],
                 'tooltip' => is_array($current) ? ($current['tooltip'] ?? null) : null,
                 'moderation_status' => is_array($current) ? ($current['moderation_status'] ?? MedicalCauseDefinition::MODERATION_ACTIVE) : MedicalCauseDefinition::MODERATION_ACTIVE,
-                'bindings' => $bindingsHeader === null ? [] : $this->parseBindings($row[$bindingsHeader] ?? '', $index + 2),
+                'bindings' => $bindingsHeader === null ? [] : $this->parseBindings($row[$bindingsHeader] ?? '', $sourceRow),
             ];
         }
         $merged = [];
@@ -420,7 +436,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
             ])->all();
     }
 
-    /** @param list<array<string, string>> $rows
+    /** @param list<array<string, mixed>> $rows
      * @param  list<string>  $aliases
      */
     private function requiredHeader(array $rows, array $aliases): string
@@ -433,7 +449,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         return $header;
     }
 
-    /** @param list<array<string, string>> $rows
+    /** @param list<array<string, mixed>> $rows
      * @param  list<string>  $aliases
      */
     private function optionalHeader(array $rows, array $aliases): ?string
@@ -480,6 +496,14 @@ final readonly class ImportMedicalClinicalCatalogCsv
         $value = trim((string) $value);
 
         return $value === '' ? null : $value;
+    }
+
+    /** @param array<string, mixed> $row */
+    private function sourceRow(array $row, int $fallback): int
+    {
+        $sourceRow = $row[self::SourceRowKey] ?? null;
+
+        return is_numeric($sourceRow) && (int) $sourceRow > 0 ? (int) $sourceRow : $fallback;
     }
 
     private function boolean(?string $value, bool $default): bool
@@ -590,6 +614,46 @@ final readonly class ImportMedicalClinicalCatalogCsv
                     throw $this->withRowContext($exception, $rowNumber);
                 }
             }
+        }
+    }
+
+    /** @param list<array<string,mixed>> $tags */
+    private function applyProblemTagBindings(User $actor, int $organizationId, array $tags): void
+    {
+        $bindings = [];
+        foreach ($tags as $tagRow) {
+            $tagName = trim((string) ($tagRow['name'] ?? ''));
+            $rowNumber = is_numeric($tagRow['source_row'] ?? null) ? (int) $tagRow['source_row'] : null;
+            $tag = MedicalProblemTag::query()
+                ->where('organization_id', $organizationId)
+                ->where('name', $tagName)
+                ->lockForUpdate()
+                ->first();
+            if (! $tag instanceof MedicalProblemTag) {
+                throw $this->bindingError('Категория «'.$tagName.'» не найдена после импорта.', $rowNumber);
+            }
+            foreach (is_array($tagRow['bindings'] ?? null) ? $tagRow['bindings'] : [] as $binding) {
+                $test = $this->resolveBindingTest($organizationId, (string) ($binding['test'] ?? ''), $rowNumber);
+                $scope = $this->resolveBindingScope($test, $binding['subtest'] ?? null, $binding['row'] ?? null, $rowNumber);
+                $bindings[] = [
+                    'tag_id' => (int) $tag->getKey(),
+                    'test_id' => (int) $test->getKey(),
+                    'scope_key' => $scope,
+                ];
+            }
+        }
+
+        try {
+            $this->catalog->applyProblemTagBindings($actor, $bindings);
+        } catch (ValidationException $exception) {
+            $rowNumber = null;
+            foreach ($tags as $tagRow) {
+                if (trim((string) ($tagRow['name'] ?? '')) !== '') {
+                    $rowNumber = is_numeric($tagRow['source_row'] ?? null) ? (int) $tagRow['source_row'] : null;
+                    break;
+                }
+            }
+            throw $this->withRowContext($exception, $rowNumber);
         }
     }
 

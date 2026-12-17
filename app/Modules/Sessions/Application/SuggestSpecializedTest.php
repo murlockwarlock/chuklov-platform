@@ -27,9 +27,15 @@ final readonly class SuggestSpecializedTest
 
     public function handle(User $actor, MedicalSession $session, Client $client): ?MedicalSpecializedTestSuggestionData
     {
+        return $this->suggestions($actor, $session, $client)[0] ?? null;
+    }
+
+    /** @return list<MedicalSpecializedTestSuggestionData> */
+    public function suggestions(User $actor, MedicalSession $session, Client $client): array
+    {
         $data = $this->sessions->handle($actor, $session, $client);
         if (! $data instanceof MedicalSessionData) {
-            return null;
+            return [];
         }
 
         $marker = $this->test18Safety->snapshotForRequest(
@@ -38,10 +44,346 @@ final readonly class SuggestSpecializedTest
             capability: AiCapability::ClinicalSynthesizer,
         );
         if (is_array($marker) && ($marker['active'] ?? false) === true) {
-            return null;
+            return [];
         }
 
-        return $this->evaluate($data);
+        $suggestions = [];
+        $legacy = $this->evaluate($data);
+        if ($legacy instanceof MedicalSpecializedTestSuggestionData) {
+            $suggestions[] = $legacy;
+        }
+        foreach ($this->evaluateConfiguredSuggestions($data) as $suggestion) {
+            if (collect($suggestions)->contains(static fn (MedicalSpecializedTestSuggestionData $existing): bool => $existing->targetTestId === $suggestion->targetTestId)) {
+                continue;
+            }
+            $suggestions[] = $suggestion;
+        }
+
+        return $suggestions;
+    }
+
+    /** @return list<MedicalSpecializedTestSuggestionData> */
+    private function evaluateConfiguredSuggestions(MedicalSessionData $session): array
+    {
+        $directionTest = MedicalTestDefinition::query()
+            ->where('organization_id', $session->organizationId)
+            ->where('key', 'medical_test_035')
+            ->where('is_active', true)
+            ->first();
+        if (! $directionTest instanceof MedicalTestDefinition) {
+            return [];
+        }
+
+        $rules = $directionTest->catalogConfiguration()['specialized_test_suggestions'] ?? [];
+        if (! is_array($rules) || $rules === []) {
+            return [];
+        }
+
+        $sourceKeys = [];
+        $targetKeys = [];
+        foreach ($rules as $rule) {
+            if (! is_array($rule) || ($rule['enabled'] ?? false) !== true) {
+                continue;
+            }
+            $sourceKey = trim((string) ($rule['source_test_key'] ?? ''));
+            $targetKey = trim((string) ($rule['target_test_key'] ?? ''));
+            if ($sourceKey !== '') {
+                $sourceKeys[] = $sourceKey;
+            }
+            if ($targetKey !== '') {
+                $targetKeys[] = $targetKey;
+            }
+        }
+        $keys = array_values(array_unique([...$sourceKeys, ...$targetKeys]));
+        if ($keys === []) {
+            return [];
+        }
+        $definitions = MedicalTestDefinition::query()
+            ->where('organization_id', $session->organizationId)
+            ->where('is_active', true)
+            ->whereIn('key', $keys)
+            ->get()
+            ->keyBy('key');
+        $results = collect($session->testResults)->keyBy(static fn (MedicalSessionTestData $test): int => $test->testId);
+        $addedTestIds = $results->keys()->map(static fn (mixed $id): int => (int) $id)->all();
+        $sessionTagIds = $this->sessionTagIds($session);
+        $suggestions = [];
+        $suggestedTargetIds = [];
+        foreach ($rules as $rule) {
+            if (! is_array($rule) || ($rule['enabled'] ?? false) !== true) {
+                continue;
+            }
+            $sourceKey = trim((string) ($rule['source_test_key'] ?? ''));
+            $targetKey = trim((string) ($rule['target_test_key'] ?? ''));
+            $source = $definitions->get($sourceKey);
+            $target = $definitions->get($targetKey);
+            if (! $source instanceof MedicalTestDefinition || ! $target instanceof MedicalTestDefinition) {
+                continue;
+            }
+            if (in_array((int) $target->getKey(), $addedTestIds, true)) {
+                continue;
+            }
+            if (in_array((int) $target->getKey(), $suggestedTargetIds, true)) {
+                continue;
+            }
+            $sourceResult = $results->first(function (MedicalSessionTestData $result) use ($source): bool {
+                return $result->testId === (int) $source->getKey();
+            });
+            if (! $sourceResult instanceof MedicalSessionTestData || ! $this->conditionMatches($rule, $sourceResult, $sessionTagIds)) {
+                continue;
+            }
+            $suggestions[] = new MedicalSpecializedTestSuggestionData(
+                targetTestId: (int) $target->getKey(),
+                targetTestName: (string) $target->name,
+                energySourceName: '',
+                energyValue: 0,
+                energyThreshold: 0,
+                energyPhase: '',
+                hypotoniaSourceNames: [],
+                hypotoniaPhase: '',
+                problemTagName: '',
+                reason: $this->conditionDescription($rule, $source),
+            );
+            $suggestedTargetIds[] = (int) $target->getKey();
+        }
+
+        return $suggestions;
+    }
+
+    /** @param array<string,mixed> $rule */
+    private function conditionMatches(array $rule, MedicalSessionTestData $sourceResult, array $sessionTagIds): bool
+    {
+        $condition = (string) ($rule['condition_type'] ?? '');
+        $tagIds = $this->positiveIds($rule['tag_ids'] ?? []);
+        $structured = is_array($sourceResult->structuredPayload) ? $sourceResult->structuredPayload : [];
+        return match ($condition) {
+            'test_35_direction' => $this->hasDirection($structured, (string) ($rule['direction_key'] ?? '')),
+            'test_35_direction_tag' => $this->hasDirection($structured, (string) ($rule['direction_key'] ?? ''))
+                && array_intersect($tagIds, $sessionTagIds) !== [],
+            'test_tag' => array_intersect($tagIds, $this->structuredTagIds($structured, false)) !== [],
+            'nested_tag' => $this->hasNestedTag($structured, $tagIds, $rule['source_scope_key'] ?? null),
+            'entity_records' => $this->hasEntityRecords($structured, $rule['source_scope_key'] ?? null),
+            'violation_type' => $this->hasViolationType($structured, (string) ($rule['violation_type_key'] ?? '')),
+            default => false,
+        };
+    }
+
+    /** @param array<string,mixed> $structured */
+    private function hasDirection(array $structured, string $directionKey): bool
+    {
+        if ($directionKey === '') {
+            return false;
+        }
+        foreach ([$structured['before'] ?? null, $structured['after'] ?? null] as $phase) {
+            if (! is_array($phase)) {
+                continue;
+            }
+            foreach (is_array($phase['rows'] ?? null) ? $phase['rows'] : [] as $row) {
+                if (is_array($row)
+                    && (string) ($row['key'] ?? '') === $directionKey
+                    && in_array(mb_strtolower(trim((string) ($row['answer'] ?? '')), 'UTF-8'), ['yes', 'да'], true)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<string,mixed> $structured */
+    private function hasNestedTag(array $structured, array $tagIds, mixed $scopeKey): bool
+    {
+        if ($tagIds === []) {
+            return false;
+        }
+        $scopeKey = $scopeKey === null || $scopeKey === '' ? null : trim((string) $scopeKey);
+        foreach ([$structured['before'] ?? null, $structured['after'] ?? null] as $phase) {
+            if (! is_array($phase)) {
+                continue;
+            }
+            if ($scopeKey === null) {
+                if (array_intersect($tagIds, $this->structuredTagIds($phase, true)) !== []) {
+                    return true;
+                }
+
+                continue;
+            }
+            if ($this->scopeContainsTags($phase, $scopeKey, $tagIds)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<string,mixed> $value */
+    private function scopeContainsTags(array $value, string $scopeKey, array $tagIds): bool
+    {
+        foreach ($value as $key => $child) {
+            if (! is_array($child)) {
+                continue;
+            }
+            if ((string) ($child['key'] ?? '') === $scopeKey
+                && array_intersect($tagIds, $this->structuredTagIds($child, true)) !== []) {
+                return true;
+            }
+            if ($this->scopeContainsTags($child, $scopeKey, $tagIds)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<string,mixed> $structured */
+    private function hasEntityRecords(array $structured, mixed $scopeKey): bool
+    {
+        $scopeKey = $scopeKey === null || $scopeKey === '' ? null : trim((string) $scopeKey);
+        if ($scopeKey === null) {
+            return $this->containsNonEmptyList($structured, 'entity_records');
+        }
+        return $this->scopeContainsList($structured, $scopeKey, 'entity_records');
+    }
+
+    /** @param array<string,mixed> $structured */
+    private function hasViolationType(array $structured, string $expected): bool
+    {
+        $expected = $this->canonicalViolationTypeKey($expected);
+        if ($expected === null) {
+            return false;
+        }
+        $values = [$structured['violation_type'] ?? null];
+        foreach ([$structured['before'] ?? null, $structured['after'] ?? null] as $phase) {
+            if (is_array($phase)) {
+                $values[] = $phase['violation_type'] ?? null;
+            }
+        }
+        foreach ($values as $value) {
+            if ($this->canonicalViolationTypeKey($value) === $expected) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<string,mixed> $value */
+    private function containsNonEmptyList(array $value, string $field): bool
+    {
+        if (is_array($value[$field] ?? null) && $value[$field] !== []) {
+            return true;
+        }
+        foreach ($value as $child) {
+            if (is_array($child) && $this->containsNonEmptyList($child, $field)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<string,mixed> $value */
+    private function scopeContainsList(array $value, string $scopeKey, string $field): bool
+    {
+        foreach ($value as $child) {
+            if (! is_array($child)) {
+                continue;
+            }
+            if ((string) ($child['key'] ?? '') === $scopeKey
+                && is_array($child[$field] ?? null)
+                && $child[$field] !== []) {
+                return true;
+            }
+            if ($this->scopeContainsList($child, $scopeKey, $field)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @return list<int> */
+    private function sessionTagIds(MedicalSessionData $session): array
+    {
+        $ids = [];
+        foreach ($session->testResults as $result) {
+            $ids = [...$ids, ...$this->structuredTagIds(is_array($result->structuredPayload) ? $result->structuredPayload : [], true)];
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /** @param array<string,mixed> $structured
+     * @return list<int>
+     */
+    private function structuredTagIds(array $structured, bool $includeNested): array
+    {
+        $ids = [];
+        foreach (['tag_ids', 'global_tag_ids', 'selected_tag_ids'] as $key) {
+            foreach (is_array($structured[$key] ?? null) ? $structured[$key] : [] as $id) {
+                if (is_numeric($id) && (int) $id > 0) {
+                    $ids[] = (int) $id;
+                }
+            }
+        }
+        if ($includeNested) {
+            $walk = function (mixed $value) use (&$walk, &$ids): void {
+                if (! is_array($value)) {
+                    return;
+                }
+                foreach (is_array($value['tag_keys'] ?? null) ? $value['tag_keys'] : [] as $id) {
+                    if (is_numeric($id) && (int) $id > 0) {
+                        $ids[] = (int) $id;
+                    }
+                }
+                foreach ($value as $child) {
+                    if (is_array($child)) {
+                        $walk($child);
+                    }
+                }
+            };
+            $walk($structured);
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /** @param array<string,mixed> $rule */
+    private function conditionDescription(array $rule, MedicalTestDefinition $source): string
+    {
+        $condition = (string) ($rule['condition_type'] ?? '');
+        $directions = MedicalStage1BCatalogPreset::violationDirections();
+        return match ($condition) {
+            'test_35_direction', 'test_35_direction_tag' => 'отмечено направление «'.($directions[(string) ($rule['direction_key'] ?? '')] ?? 'теста 35').'» в тесте 35'.($condition === 'test_35_direction_tag' ? ' и настроенный тег сеанса' : ''),
+            'test_tag' => 'отмечен настроенный тег в тесте «'.$source->name.'»',
+            'nested_tag' => 'отмечен настроенный тег в области теста «'.$source->name.'»',
+            'entity_records' => 'в тесте «'.$source->name.'» сохранена запись сущности',
+            'violation_type' => 'в тесте «'.$source->name.'» выбран настроенный тип нарушения',
+            default => 'выполнено настроенное условие',
+        };
+    }
+
+    private function canonicalViolationTypeKey(mixed $value): ?string
+    {
+        $value = mb_strtolower(trim((string) $value), 'UTF-8');
+        return match ($value) {
+            'mechanical', 'механическое' => 'mechanical',
+            'informational', 'информационное' => 'informational',
+            default => null,
+        };
+    }
+
+    /** @return list<int> */
+    private function positiveIds(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map(static fn (mixed $id): int => is_numeric($id) ? (int) $id : 0, $value),
+            static fn (int $id): bool => $id > 0,
+        )));
     }
 
     private function evaluate(MedicalSessionData $session): ?MedicalSpecializedTestSuggestionData

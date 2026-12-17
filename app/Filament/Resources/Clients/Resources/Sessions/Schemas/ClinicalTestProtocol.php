@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Clients\Resources\Sessions\Schemas;
 
 use App\Filament\Pages\MedicalClinicalCatalogConfiguration;
 use App\Filament\Resources\Clients\Resources\Sessions\Pages\EditMedicalSession;
+use App\Filament\Resources\Clients\Resources\Sessions\MedicalSessionResource;
 use App\Models\User;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Sessions\Application\ApplyMedicalCauseToTests;
@@ -120,9 +121,7 @@ final class ClinicalTestProtocol
                     ];
                 }
 
-                $structured = is_array($result['structured'] ?? null)
-                    ? $result['structured']
-                    : self::blankStructured($test);
+                $structured = self::structuredStateForForm($test, $result['structured'] ?? null);
                 $structured = self::normalizeTagFields($test, $structured);
                 $structured['global_tag_search_ids'] = self::positiveIds($structured['global_tag_ids'] ?? []);
                 $structured['review_again'] = (bool) ($result['review_again'] ?? $structured['review_again'] ?? false);
@@ -175,24 +174,38 @@ final class ClinicalTestProtocol
 
     public static function suggestedTest(Closure $provider): Section
     {
+        $providerResolved = false;
+        $providerValue = null;
+        $readProvider = static function () use ($provider, &$providerResolved, &$providerValue): mixed {
+            if (! $providerResolved) {
+                $providerValue = $provider();
+                $providerResolved = true;
+            }
+
+            return $providerValue;
+        };
+
         return Section::make(__('Предложение по сохранённым условиям'))
             ->schema([
                 Placeholder::make('specialized_test_suggestion_text')
                     ->hiddenLabel()
-                    ->content(fn (): string => self::suggestionDescription($provider()))
+                    ->content(fn (): string => self::suggestionDescription($readProvider()))
                     ->extraAttributes(['class' => 'text-gray-700'])
                     ->columnSpanFull(),
                 Actions::make([
                     Action::make('addSuggestedSpecializedTest')
-                        ->label(fn (): string => self::suggestionButtonLabel($provider()))
+                        ->label(fn (): string => self::suggestionButtonLabel($readProvider()))
                         ->icon('heroicon-o-plus-circle')
                         ->requiresConfirmation()
+                        ->schema(fn (): array => self::suggestionSelectSchema($readProvider))
                         ->modalHeading(__('Добавить предложенный тест?'))
                         ->modalDescription(__('В протокол добавится пустой тест. Специалист заполнит и подтвердит его результат отдельно.'))
                         ->modalSubmitActionLabel(__('Добавить тест'))
-                        ->visible(fn (): bool => $provider() instanceof MedicalSpecializedTestSuggestionData)
-                        ->action(function (Get $get, Set $set, Component $livewire) use ($provider): void {
-                            $suggestion = $provider();
+                        ->visible(fn (): bool => self::suggestionList($readProvider) !== [])
+                        ->action(function (array $data, Get $get, Set $set, Component $livewire) use ($readProvider): void {
+                            $suggestions = self::suggestionList($readProvider);
+                            $targetTestId = (int) ($data['suggested_test_id'] ?? ($suggestions[0]->targetTestId ?? 0));
+                            $suggestion = collect($suggestions)->first(static fn (MedicalSpecializedTestSuggestionData $item): bool => $item->targetTestId === $targetTestId);
                             if (! $suggestion instanceof MedicalSpecializedTestSuggestionData) {
                                 return;
                             }
@@ -205,23 +218,22 @@ final class ClinicalTestProtocol
 
                                 return;
                             }
-                            $set('test_results', $next, false, true);
+                            $set('test_results', $next);
                             if ($livewire instanceof EditMedicalSession) {
-                                $formData = is_array($livewire->data) ? $livewire->data : [];
-                                $formData['test_results'] = $next;
-                                $livewire->data = $formData;
-                                $livewire->form->fill($formData);
-                                $livewire->persistClinicalTestResults(formData: $formData);
+                                $livewire->persistClinicalTestResults();
                             }
                             Notification::make()
                                 ->success()
                                 ->title(__('Тест добавлен в протокол'))
                                 ->body(__('Заполните поля теста и сохраните подтверждённый результат специалиста.'))
                                 ->send();
+                            $livewire->redirect(MedicalSessionResource::getUrl('edit', [
+                                'record' => $livewire->getRecord(),
+                            ], shouldGuessMissingParameters: true), navigate: false);
                         }),
                 ])->columnSpanFull(),
             ])
-            ->visible(fn (): bool => $provider() instanceof MedicalSpecializedTestSuggestionData)
+            ->visible(fn (): bool => self::suggestionList($readProvider) !== [])
             ->columnSpanFull();
     }
 
@@ -265,21 +277,81 @@ final class ClinicalTestProtocol
             return null;
         }
 
-        return self::stateFor([...$current, ['test_id' => $testId]]);
+        $added = self::stateFor([['test_id' => $testId]]);
+        if ($added === []) {
+            return null;
+        }
+
+        return [...$current, $added[0]];
     }
 
     private static function suggestionButtonLabel(mixed $value): string
     {
-        return $value instanceof MedicalSpecializedTestSuggestionData
-            ? __('Добавить :test', ['test' => $value->targetTestName])
+        $suggestions = self::suggestionListFromValue($value);
+
+        return count($suggestions) === 1
+            ? __('Добавить :test', ['test' => $suggestions[0]->targetTestName])
             : __('Добавить тест');
     }
 
     private static function suggestionDescription(mixed $value): string
     {
-        if (! $value instanceof MedicalSpecializedTestSuggestionData) {
+        $suggestions = self::suggestionListFromValue($value);
+        if ($suggestions === []) {
             return '';
         }
+
+        return implode("\n", array_map(static function (MedicalSpecializedTestSuggestionData $suggestion): string {
+            if ($suggestion->reason !== null && trim($suggestion->reason) !== '') {
+                return __(':test предложен по внутреннему условию: :reason. Это не диагноз и не рекомендация клиенту.', [
+                    'test' => $suggestion->targetTestName,
+                    'reason' => $suggestion->reason,
+                ]);
+            }
+
+            return self::legacySuggestionDescription($suggestion);
+        }, $suggestions));
+    }
+
+    /** @return list<MedicalSpecializedTestSuggestionData> */
+    private static function suggestionList(Closure $provider): array
+    {
+        return self::suggestionListFromValue($provider());
+    }
+
+    /** @return list<MedicalSpecializedTestSuggestionData> */
+    private static function suggestionListFromValue(mixed $value): array
+    {
+        if ($value instanceof MedicalSpecializedTestSuggestionData) {
+            return [$value];
+        }
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_filter($value, static fn (mixed $item): bool => $item instanceof MedicalSpecializedTestSuggestionData));
+    }
+
+    /** @return list<\Filament\Forms\Components\Select> */
+    private static function suggestionSelectSchema(Closure $provider): array
+    {
+        $suggestions = self::suggestionList($provider);
+        if (count($suggestions) <= 1) {
+            return [];
+        }
+
+        return [
+            Select::make('suggested_test_id')
+                ->label(__('Предлагаемый тест'))
+                ->options(collect($suggestions)->mapWithKeys(static fn (MedicalSpecializedTestSuggestionData $suggestion): array => [
+                    $suggestion->targetTestId => $suggestion->targetTestName,
+                ])->all())
+                ->required(),
+        ];
+    }
+
+    private static function legacySuggestionDescription(MedicalSpecializedTestSuggestionData $value): string
+    {
 
         $energyPhase = $value->energyPhase === 'before' ? __('до сеанса') : __('после сеанса');
         $hypotoniaPhase = $value->hypotoniaPhase === 'before' ? __('до сеанса') : __('после сеанса');
@@ -315,54 +387,64 @@ final class ClinicalTestProtocol
             ->modalHeading(__('Заполнить клинический тест'))
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
-            ->action(function (array $data, array $arguments, Component $livewire): void {
+            ->action(function (array $data, array $arguments, Repeater $component, Component $livewire): void {
                 if (! $livewire instanceof EditMedicalSession) {
                     return;
                 }
 
-                $data = self::normalizeLivewireState($data);
-                $testResults = self::normalizeLivewireState($livewire->data['test_results'] ?? []);
+                $testResults = $component->getState();
                 if (! is_array($testResults)) {
                     return;
                 }
 
                 $itemKey = (string) ($arguments['item'] ?? '');
-                $testId = (int) ($data['test_id'] ?? 0);
-                $matched = false;
-                if ($itemKey !== '' && is_array($testResults[$itemKey] ?? null)) {
-                    $testResult = $testResults[$itemKey];
-                    $mergedItem = array_replace($testResult, $data);
-                    if (is_array($testResult['structured'] ?? null) && is_array($data['structured'] ?? null)) {
-                        $mergedItem['structured'] = array_replace_recursive($testResult['structured'], $data['structured']);
-                    }
-                    $testResults[$itemKey] = $mergedItem;
-                    $matched = true;
+                if (! is_array($testResults[$itemKey] ?? null)) {
+                    $testId = (int) ($data['test_id'] ?? 0);
+                    $itemKey = (string) collect($testResults)
+                        ->keys()
+                        ->first(static fn (string|int $key): bool => is_array($testResults[$key] ?? null)
+                            && (int) ($testResults[$key]['test_id'] ?? 0) === $testId);
                 }
-                foreach ($testResults as $key => $testResult) {
-                    if ($matched || ! is_array($testResult) || (int) ($testResult['test_id'] ?? 0) !== $testId) {
-                        continue;
-                    }
-
-                    $mergedItem = array_replace($testResult, $data);
-                    if (is_array($testResult['structured'] ?? null) && is_array($data['structured'] ?? null)) {
-                        $mergedItem['structured'] = array_replace_recursive($testResult['structured'], $data['structured']);
-                    }
-                    $testResults[$key] = $mergedItem;
-                    $matched = true;
-                    break;
-                }
-                if (! $matched) {
+                $testResult = $testResults[$itemKey] ?? null;
+                if (! is_array($testResult)) {
                     Notification::make()->danger()->title(__('Тест не сохранён'))->body(__('Не удалось определить строку теста. Обновите страницу и повторите действие.'))->send();
 
                     return;
                 }
 
-                $formData = $livewire->data;
-                $formData['test_results'] = array_values($testResults);
-                $livewire->data = $formData;
-                $livewire->form->fill($formData);
-                $livewire->persistClinicalTestResults(formData: $formData);
+                $updatedItem = $testResult;
+                foreach ($data as $key => $value) {
+                    if ($key !== 'structured') {
+                        $updatedItem[$key] = $value;
+                    }
+                }
+                if (is_array($data['structured'] ?? null)) {
+                    $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
+                    $updatedStructured = array_replace($currentStructured, $data['structured']);
+                    foreach ([
+                        'tag_ids',
+                        'global_tag_ids',
+                        MedicalSessionTagSelection::MIRROR_IDS_KEY,
+                        MedicalSessionTagSelection::LEGACY_NESTED_IDS_KEY,
+                    ] as $key) {
+                        if (array_key_exists($key, $currentStructured)) {
+                            $updatedStructured[$key] = $currentStructured[$key];
+                        }
+                    }
+                    $test = self::definition((int) ($updatedItem['test_id'] ?? 0));
+                    if ($test instanceof MedicalTestDefinition) {
+                        $updatedStructured = self::normalizeHypothesisState($test, $updatedStructured);
+                    }
+                    $updatedItem['structured'] = $updatedStructured;
+                }
+
+                $testResults[$itemKey] = $updatedItem;
+                $component->state($testResults);
+                $livewire->persistClinicalTestResults();
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
+                $livewire->redirect(MedicalSessionResource::getUrl('edit', [
+                    'record' => $livewire->getRecord(),
+                ], shouldGuessMissingParameters: true), navigate: false);
             });
     }
 
@@ -380,24 +462,6 @@ final class ClinicalTestProtocol
         $state = $component->getState();
 
         return is_array($state[$itemKey] ?? null) ? $state[$itemKey] : [];
-    }
-
-    private static function normalizeLivewireState(mixed $value): mixed
-    {
-        if (! is_array($value)) {
-            return $value;
-        }
-
-        if (array_keys($value) === [0, 1] && is_array($value[1]) && array_key_exists('s', $value[1])) {
-            return self::normalizeLivewireState($value[0]);
-        }
-
-        $normalized = [];
-        foreach ($value as $key => $item) {
-            $normalized[$key] = self::normalizeLivewireState($item);
-        }
-
-        return $normalized;
     }
 
     public static function counters(): Placeholder
@@ -427,18 +491,21 @@ final class ClinicalTestProtocol
             Hidden::make('cause_ids')->dehydrated()->default([]),
             Hidden::make('structured')
                 ->dehydrated()
-                ->dehydrateStateUsing(function (Get $get, mixed $state): array {
-                    $structured = is_array($state) ? $state : [];
-                    foreach (['tag_ids', 'global_tag_ids'] as $field) {
-                        $selection = $get('tag_selection.'.$field);
-                        if (is_array($selection)) {
-                            $structured[$field] = self::positiveIds($selection);
-                        }
-                    }
-
-                    return $structured;
-                })
                 ->nullable(),
+            Hidden::make('structured.tag_ids')
+                ->dehydrated()
+                ->dehydrateStateUsing(static function (Get $get, mixed $state): array {
+                    $selection = $get('tag_selection.tag_ids');
+
+                    return self::positiveIds(is_array($selection) ? $selection : $state);
+                }),
+            Hidden::make('structured.global_tag_ids')
+                ->dehydrated()
+                ->dehydrateStateUsing(static function (Get $get, mixed $state): array {
+                    $selection = $get('tag_selection.global_tag_ids');
+
+                    return self::positiveIds(is_array($selection) ? $selection : $state);
+                }),
             Hidden::make('review_again')->dehydrated(),
             Hidden::make('previous_after')->dehydrated(),
             Placeholder::make('test_status')
@@ -511,12 +578,12 @@ final class ClinicalTestProtocol
                 ->extraAttributes(['class' => 'text-red-700 font-semibold'])
                 ->visible(fn (Get $get): bool => str_contains(mb_strtolower(self::warnings($get), 'UTF-8'), 'критически мало'))
                 ->columnSpanFull(),
-            Textarea::make('correction_point')
+            Textarea::make('structured.correction_point')
                 ->label(__('Точка коррекции'))
                 ->rows(2)
                 ->maxLength(1000)
                 ->visible(fn (): bool => $test->type() === MedicalTestType::T4),
-            ToggleButtons::make('violation_type')
+            ToggleButtons::make('structured.violation_type')
                 ->label(__('Тип нарушения'))
                 ->options(fn (): array => self::simpleOptions(self::sessionConfiguration($test)['violation_types'] ?? []))
                 ->inline()
@@ -635,11 +702,16 @@ final class ClinicalTestProtocol
     {
         $configuration = self::sessionConfiguration($test);
         $catalog = app(MedicalClinicalCatalog::class);
+        $relatedIds = app(MedicalSessionTagSelection::class)->relatedTagIds($test);
+        $tagNames = is_array($configuration['tag_names'] ?? null) ? $configuration['tag_names'] : [];
+        if (is_array($configuration['tag_bindings'] ?? null) && $configuration['tag_bindings'] !== []) {
+            $tagNames = [];
+        }
 
         return $catalog->problemTagOptionsForTest(
             app(OrganizationContext::class)->id(),
-            self::positiveIds($configuration['tag_ids'] ?? []),
-            is_array($configuration['tag_names'] ?? null) ? $configuration['tag_names'] : [],
+            $relatedIds,
+            $tagNames,
             $selectedIds,
         );
     }
@@ -873,12 +945,22 @@ final class ClinicalTestProtocol
                     $configuration,
                     $get('structured.before'),
                     $get('structured.after'),
+                    $get('structured.hypothesis_keys'),
                 ))
                 ->multiple()
                 ->maxItems(2)
                 ->searchable()
                 ->live()
                 ->nullable()
+                ->dehydrateStateUsing(static function (Get $get, mixed $state) use ($configuration): array {
+                    $options = self::hypothesisOptions(
+                        $configuration,
+                        $get('structured.before'),
+                        $get('structured.after'),
+                    );
+
+                    return array_values(array_intersect(self::hypothesisKeys($state), array_keys($options)));
+                })
                 ->helperText(__('Выберите одну или две отмеченные области. Это рабочая гипотеза специалиста, а не автоматическая интерпретация.'))
                 ->columnSpanFull(),
         ];
@@ -901,8 +983,25 @@ final class ClinicalTestProtocol
         ];
     }
 
+    /** @param array<string,mixed> $structured */
+    private static function normalizeHypothesisState(MedicalTestDefinition $test, array $structured): array
+    {
+        $configuration = self::sessionConfiguration($test);
+        $options = self::hypothesisOptions(
+            $configuration,
+            $structured['before'] ?? [],
+            $structured['after'] ?? [],
+        );
+        $structured['hypothesis_keys'] = array_values(array_intersect(
+            self::hypothesisKeys($structured['hypothesis_keys'] ?? []),
+            array_keys($options),
+        ));
+
+        return $structured;
+    }
+
     /** @param array<string,mixed> $configuration */
-    private static function hypothesisOptions(array $configuration, mixed $before, mixed $after): array
+    private static function hypothesisOptions(array $configuration, mixed $before, mixed $after, mixed $selected = []): array
     {
         $marked = [];
         foreach ([$before, $after] as $phase) {
@@ -927,12 +1026,25 @@ final class ClinicalTestProtocol
             }
             $key = trim((string) ($row['key'] ?? ''));
             $label = trim((string) ($row['label'] ?? ''));
-            if ($key !== '' && $label !== '' && isset($marked[$key])) {
+            if ($key !== '' && $label !== '' && (isset($marked[$key]) || in_array($key, self::hypothesisKeys($selected), true))) {
                 $options[$key] = $label;
             }
         }
 
         return $options;
+    }
+
+    /** @return list<string> */
+    private static function hypothesisKeys(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map(static fn (mixed $key): string => trim((string) $key), $value),
+            static fn (string $key): bool => $key !== '',
+        )));
     }
 
     /** @param array<string,mixed> $configuration */
@@ -1314,24 +1426,24 @@ final class ClinicalTestProtocol
             Hidden::make('measurement_max')->dehydrated(),
             Placeholder::make('label_display')->hiddenLabel()->content(fn (Get $get): string => (string) $get('label'))->columnSpanFull(),
             Placeholder::make('linked_segment_display')->hiddenLabel()->content(fn (Get $get): string => filled($get('linked_segment')) ? __('Связанный сегмент: :segment', ['segment' => $get('linked_segment')]) : '')->visible(fn (Get $get): bool => filled($get('linked_segment')))->columnSpanFull(),
-            ToggleButtons::make('index')->label(__('Индекс'))->options([0 => '0', 1 => '1', 2 => '2', 3 => '3'])->inline()->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            ToggleButtons::make('index')->label(__('Индекс'))->options([0 => '0', 1 => '1', 2 => '2', 3 => '3'])->inline()->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if ((int) $state === 0) {
                     self::clearCauses($set);
                 }
             })->visible(fn (Get $get): bool => (bool) $get('index_enabled')),
-            Select::make('tone')->label(__('Тонус'))->options(fn (Get $get): array => self::toneOptions($get('tone_options')))->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) > 0))->live(),
+            Select::make('tone')->label(__('Тонус'))->options(fn (Get $get): array => self::toneOptions($get('tone_options')))->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) > 0))->live()->dehydratedWhenHidden(),
             Placeholder::make('traction_warning')->hiddenLabel()->content(__('вытяжение в этом отделе не делать'))->extraAttributes(['class' => 'text-amber-700 font-semibold'])->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && in_array(mb_strtolower(trim((string) $get('tone')), 'UTF-8'), ['hypotone', 'гипотонус'], true))->columnSpanFull(),
-            Select::make('finding')->label(__('Находка'))->options(fn (Get $get): array => self::findingOptions($get('finding_options')))->visible(fn (Get $get): bool => (bool) ($get('finding_enabled') ?? true) && in_array($get('input_mode'), ['finding', 'finding_list'], true))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            Select::make('finding')->label(__('Находка'))->options(fn (Get $get): array => self::findingOptions($get('finding_options')))->visible(fn (Get $get): bool => (bool) ($get('finding_enabled') ?? true) && in_array($get('input_mode'), ['finding', 'finding_list'], true))->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if (! filled($state)) {
                     self::clearCauses($set);
                 }
             }),
-            ToggleButtons::make('answer')->label(__('Ответ'))->options(fn (Get $get): array => self::answerOptions($get('answer_options')))->inline()->visible(fn (Get $get): bool => (bool) ($get('answer_enabled') ?? true) && in_array($get('input_mode'), ['yesno', 'finding_list', 'energy_chakra'], true))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            ToggleButtons::make('answer')->label(__('Ответ'))->options(fn (Get $get): array => self::answerOptions($get('answer_options')))->inline()->visible(fn (Get $get): bool => (bool) ($get('answer_enabled') ?? true) && in_array($get('input_mode'), ['yesno', 'finding_list', 'energy_chakra'], true))->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if ((string) $state !== 'yes') {
                     self::clearCauses($set);
                 }
             }),
-            Toggle::make('marked')->label(__('Отмечено'))->visible(fn (Get $get): bool => ! (bool) $get('tag_selection_enabled') && in_array($get('input_mode'), ['finding', 'finding_list', 'visual', 'energy_chakra'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) !== 0))->live()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            Toggle::make('marked')->label(__('Отмечено'))->visible(fn (Get $get): bool => ! (bool) $get('tag_selection_enabled') && in_array($get('input_mode'), ['finding', 'finding_list', 'visual', 'energy_chakra'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) !== 0))->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if (! $state) {
                     self::clearCauses($set);
                 }
@@ -1341,15 +1453,17 @@ final class ClinicalTestProtocol
                 ->options(fn (Get $get): array => self::deviationOptions($get('deviation_options')))
                 ->nullable()
                 ->visible(fn (Get $get): bool => $get('input_mode') === 'visual')
-                ->live(),
-            TextInput::make('angle')->label(__('Угол, °'))->numeric()->minValue(fn (Get $get): int|float => is_numeric($get('angle_min')) ? (float) $get('angle_min') : 0)->maxValue(fn (Get $get): int|float => is_numeric($get('angle_max')) ? (float) $get('angle_max') : 180)->visible(fn (Get $get): bool => $get('input_mode') === 'mobility' && (bool) ($get('angle_enabled') ?? true)),
-            TextInput::make('measurement')->label(__('Замер'))->numeric()->minValue(fn (Get $get): ?float => is_numeric($get('measurement_min')) ? (float) $get('measurement_min') : null)->maxValue(fn (Get $get): ?float => is_numeric($get('measurement_max')) ? (float) $get('measurement_max') : null)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
-            Select::make('unit')->label(__('Единица'))->options(fn (Get $get): array => self::simpleOptions($get('unit_options')))->nullable()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
+                ->live()
+                ->dehydratedWhenHidden(),
+            TextInput::make('angle')->label(__('Угол, °'))->numeric()->minValue(fn (Get $get): int|float => is_numeric($get('angle_min')) ? (float) $get('angle_min') : 0)->maxValue(fn (Get $get): int|float => is_numeric($get('angle_max')) ? (float) $get('angle_max') : 180)->visible(fn (Get $get): bool => $get('input_mode') === 'mobility' && (bool) ($get('angle_enabled') ?? true))->dehydratedWhenHidden(),
+            TextInput::make('measurement')->label(__('Замер'))->numeric()->minValue(fn (Get $get): ?float => is_numeric($get('measurement_min')) ? (float) $get('measurement_min') : null)->maxValue(fn (Get $get): ?float => is_numeric($get('measurement_max')) ? (float) $get('measurement_max') : null)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
+            Select::make('unit')->label(__('Единица'))->options(fn (Get $get): array => self::simpleOptions($get('unit_options')))->nullable()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
             Select::make('movement_phase')
                 ->label(__('Фаза движения'))
                 ->options(fn (Get $get): array => self::simpleOptions($get('phase_options')))
                 ->nullable()
                 ->dehydrated()
+                ->dehydratedWhenHidden()
                 ->afterStateHydrated(function (Select $component, mixed $state, Get $get): void {
                     $fixedPhase = $get('fixed_movement_phase');
                     if (! filled($state) && filled($fixedPhase)) {
@@ -1357,21 +1471,21 @@ final class ClinicalTestProtocol
                     }
                 })
                 ->visible(fn (Get $get): bool => $get('input_mode') === 'measurement' && ! filled($get('fixed_movement_phase'))),
-            TextInput::make('degrees')->label(__('Градусы'))->numeric()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
-            Textarea::make('additional_answers')->label(__('Дополнительные ответы'))->rows(2)->maxLength(2000)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement'),
-            TextInput::make('pain_point')->label(__('Болевая точка'))->maxLength(255)->visible(fn (Get $get): bool => $get('input_mode') === 'pain_point'),
-            TextInput::make('pain_intensity')->label(__('Боль, 0–10'))->numeric()->minValue(0)->maxValue(10)->visible(fn (Get $get): bool => (bool) $get('pain_enabled')),
-            Select::make('symptoms')->label(__('Симптомы'))->options(fn (Get $get): array => self::simpleOptions($get('symptom_options')))->multiple()->searchable()->visible(fn (Get $get): bool => (array) $get('symptom_options') !== []),
-            ToggleButtons::make('chakra_tor')->label(__('Тор вращения чакры'))->options(fn (Get $get): array => self::simpleOptions($get('tor_options')))->inline()->visible(fn (Get $get): bool => $get('input_mode') === 'energy_chakra' && (array) $get('tor_options') !== []),
-            Select::make('tag_keys')->label(__('Теги'))->options(fn (Get $get): array => self::simpleOptions($get('tag_options')))->multiple()->searchable()->visible(fn (Get $get): bool => (array) $get('tag_options') !== []),
+            TextInput::make('degrees')->label(__('Градусы'))->numeric()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
+            Textarea::make('additional_answers')->label(__('Дополнительные ответы'))->rows(2)->maxLength(2000)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
+            TextInput::make('pain_point')->label(__('Болевая точка'))->maxLength(255)->visible(fn (Get $get): bool => $get('input_mode') === 'pain_point')->dehydratedWhenHidden(),
+            TextInput::make('pain_intensity')->label(__('Боль, 0–10'))->numeric()->minValue(0)->maxValue(10)->visible(fn (Get $get): bool => (bool) $get('pain_enabled'))->dehydratedWhenHidden(),
+            Select::make('symptoms')->label(__('Симптомы'))->options(fn (Get $get): array => self::simpleOptions($get('symptom_options')))->multiple()->searchable()->visible(fn (Get $get): bool => (array) $get('symptom_options') !== [])->dehydratedWhenHidden(),
+            ToggleButtons::make('chakra_tor')->label(__('Тор вращения чакры'))->options(fn (Get $get): array => self::simpleOptions($get('tor_options')))->inline()->visible(fn (Get $get): bool => $get('input_mode') === 'energy_chakra' && (array) $get('tor_options') !== [])->dehydratedWhenHidden(),
+            Select::make('tag_keys')->label(__('Теги'))->options(fn (Get $get): array => self::simpleOptions($get('tag_options')))->multiple()->searchable()->visible(fn (Get $get): bool => (array) $get('tag_options') !== [])->dehydratedWhenHidden(),
             Placeholder::make('tag_hints_display')
                 ->label(__('Утверждённые теги'))
                 ->content(fn (Get $get): string => implode(', ', array_values(array_filter(array_map('strval', (array) $get('tag_hints'))))))
                 ->visible(fn (Get $get): bool => (array) $get('tag_hints') !== [])
                 ->columnSpanFull(),
-            Select::make('violation_type')->label(__('Тип нарушения'))->options(['механическое' => __('Механическое'), 'информационное' => __('Информационное')])->visible(fn (Get $get): bool => $get('input_mode') === 'violation_type'),
-            Select::make('cause_ids')->label(__('Причины по результатам тестов'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->visible(fn (Get $get): bool => self::rowNeedsCauses($get))->live(),
-            Select::make('primary_cause_ids')->label(__('Главные причины'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->helperText(__('До шести причин на регион.'))->visible(fn (Get $get): bool => self::rowNeedsCauses($get) && is_array($get('cause_ids')) && $get('cause_ids') !== []),
+            Select::make('violation_type')->label(__('Тип нарушения'))->options(['механическое' => __('Механическое'), 'информационное' => __('Информационное')])->visible(fn (Get $get): bool => $get('input_mode') === 'violation_type')->dehydratedWhenHidden(),
+            Select::make('cause_ids')->label(__('Причины по результатам тестов'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->visible(fn (Get $get): bool => self::rowNeedsCauses($get))->live()->dehydratedWhenHidden(),
+            Select::make('primary_cause_ids')->label(__('Главные причины'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->helperText(__('До шести причин на регион.'))->visible(fn (Get $get): bool => self::rowNeedsCauses($get) && is_array($get('cause_ids')) && $get('cause_ids') !== [])->dehydratedWhenHidden(),
         ];
     }
 
@@ -1451,25 +1565,70 @@ final class ClinicalTestProtocol
         $configuration['subtests'] = $subtests;
         $configuration['feelings'] = $attachRowCauses($configuration['feelings'] ?? []);
 
-        if (($configuration['tag_source'] ?? null) === 'problem_tags') {
+        if (($configuration['tag_source'] ?? null) === 'problem_tags'
+            || (is_array($configuration['tag_bindings'] ?? null) && $configuration['tag_bindings'] !== [])) {
             $tagNames = is_array($configuration['tag_names'] ?? null)
                 ? array_values(array_filter(array_map('strval', $configuration['tag_names'])))
                 : [];
             $tagIds = is_array($configuration['tag_ids'] ?? null)
                 ? array_values(array_filter(array_map('intval', $configuration['tag_ids']), static fn (int $id): bool => $id > 0))
                 : [];
+            $tagBindings = is_array($configuration['tag_bindings'] ?? null) ? $configuration['tag_bindings'] : [];
+            $boundTagIds = [];
+            foreach ($tagBindings as $binding) {
+                if (is_array($binding) && is_numeric($binding['tag_id'] ?? null)) {
+                    $boundTagIds[] = (int) $binding['tag_id'];
+                }
+            }
+            $rootTagIds = $tagBindings === [] ? $tagIds : array_values(array_diff($tagIds, array_values(array_unique($boundTagIds))));
+            $scopedTagIds = [];
+            foreach ($tagBindings as $binding) {
+                if (! is_array($binding) || ! is_numeric($binding['tag_id'] ?? null)) {
+                    continue;
+                }
+                $tagId = (int) $binding['tag_id'];
+                $scopeKey = $binding['scope_key'] ?? null;
+                if ($scopeKey === null || trim((string) $scopeKey) === '') {
+                    $rootTagIds[] = $tagId;
+                } else {
+                    $scopedTagIds[trim((string) $scopeKey)][] = $tagId;
+                }
+            }
+            $rootTagIds = array_values(array_unique($rootTagIds));
+            foreach ($scopedTagIds as $scopeKey => $ids) {
+                $scopedTagIds[$scopeKey] = array_values(array_unique($ids));
+            }
             $tagOptions = app(MedicalClinicalCatalog::class)->problemTagIdOptions(
                 app(OrganizationContext::class)->id(),
-                $tagIds === [] ? $tagNames : [],
-                $tagIds,
+                $rootTagIds === [] ? $tagNames : [],
+                $rootTagIds,
             );
-            $attachTagOptions = static function (mixed $rows) use ($tagOptions): array {
+            $scopedTagOptions = [];
+            foreach ($scopedTagIds as $scopeKey => $ids) {
+                $scopedTagOptions[$scopeKey] = app(MedicalClinicalCatalog::class)->problemTagIdOptions(
+                    app(OrganizationContext::class)->id(),
+                    [],
+                    $ids,
+                );
+            }
+            $attachTagOptions = static function (mixed $rows, ?string $parentScope = null) use ($tagOptions, $scopedTagOptions): array {
                 if (! is_array($rows)) {
                     return [];
                 }
                 foreach ($rows as &$row) {
-                    if (is_array($row) && (($row['tag_selection_enabled'] ?? false) === true || $tagOptions !== [])) {
-                        $row['tag_options'] = $tagOptions;
+                    if (! is_array($row)) {
+                        continue;
+                    }
+                    $scopeKey = trim((string) ($row['key'] ?? ''));
+                    $options = $tagOptions;
+                    if ($parentScope !== null && isset($scopedTagOptions[$parentScope])) {
+                        $options = array_replace($options, $scopedTagOptions[$parentScope]);
+                    }
+                    if ($scopeKey !== '' && isset($scopedTagOptions[$scopeKey])) {
+                        $options = array_replace($options, $scopedTagOptions[$scopeKey]);
+                    }
+                    if (($row['tag_selection_enabled'] ?? false) === true || $options !== []) {
+                        $row['tag_options'] = $options;
                     }
                 }
                 unset($row);
@@ -1482,9 +1641,10 @@ final class ClinicalTestProtocol
                 if (! is_array($subtest)) {
                     continue;
                 }
-                $subtest['rows'] = $attachTagOptions($subtest['rows'] ?? []);
-                $subtest['feelings'] = $attachTagOptions($subtest['feelings'] ?? []);
-                $subtest['provoking_points'] = $attachTagOptions($subtest['provoking_points'] ?? []);
+                $subtestKey = trim((string) ($subtest['key'] ?? ''));
+                $subtest['rows'] = $attachTagOptions($subtest['rows'] ?? [], $subtestKey);
+                $subtest['feelings'] = $attachTagOptions($subtest['feelings'] ?? [], $subtestKey);
+                $subtest['provoking_points'] = $attachTagOptions($subtest['provoking_points'] ?? [], $subtestKey);
             }
             unset($subtest);
         }
@@ -1515,6 +1675,68 @@ final class ClinicalTestProtocol
             'staff_medication_note' => null,
             'review_again' => false,
         ];
+    }
+
+    /** @return array<string, mixed> */
+    private static function structuredStateForForm(MedicalTestDefinition $test, mixed $stored): array
+    {
+        $defaults = self::blankStructured($test);
+        if (! is_array($stored)) {
+            return $defaults;
+        }
+
+        $structured = array_replace($defaults, $stored);
+        $structured['general_index'] = is_array($stored['general_index'] ?? null)
+            ? array_replace($defaults['general_index'], $stored['general_index'])
+            : $defaults['general_index'];
+        foreach (['before', 'after'] as $phase) {
+            $defaultPhase = is_array($defaults[$phase] ?? null) ? $defaults[$phase] : [];
+            $storedPhase = is_array($stored[$phase] ?? null) ? $stored[$phase] : [];
+            $phaseState = array_replace($defaultPhase, $storedPhase);
+
+            if (is_array($defaultPhase['rows'] ?? null) && $defaultPhase['rows'] !== []) {
+                $phaseState['rows'] = self::configuredRowsForForm(
+                    $defaultPhase['rows'],
+                    is_array($storedPhase['rows'] ?? null) ? $storedPhase['rows'] : [],
+                );
+            }
+
+            $structured[$phase] = $phaseState;
+        }
+
+        return $structured;
+    }
+
+    /** @param list<array<string, mixed>> $defaults
+     * @param list<array<string, mixed>> $stored
+     * @return list<array<string, mixed>>
+     */
+    private static function configuredRowsForForm(array $defaults, array $stored): array
+    {
+        if ($stored === []) {
+            return array_values($defaults);
+        }
+
+        $presentKeys = [];
+        foreach ($stored as $row) {
+            $key = trim((string) ($row['key'] ?? ''));
+            if ($key !== '') {
+                $presentKeys[$key] = true;
+            }
+        }
+
+        $rows = array_values($stored);
+        foreach ($defaults as $default) {
+            $key = trim((string) ($default['key'] ?? ''));
+            if ($key === '' || ! isset($presentKeys[$key])) {
+                $rows[] = $default;
+                if ($key !== '') {
+                    $presentKeys[$key] = true;
+                }
+            }
+        }
+
+        return $rows;
     }
 
     /**

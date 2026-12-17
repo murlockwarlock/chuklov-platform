@@ -46,6 +46,7 @@ use App\Modules\Sessions\Application\DTOs\UpdateSessionCommand;
 use App\Modules\Sessions\Application\GetSession;
 use App\Modules\Sessions\Application\ListClientSessions;
 use App\Modules\Sessions\Application\MedicalSessionPainInitializer;
+use App\Modules\Sessions\Application\MedicalStage1BCatalogPreset;
 use App\Modules\Sessions\Application\UpdateSession;
 use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
@@ -947,7 +948,8 @@ final class SessionCockpitTest extends TestCase
             ->keys()
             ->first();
 
-        self::assertIsString($itemKey);
+        self::assertNotNull($itemKey);
+        $itemKey = (string) $itemKey;
         $item = $results[$itemKey];
         $structured = $item['structured'];
         $structured['general_index'] = ['before' => 2, 'after' => 0];
@@ -1054,6 +1056,145 @@ final class SessionCockpitTest extends TestCase
         $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
         self::assertNotNull($reloaded);
         self::assertSame([], $reloaded->testResults[0]->structuredPayload['tag_ids'] ?? null);
+    }
+
+    public function test_filament_hypothesis_state_dehydrates_after_direction_changes(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+
+        $preset = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_035');
+        self::assertIsArray($preset);
+        $definition = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'filament_hypothesis_state_roundtrip',
+            'name' => 'Проверка гипотезы направления',
+            'section' => 'Основные тесты',
+            'test_type' => $preset['type'],
+            'catalog_config' => $preset['configuration'],
+            'catalog_set' => 'main',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $directionKeys = array_keys(MedicalStage1BCatalogPreset::violationDirections());
+        $beforeRows = array_map(
+            static fn (string $key): array => ['key' => $key, 'answer' => 'yes'],
+            $directionKeys,
+        );
+        $created = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::parse('2026-12-16 14:00:00', 'UTC'),
+            testResults: [[
+                'test_id' => $definition->getKey(),
+                'structured' => [
+                    'before' => ['rows' => $beforeRows],
+                    'after' => ['rows' => []],
+                    'hypothesis_keys' => ['mechanical'],
+                ],
+            ]],
+        ));
+        $session = MedicalSession::query()->findOrFail($created->id);
+        $component = Livewire::actingAs($admin)->test(EditMedicalSession::class, [
+            'parentRecord' => $client,
+            'record' => $session->getKey(),
+        ]);
+        $itemKey = collect($component->get('data.test_results'))
+            ->filter(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey())
+            ->keys()
+            ->first();
+
+        self::assertNotNull($itemKey);
+        $itemKey = (string) $itemKey;
+        $component
+            ->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => $itemKey]);
+
+        $actionRows = $component->get('mountedActions.0.data.structured.before.rows');
+        self::assertIsArray($actionRows);
+        foreach (array_keys($actionRows) as $rowKey) {
+            $component->set("mountedActions.0.data.structured.before.rows.{$rowKey}.answer", 'no');
+        }
+
+        $updatedActionRows = $component->get('mountedActions.0.data.structured.before.rows');
+        $updatedActionRow = is_array($updatedActionRows) ? collect($updatedActionRows)->first() : null;
+        self::assertSame(
+            'no',
+            is_array($updatedActionRow) ? ($updatedActionRow['answer'] ?? null) : null,
+        );
+
+        $component
+            ->callMountedFormComponentAction()
+            ->assertHasNoActionErrors();
+
+        $updated = collect(array_values($component->get('data.test_results') ?? []))
+            ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
+
+        self::assertIsArray($updated);
+        self::assertSame(
+            [],
+            $updated['structured']['hypothesis_keys'] ?? null,
+        );
+        self::assertSame(
+            'no',
+            $updated['structured']['before']['rows'][0]['answer'] ?? null,
+        );
+
+        $component->call('save', false, false)->assertHasNoErrors();
+
+        $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
+        self::assertNotNull($reloaded);
+        self::assertSame([], $reloaded->testResults[0]->structuredPayload['hypothesis_keys'] ?? null);
+    }
+
+    public function test_filament_state_restores_configured_direction_rows_after_empty_payload_reload(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+
+        $preset = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_035');
+        self::assertIsArray($preset);
+        $definition = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'filament_direction_rows_after_empty_payload',
+            'name' => 'Проверка строк направлений',
+            'section' => 'Основные тесты',
+            'test_type' => $preset['type'],
+            'catalog_config' => $preset['configuration'],
+            'catalog_set' => 'main',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $directionKeys = array_keys(MedicalStage1BCatalogPreset::violationDirections());
+        $created = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::parse('2026-12-16 15:00:00', 'UTC'),
+            testResults: [[
+                'test_id' => $definition->getKey(),
+                'structured' => ['before' => [], 'after' => []],
+            ]],
+        ));
+        $session = MedicalSession::query()->findOrFail($created->id);
+
+        $component = Livewire::actingAs($admin)->test(EditMedicalSession::class, [
+            'parentRecord' => $client,
+            'record' => $session->getKey(),
+        ]);
+        $itemKey = collect($component->get('data.test_results'))
+            ->filter(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey())
+            ->keys()
+            ->first();
+
+        self::assertNotNull($itemKey);
+        $component->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => (string) $itemKey]);
+
+        $actionState = $component->get('mountedActions.0.data.structured');
+        self::assertIsArray($actionState);
+        self::assertSame($directionKeys, array_map(
+            static fn (mixed $row): string => (string) ($row['key'] ?? ''),
+            array_values($actionState['before']['rows'] ?? []),
+        ));
+        self::assertCount(count($directionKeys), $actionState['after']['rows'] ?? []);
     }
 
     public function test_session_pain_frequency_and_time_are_optional_with_safe_defaults(): void

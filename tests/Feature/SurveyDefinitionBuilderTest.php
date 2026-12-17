@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Resources\SurveyDefinitions\Pages\CreateSurveyDefinition as CreateSurveyDefinitionPage;
 use App\Filament\Resources\SurveyDefinitions\Pages\EditSurveyDefinition;
 use App\Filament\Resources\SurveyDefinitions\Pages\ListSurveyDefinitions;
+use App\Filament\Resources\SurveyDefinitions\SurveyDefinitionResource;
 use App\Filament\Support\SurveyDefinitionFormMapper;
 use App\Models\User;
 use App\Modules\Identity\Domain\Models\Client;
@@ -111,6 +112,8 @@ final class SurveyDefinitionBuilderTest extends TestCase
         $definition->forceFill(['active_version_id' => $version->getKey()])->save();
 
         $component = Livewire::actingAs($admin)->test(ListSurveyDefinitions::class);
+        self::assertSame('Опросники клиентов', (string) $component->instance()->getTitle());
+        self::assertSame('Опросники клиентов', SurveyDefinitionResource::getBreadcrumb());
         $component
             ->assertTableActionVisible('hide', $definition)
             ->callTableAction('hide', $definition);

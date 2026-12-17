@@ -263,6 +263,7 @@ final class MedicalStage1BCatalogPreset
                 'answer_options' => ['no' => 'Нет', 'yes' => 'Да'],
                 'hypothesis_enabled' => true,
                 'general_index_enabled' => false,
+                'specialized_test_suggestions' => self::specializedTestSuggestions(),
                 'source_cause_slots' => 0,
             ]),
             self::definition(38, 'Wave test', MedicalTestType::T5, 'specialized', [
@@ -492,6 +493,85 @@ final class MedicalStage1BCatalogPreset
             'biochemical' => 'Биохимические',
             'energetic' => 'Энергетические',
             'informational' => 'Информационные',
+        ];
+    }
+
+    /** @return list<string> */
+    public static function specializedSuggestionConditionKeys(): array
+    {
+        return [
+            'test_35_direction',
+            'test_35_direction_tag',
+            'test_tag',
+            'nested_tag',
+            'entity_records',
+            'violation_type',
+        ];
+    }
+
+    /** @return list<array<string,mixed>> */
+    public static function specializedTestSuggestions(): array
+    {
+        $targets = [
+            'mechanical' => ['medical_test_008', ...array_map(static fn (int $number): string => sprintf('medical_test_%03d', $number), range(10, 25)), 'medical_test_034'],
+            'visceral' => array_map(static fn (int $number): string => sprintf('medical_test_%03d', $number), range(26, 28)),
+            'psychosomatic' => ['medical_test_029'],
+            'biochemical' => ['medical_test_038'],
+            'energetic' => ['medical_test_031', 'medical_test_036'],
+            'informational' => ['medical_test_030', 'medical_test_033', 'medical_test_019'],
+        ];
+        $suggestions = [];
+        foreach ($targets as $direction => $testKeys) {
+            foreach ($testKeys as $targetKey) {
+                $suggestions[] = [
+                    'key' => 'direction_'.$direction.'_to_'.$targetKey,
+                    'enabled' => true,
+                    'condition_type' => 'test_35_direction',
+                    'source_test_key' => 'medical_test_035',
+                    'source_scope_key' => null,
+                    'target_test_key' => $targetKey,
+                    'direction_key' => $direction,
+                    'tag_ids' => [],
+                    'violation_type_key' => null,
+                ];
+            }
+        }
+
+        return [
+            ...$suggestions,
+            [
+                'key' => 'test_030_entities_to_033',
+                'enabled' => false,
+                'condition_type' => 'test_tag',
+                'source_test_key' => 'medical_test_030',
+                'source_scope_key' => null,
+                'target_test_key' => 'medical_test_033',
+                'direction_key' => null,
+                'tag_ids' => [],
+                'violation_type_key' => null,
+            ],
+            [
+                'key' => 'test_031_chakra_entities_to_033',
+                'enabled' => false,
+                'condition_type' => 'nested_tag',
+                'source_test_key' => 'medical_test_031',
+                'source_scope_key' => '31.2',
+                'target_test_key' => 'medical_test_033',
+                'direction_key' => null,
+                'tag_ids' => [],
+                'violation_type_key' => null,
+            ],
+            [
+                'key' => 'test_035_biochemical_tags_to_038',
+                'enabled' => false,
+                'condition_type' => 'test_35_direction_tag',
+                'source_test_key' => 'medical_test_035',
+                'source_scope_key' => null,
+                'target_test_key' => 'medical_test_038',
+                'direction_key' => 'biochemical',
+                'tag_ids' => [],
+                'violation_type_key' => null,
+            ],
         ];
     }
 

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Livewire\DatabaseNotifications;
 use App\Filament\Pages\FinanceConfiguration;
 use App\Filament\Pages\KnowledgeRetrievalInspector;
+use App\Filament\Pages\MedicalClinicalCatalogConfiguration;
 use App\Filament\Pages\SchedulingConfiguration;
 use App\Filament\Pages\WorkSchedule;
 use App\Filament\Resources\Bookings\BookingResource;
@@ -134,6 +135,8 @@ class FilamentFoundationTest extends TestCase
         }
 
         self::assertSame('Контент и знания', KnowledgeSourceResource::getNavigationGroup());
+        self::assertSame('Опросники клиентов', SurveyDefinitionResource::getNavigationLabel());
+        self::assertSame('Клинические тесты и справочники', MedicalClinicalCatalogConfiguration::getNavigationLabel());
         self::assertSame('База знаний', KnowledgeSourceResource::getNavigationLabel());
         self::assertSame('Контент и знания', KnowledgeRetrievalInspector::getNavigationGroup());
         self::assertSame('Поиск по знаниям', KnowledgeRetrievalInspector::getNavigationLabel());
@@ -156,6 +159,8 @@ class FilamentFoundationTest extends TestCase
         self::assertSame('Booking journal', BookingResource::getNavigationLabel());
         self::assertSame('Payments', FinancialObligationResource::getNavigationLabel());
         self::assertSame('Service catalog', ServiceResource::getNavigationLabel());
+        self::assertSame('Client questionnaires', SurveyDefinitionResource::getNavigationLabel());
+        self::assertSame('Clinical tests and catalogues', MedicalClinicalCatalogConfiguration::getNavigationLabel());
 
         $expectedGroups = [
             'Записи' => 'Bookings',
