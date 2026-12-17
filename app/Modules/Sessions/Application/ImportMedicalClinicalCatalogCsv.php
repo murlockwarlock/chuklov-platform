@@ -20,6 +20,7 @@ use Throwable;
 final readonly class ImportMedicalClinicalCatalogCsv
 {
     private const int MaximumBytes = 2_097_152;
+    private const string SourceRowKey = '__catalog_source_row';
 
     public function __construct(
         private OrganizationContext $context,
@@ -73,7 +74,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         });
     }
 
-    /** @return list<array<string, string>> */
+    /** @return list<array<string, mixed>> */
     private function readRows(UploadedFile $file): array
     {
         $path = $file->getRealPath();
@@ -89,7 +90,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         return $this->readCsvRows($path);
     }
 
-    /** @return list<array<string, string>> */
+    /** @return list<array<string, mixed>> */
     private function readCsvRows(string $path): array
     {
 
@@ -117,7 +118,10 @@ final readonly class ImportMedicalClinicalCatalogCsv
             }
 
             $rows = [];
+            $sourceRow = 2;
             while (($values = fgetcsv($handle, 0, $delimiter)) !== false) {
+                $currentSourceRow = $sourceRow;
+                $sourceRow++;
                 if ($values === [null] || count(array_filter($values, static fn (mixed $value): bool => trim((string) $value) !== '')) === 0) {
                     continue;
                 }
@@ -128,6 +132,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
                         $row[$name] = trim((string) ($values[$index] ?? ''));
                     }
                 }
+                $row[self::SourceRowKey] = $currentSourceRow;
                 $rows[] = $row;
             }
         } finally {
@@ -141,7 +146,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         return $rows;
     }
 
-    /** @return list<array<string, string>> */
+    /** @return list<array<string, mixed>> */
     private function readSpreadsheetRows(string $path): array
     {
         try {
@@ -174,7 +179,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
 
     /** @param list<string> $headers
      * @param  list<array<int, mixed>>  $matrix
-     * @return list<array<string, string>>
+     * @return list<array<string, mixed>>
      */
     private function rowsFromMatrix(array $headers, array $matrix, string $format): array
     {
@@ -183,17 +188,18 @@ final readonly class ImportMedicalClinicalCatalogCsv
         }
 
         $rows = [];
-        foreach ($matrix as $values) {
+        foreach ($matrix as $matrixIndex => $values) {
             if (count(array_filter($values, static fn (mixed $value): bool => trim((string) $value) !== '')) === 0) {
                 continue;
             }
 
             $row = [];
-            foreach ($headers as $index => $name) {
+            foreach ($headers as $columnIndex => $name) {
                 if ($name !== '') {
-                    $row[$name] = trim((string) ($values[$index] ?? ''));
+                    $row[$name] = trim((string) ($values[$columnIndex] ?? ''));
                 }
             }
+            $row[self::SourceRowKey] = $matrixIndex + 2;
             $rows[] = $row;
         }
 
@@ -204,7 +210,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         return $rows;
     }
 
-    /** @param list<array<string, string>> $rows
+    /** @param list<array<string, mixed>> $rows
      * @param  array<int, array<string, mixed>>  $existing
      * @return list<array<string, mixed>>
      */
@@ -287,7 +293,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         return array_values($parsed);
     }
 
-    /** @param list<array<string, string>> $rows
+    /** @param list<array<string, mixed>> $rows
      * @param  array<int, array<string, mixed>>  $existing
      * @return list<array<string, mixed>>
      */
@@ -311,17 +317,18 @@ final readonly class ImportMedicalClinicalCatalogCsv
         $seen = [];
         $updates = [];
         foreach ($rows as $index => $row) {
+            $sourceRow = $this->sourceRow($row, $index + 2);
             $name = trim($row[$nameHeader] ?? '');
             $nameKey = $this->nameKey($name);
             if ($name === '' || isset($seen[$nameKey])) {
-                throw ValidationException::withMessages(['file' => 'Строка '.($index + 2).': названия должны быть заполнены и уникальны.']);
+                throw ValidationException::withMessages(['file' => 'Строка '.$sourceRow.': названия должны быть заполнены и уникальны.']);
             }
             $seen[$nameKey] = true;
             $current = $existingByName->get($nameKey);
             $updates[$nameKey] = [
                 'id' => is_array($current) && is_numeric($current['id'] ?? null) ? (int) $current['id'] : null,
                 'name' => $name,
-                'source_row' => $index + 2,
+                'source_row' => $sourceRow,
                 'group_name' => $groupHeader === null ? (is_array($current) ? ($current['group_name'] ?? null) : null) : $this->nullable($row[$groupHeader] ?? null),
                 'is_active' => $this->boolean($row[$activeHeader ?? ''] ?? null, is_array($current) ? (bool) ($current['is_active'] ?? true) : true),
                 'sort_order' => $this->integer($row[$orderHeader ?? ''] ?? null, $index),
@@ -334,7 +341,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
                 'synonyms' => is_array($current) && is_array($current['synonyms'] ?? null) ? $current['synonyms'] : [],
                 'tooltip' => is_array($current) ? ($current['tooltip'] ?? null) : null,
                 'moderation_status' => is_array($current) ? ($current['moderation_status'] ?? MedicalCauseDefinition::MODERATION_ACTIVE) : MedicalCauseDefinition::MODERATION_ACTIVE,
-                'bindings' => $bindingsHeader === null ? [] : $this->parseBindings($row[$bindingsHeader] ?? '', $index + 2),
+                'bindings' => $bindingsHeader === null ? [] : $this->parseBindings($row[$bindingsHeader] ?? '', $sourceRow),
             ];
         }
         $merged = [];
@@ -427,7 +434,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
             ])->all();
     }
 
-    /** @param list<array<string, string>> $rows
+    /** @param list<array<string, mixed>> $rows
      * @param  list<string>  $aliases
      */
     private function requiredHeader(array $rows, array $aliases): string
@@ -440,7 +447,7 @@ final readonly class ImportMedicalClinicalCatalogCsv
         return $header;
     }
 
-    /** @param list<array<string, string>> $rows
+    /** @param list<array<string, mixed>> $rows
      * @param  list<string>  $aliases
      */
     private function optionalHeader(array $rows, array $aliases): ?string
@@ -487,6 +494,14 @@ final readonly class ImportMedicalClinicalCatalogCsv
         $value = trim((string) $value);
 
         return $value === '' ? null : $value;
+    }
+
+    /** @param array<string, mixed> $row */
+    private function sourceRow(array $row, int $fallback): int
+    {
+        $sourceRow = $row[self::SourceRowKey] ?? null;
+
+        return is_numeric($sourceRow) && (int) $sourceRow > 0 ? (int) $sourceRow : $fallback;
     }
 
     private function boolean(?string $value, bool $default): bool

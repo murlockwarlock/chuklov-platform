@@ -451,6 +451,95 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         )));
     }
 
+    public function test_problem_tag_import_from_csv_reports_physical_row_after_empty_rows(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_001',
+            'name' => 'Тест для импорта',
+            'test_type' => 'T5',
+            'catalog_config' => ['version' => 1, 'rows' => []],
+            'catalog_set' => 'specialized',
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+
+        $csv = "Название категории;Группа;Активна;Порядок;Направление;Глобальный;Привязки\n".
+            "\n".
+            "\n".
+            "Категория с ошибкой;Методика;да;1;Механические;нет;1//missing_row\n";
+
+        try {
+            app(ImportMedicalClinicalCatalogCsv::class)->handle(
+                $admin,
+                UploadedFile::fake()->createWithContent('tags.csv', $csv),
+                'problem_tags',
+            );
+            self::fail('Invalid tag binding must roll back the import.');
+        } catch (ValidationException $exception) {
+            $message = implode(' ', $exception->errors()['file'] ?? []);
+            self::assertStringContainsString('Строка 4', $message);
+            self::assertStringContainsString('missing_row', $message);
+            self::assertSame(1, substr_count($message, 'Строка 4'));
+        }
+
+        self::assertDatabaseMissing('medical_problem_tags', [
+            'organization_id' => $organization->getKey(),
+            'name' => 'Категория с ошибкой',
+        ]);
+    }
+
+    public function test_problem_tag_import_from_xlsx_reports_physical_row_after_empty_rows(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_001',
+            'name' => 'Тест для импорта',
+            'test_type' => 'T5',
+            'catalog_config' => ['version' => 1, 'rows' => []],
+            'catalog_set' => 'specialized',
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $path = tempnam(sys_get_temp_dir(), 'medical-tag-bindings-');
+        self::assertIsString($path);
+
+        try {
+            $spreadsheet = new Spreadsheet;
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->fromArray([
+                ['Название категории', 'Группа', 'Активна', 'Порядок', 'Направление', 'Глобальный', 'Привязки'],
+            ]);
+            $sheet->fromArray([
+                ['Категория с ошибкой', 'Методика', 'да', 1, 'Механические', 'нет', '1//missing_row'],
+            ], null, 'A4');
+            (new Xlsx($spreadsheet))->save($path);
+
+            try {
+                app(ImportMedicalClinicalCatalogCsv::class)->handle(
+                    $admin,
+                    new UploadedFile($path, 'tags.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', UPLOAD_ERR_OK, true),
+                    'problem_tags',
+                );
+                self::fail('Invalid tag binding must roll back the import.');
+            } catch (ValidationException $exception) {
+                $message = implode(' ', $exception->errors()['file'] ?? []);
+                self::assertStringContainsString('Строка 4', $message);
+                self::assertStringContainsString('missing_row', $message);
+                self::assertSame(1, substr_count($message, 'Строка 4'));
+            }
+        } finally {
+            unlink($path);
+        }
+
+        self::assertDatabaseMissing('medical_problem_tags', [
+            'organization_id' => $organization->getKey(),
+            'name' => 'Категория с ошибкой',
+        ]);
+    }
+
     public function test_problem_tag_import_from_xlsx_rolls_back_on_invalid_binding_with_row_number(): void
     {
         [$organization, $admin] = $this->fixture();
