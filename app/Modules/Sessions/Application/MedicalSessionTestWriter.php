@@ -90,13 +90,13 @@ final readonly class MedicalSessionTestWriter
         $definitions = $this->testDefinitions($organizationId, $definitionIds);
         $causeCatalog = $this->causeCatalog($organizationId);
         $tagCatalog = $this->tagCatalog($organizationId, $preservedTagIds);
-        error_log('medical_session.performance '.json_encode([
+        file_put_contents(storage_path('logs/medical-session-perf.log'), 'medical_session.performance '.json_encode([
             'phase' => 'test_writer_prepare',
             'duration_ms' => round((hrtime(true) - $startedAt) / 1_000_000, 1),
             'session_id' => (int) $session->getKey(),
             'existing_count' => $existing->count(),
             'incoming_count' => count($tests),
-        ], JSON_THROW_ON_ERROR));
+        ], JSON_THROW_ON_ERROR).PHP_EOL, FILE_APPEND | LOCK_EX);
         $previousSnapshots = $this->previousTestSnapshots($session);
         $normalizedTests = $this->normalizeTests(
             $organizationId,
@@ -111,12 +111,12 @@ final readonly class MedicalSessionTestWriter
             $tagCatalog,
         );
         $normalizedTests = $this->annotateHistory($normalizedTests, $previousSnapshots);
-        error_log('medical_session.performance '.json_encode([
+        file_put_contents(storage_path('logs/medical-session-perf.log'), 'medical_session.performance '.json_encode([
             'phase' => 'test_writer_normalize',
             'duration_ms' => round((hrtime(true) - $startedAt) / 1_000_000, 1),
             'session_id' => (int) $session->getKey(),
             'normalized_count' => count($normalizedTests),
-        ], JSON_THROW_ON_ERROR));
+        ], JSON_THROW_ON_ERROR).PHP_EOL, FILE_APPEND | LOCK_EX);
         $currentSessionTagIds = $this->tagIdsFromTestResults($normalizedTests);
         $existingRootCauseIds = $session->rootCauses()
             ->whereNotNull('medical_cause_definition_id')
@@ -206,13 +206,13 @@ final readonly class MedicalSessionTestWriter
             $this->persistRootCause($session, $root, $organizationId, $keyVersion);
         }
         $this->clientRootCauseSynchronizer->sync($session, $normalizedRoots, $keyVersion);
-        error_log('medical_session.performance '.json_encode([
+        file_put_contents(storage_path('logs/medical-session-perf.log'), 'medical_session.performance '.json_encode([
             'phase' => 'test_writer_total',
             'duration_ms' => round((hrtime(true) - $startedAt) / 1_000_000, 1),
             'session_id' => (int) $session->getKey(),
             'normalized_count' => count($normalizedTests),
             'root_count' => count($normalizedRoots),
-        ], JSON_THROW_ON_ERROR));
+        ], JSON_THROW_ON_ERROR).PHP_EOL, FILE_APPEND | LOCK_EX);
     }
 
     /**
