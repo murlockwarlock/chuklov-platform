@@ -1044,11 +1044,9 @@ final class SessionCockpitTest extends TestCase
         self::assertNotNull($itemKey);
         $itemKey = (string) $itemKey;
         $firstTab->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => $itemKey]);
-        $actionState = $firstTab->get('mountedActions.0.data.structured');
-        self::assertIsArray($actionState);
-        $actionState['before']['rows'][0]['measurement'] = 12;
-        $actionState['before']['rows'][0]['unit'] = 'cm';
-        $firstTab->set('mountedActions.0.data.structured', $actionState);
+        self::assertIsArray($firstTab->get('mountedActions.0.data.structured'));
+        $firstTab->set('mountedActions.0.data.structured.before.rows.0.measurement', 12);
+        $firstTab->set('mountedActions.0.data.structured.before.rows.0.unit', 'cm');
 
         $secondTab->set('data.result', 'Изменение из второй вкладки');
         self::assertSame(
