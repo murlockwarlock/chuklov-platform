@@ -173,25 +173,36 @@ final class ClinicalTestProtocol
 
     public static function suggestedTest(Closure $provider): Section
     {
+        $providerResolved = false;
+        $providerValue = null;
+        $readProvider = static function () use ($provider, &$providerResolved, &$providerValue): mixed {
+            if (! $providerResolved) {
+                $providerValue = $provider();
+                $providerResolved = true;
+            }
+
+            return $providerValue;
+        };
+
         return Section::make(__('Предложение по сохранённым условиям'))
             ->schema([
                 Placeholder::make('specialized_test_suggestion_text')
                     ->hiddenLabel()
-                    ->content(fn (): string => self::suggestionDescription($provider()))
+                    ->content(fn (): string => self::suggestionDescription($readProvider()))
                     ->extraAttributes(['class' => 'text-gray-700'])
                     ->columnSpanFull(),
                 Actions::make([
                     Action::make('addSuggestedSpecializedTest')
-                        ->label(fn (): string => self::suggestionButtonLabel($provider()))
+                        ->label(fn (): string => self::suggestionButtonLabel($readProvider()))
                         ->icon('heroicon-o-plus-circle')
                         ->requiresConfirmation()
-                        ->schema(fn (): array => self::suggestionSelectSchema($provider))
+                        ->schema(fn (): array => self::suggestionSelectSchema($readProvider))
                         ->modalHeading(__('Добавить предложенный тест?'))
                         ->modalDescription(__('В протокол добавится пустой тест. Специалист заполнит и подтвердит его результат отдельно.'))
                         ->modalSubmitActionLabel(__('Добавить тест'))
-                        ->visible(fn (): bool => self::suggestionList($provider) !== [])
-                        ->action(function (array $data, Get $get, Set $set, Component $livewire) use ($provider): void {
-                            $suggestions = self::suggestionList($provider);
+                        ->visible(fn (): bool => self::suggestionList($readProvider) !== [])
+                        ->action(function (array $data, Get $get, Set $set, Component $livewire) use ($readProvider): void {
+                            $suggestions = self::suggestionList($readProvider);
                             $targetTestId = (int) ($data['suggested_test_id'] ?? ($suggestions[0]->targetTestId ?? 0));
                             $suggestion = collect($suggestions)->first(static fn (MedicalSpecializedTestSuggestionData $item): bool => $item->targetTestId === $targetTestId);
                             if (! $suggestion instanceof MedicalSpecializedTestSuggestionData) {
@@ -222,7 +233,7 @@ final class ClinicalTestProtocol
                         }),
                 ])->columnSpanFull(),
             ])
-            ->visible(fn (): bool => self::suggestionList($provider) !== [])
+            ->visible(fn (): bool => self::suggestionList($readProvider) !== [])
             ->columnSpanFull();
     }
 
