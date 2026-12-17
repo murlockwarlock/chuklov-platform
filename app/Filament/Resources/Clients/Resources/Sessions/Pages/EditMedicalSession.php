@@ -2440,6 +2440,14 @@ class EditMedicalSession extends LocalizedEditRecord
         $state = $formData ?? $this->data;
         $this->data = SessionForm::withStableLineageKeys(is_array($state) ? $state : []);
         if ($formData !== null && $this->clinicalTestRetryReady) {
+            logger()->info('clinical_test_modal_retry_started', [
+                'organization_id' => (int) $this->session()->organization_id,
+                'session_id' => (int) $this->session()->getKey(),
+                'retry_test_id' => $retryTestId,
+                'has_expected_snapshot' => is_string($this->data['expected_snapshot'] ?? null),
+                'expected_snapshot_is_null' => array_key_exists('expected_snapshot', $this->data)
+                    && $this->data['expected_snapshot'] === null,
+            ]);
             $fresh = MedicalSession::query()
                 ->where('organization_id', $this->session()->organization_id)
                 ->whereKey($this->session()->getKey())
@@ -2473,6 +2481,11 @@ class EditMedicalSession extends LocalizedEditRecord
             }
 
             if ($formData !== null && $this->refreshSnapshotForModalRetry($exception, $this->data, $retryTestId)) {
+                logger()->info('clinical_test_modal_retry_conflict', [
+                    'organization_id' => (int) $this->session()->organization_id,
+                    'session_id' => (int) $this->session()->getKey(),
+                    'retry_test_id' => $retryTestId,
+                ]);
                 Notification::make()
                     ->danger()
                     ->title(__('Изменения не сохранены'))
