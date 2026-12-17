@@ -442,6 +442,7 @@ final class ClinicalTestProtocol
                 $component->state($testResults);
                 $livewire->persistClinicalTestResults();
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
+                $livewire->data = [];
                 $livewire->redirect(MedicalSessionResource::getUrl('edit', [
                     'record' => $livewire->getRecord(),
                 ], shouldGuessMissingParameters: true), navigate: false);
