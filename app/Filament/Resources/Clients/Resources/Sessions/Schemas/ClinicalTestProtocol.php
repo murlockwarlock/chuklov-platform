@@ -226,6 +226,7 @@ final class ClinicalTestProtocol
                                 ->title(__('Тест добавлен в протокол'))
                                 ->body(__('Заполните поля теста и сохраните подтверждённый результат специалиста.'))
                                 ->send();
+                            $livewire->redirect(url()->current(), navigate: false);
                         }),
                 ])->columnSpanFull(),
             ])
