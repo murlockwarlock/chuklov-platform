@@ -490,6 +490,46 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         ]);
     }
 
+    public function test_problem_tag_import_accepts_the_tag_workbook_name_header(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_001',
+            'name' => 'Тест для импорта',
+            'test_type' => 'T5',
+            'catalog_config' => ['version' => 1, 'rows' => []],
+            'catalog_set' => 'specialized',
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+
+        app(ImportMedicalClinicalCatalogCsv::class)->handle(
+            $admin,
+            UploadedFile::fake()->createWithContent(
+                'tags.csv',
+                "Название причины;Группа;Активна;Порядок;Привязки;Направление;Глобальный\n".
+                "Импортированный тег;Методика;да;1;1//;Механические;да\n",
+            ),
+            'problem_tags',
+        );
+
+        $tag = MedicalProblemTag::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('name', 'Импортированный тег')
+            ->sole();
+
+        self::assertTrue((bool) $tag->is_global);
+        self::assertSame('mechanical', $tag->direction_key);
+        self::assertSame([
+            ['tag_id' => $tag->getKey(), 'scope_key' => null],
+        ], MedicalTestDefinition::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('key', 'medical_test_001')
+            ->sole()
+            ->catalogConfiguration()['tag_bindings'] ?? []);
+    }
+
     public function test_problem_tag_import_from_xlsx_reports_physical_row_after_empty_rows(): void
     {
         [$organization, $admin] = $this->fixture();

@@ -299,7 +299,9 @@ final readonly class ImportMedicalClinicalCatalogCsv
      */
     private function parseDictionary(array $rows, array $existing, string $section): array
     {
-        $nameHeader = $this->requiredHeader($rows, $section === 'causes' ? ['название причины', 'название', 'name'] : ['название категории', 'название', 'name']);
+        $nameHeader = $this->requiredHeader($rows, $section === 'causes'
+            ? ['название причины', 'название', 'name']
+            : ['название категории', 'название причины', 'название', 'name']);
         $groupHeader = $this->optionalHeader($rows, ['группа', 'group', 'group name']);
         $activeHeader = $this->optionalHeader($rows, ['активна', 'активен', 'active']);
         $orderHeader = $this->optionalHeader($rows, ['порядок', 'order', 'sort order']);
