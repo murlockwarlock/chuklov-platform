@@ -217,13 +217,9 @@ final class ClinicalTestProtocol
 
                                 return;
                             }
-                            $set('test_results', $next, false, true);
+                            $set('test_results', $next);
                             if ($livewire instanceof EditMedicalSession) {
-                                $formData = is_array($livewire->data) ? $livewire->data : [];
-                                $formData['test_results'] = $next;
-                                $livewire->data = $formData;
-                                $livewire->form->fill($formData);
-                                $livewire->persistClinicalTestResults(formData: $formData);
+                                $livewire->persistClinicalTestResults();
                             }
                             Notification::make()
                                 ->success()
