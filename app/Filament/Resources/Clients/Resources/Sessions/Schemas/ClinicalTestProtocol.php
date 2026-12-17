@@ -435,7 +435,10 @@ final class ClinicalTestProtocol
                     return;
                 }
                 data_set($livewire, $statePath.'.'.$itemKey, $updatedItem);
-                if (! $livewire->persistClinicalTestResults(formData: $livewire->data)) {
+                if (! $livewire->persistClinicalTestResults(
+                    formData: $livewire->data,
+                    retryTestId: (int) ($updatedItem['test_id'] ?? 0),
+                )) {
                     $action->halt();
 
                     return;

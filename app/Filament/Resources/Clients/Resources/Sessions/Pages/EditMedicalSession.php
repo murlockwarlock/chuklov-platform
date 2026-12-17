@@ -2431,7 +2431,7 @@ class EditMedicalSession extends LocalizedEditRecord
     }
 
     /** @param array<string, mixed>|null $formData */
-    public function persistClinicalTestResults(?string $changedKey = null, mixed $changedValue = null, ?array $formData = null): bool
+    public function persistClinicalTestResults(?string $changedKey = null, mixed $changedValue = null, ?array $formData = null, ?int $retryTestId = null): bool
     {
         if (! $this->autosaveReady || $this->autosaveInProgress) {
             return false;
@@ -2460,7 +2460,7 @@ class EditMedicalSession extends LocalizedEditRecord
                 return $retryResult;
             }
 
-            if ($formData !== null && $this->refreshSnapshotForModalRetry($exception)) {
+            if ($formData !== null && $this->refreshSnapshotForModalRetry($exception, $this->data, $retryTestId)) {
                 Notification::make()
                     ->danger()
                     ->title(__('Изменения не сохранены'))
@@ -2486,7 +2486,7 @@ class EditMedicalSession extends LocalizedEditRecord
         }
     }
 
-    private function refreshSnapshotForModalRetry(ValidationException $exception): bool
+    private function refreshSnapshotForModalRetry(ValidationException $exception, array $formData, ?int $retryTestId): bool
     {
         if (! $this->isSnapshotConflict($exception)) {
             return false;
@@ -2503,12 +2503,35 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->record = $fresh;
         $this->form->model($fresh);
         $freshData = SessionForm::withStableLineageKeys($this->mutateFormDataBeforeFill([]));
+        $freshData = $this->mergeModalTestIntoFreshData($freshData, $formData, $retryTestId);
         $this->data = $freshData;
-        $this->form->fill($freshData);
         $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
         $this->clinicalTestRetryReady = true;
 
         return true;
+    }
+
+    private function mergeModalTestIntoFreshData(array $freshData, array $formData, ?int $retryTestId): array
+    {
+        if ($retryTestId === null || $retryTestId < 1 || ! is_array($formData['test_results'] ?? null)) {
+            return $freshData;
+        }
+
+        $modalRow = collect($formData['test_results'])
+            ->filter(static fn (mixed $row): bool => is_array($row))
+            ->first(static fn (array $row): bool => (int) ($row['test_id'] ?? 0) === $retryTestId);
+        if (! is_array($modalRow) || ! is_array($freshData['test_results'] ?? null)) {
+            return $freshData;
+        }
+
+        foreach ($freshData['test_results'] as $key => $row) {
+            if (is_array($row) && (int) ($row['test_id'] ?? 0) === $retryTestId) {
+                $freshData['test_results'][$key] = $modalRow;
+                break;
+            }
+        }
+
+        return $freshData;
     }
 
     private function retryAutosaveAfterSnapshotConflict(
