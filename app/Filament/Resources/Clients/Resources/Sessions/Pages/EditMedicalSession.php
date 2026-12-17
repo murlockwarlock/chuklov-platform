@@ -2434,6 +2434,15 @@ class EditMedicalSession extends LocalizedEditRecord
     public function persistClinicalTestResults(?string $changedKey = null, mixed $changedValue = null, ?array $formData = null, ?int $retryTestId = null): bool
     {
         if (! $this->autosaveReady || $this->autosaveInProgress) {
+            if ($formData !== null) {
+                logger()->warning('clinical_test_modal_retry_not_started', [
+                    'organization_id' => (int) $this->session()->organization_id,
+                    'session_id' => (int) $this->session()->getKey(),
+                    'autosave_ready' => $this->autosaveReady,
+                    'autosave_in_progress' => $this->autosaveInProgress,
+                ]);
+            }
+
             return false;
         }
 
@@ -2496,9 +2505,27 @@ class EditMedicalSession extends LocalizedEditRecord
                 return false;
             }
 
+            if ($formData !== null && $this->clinicalTestRetryReady) {
+                logger()->warning('clinical_test_modal_retry_validation_failure', [
+                    'organization_id' => (int) $this->session()->organization_id,
+                    'session_id' => (int) $this->session()->getKey(),
+                    'retry_test_id' => $retryTestId,
+                    'error_keys' => array_keys($exception->errors()),
+                ]);
+            }
+
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($exception->errors())->flatten()->first())->send();
             return false;
         } catch (Throwable $exception) {
+            if ($formData !== null && $this->clinicalTestRetryReady) {
+                logger()->warning('clinical_test_modal_retry_throwable_failure', [
+                    'organization_id' => (int) $this->session()->organization_id,
+                    'session_id' => (int) $this->session()->getKey(),
+                    'retry_test_id' => $retryTestId,
+                    'exception' => $exception::class,
+                ]);
+            }
+
             $mapped = $this->unexpectedAutosaveFailure($exception, $this->data, [
                 'organization_id' => app(OrganizationContext::class)->id(),
                 'actor_user_id' => $this->actor()->getKey(),
