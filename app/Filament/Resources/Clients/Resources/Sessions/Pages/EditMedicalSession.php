@@ -2495,6 +2495,9 @@ class EditMedicalSession extends LocalizedEditRecord
 
         $this->record = $fresh;
         $this->form->model($fresh);
+        $freshData = SessionForm::withStableLineageKeys($this->mutateFormDataBeforeFill([]));
+        $this->data = $freshData;
+        $this->form->fill($freshData);
         $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
 
         return true;
