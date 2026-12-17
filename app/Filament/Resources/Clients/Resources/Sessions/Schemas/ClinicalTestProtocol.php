@@ -412,6 +412,11 @@ final class ClinicalTestProtocol
                     $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
                     $actionStructured = $data['structured'];
                     $rawActionData = $action->getRawData();
+                    logger()->warning('clinical_test_action_state_diagnostic', [
+                        'test_id' => (int) ($updatedItem['test_id'] ?? 0),
+                        'validated_measurement_present' => is_numeric(data_get($data, 'structured.before.rows.0.measurement')),
+                        'raw_measurement_present' => is_numeric(data_get($rawActionData, 'structured.before.rows.0.measurement')),
+                    ]);
                     if (is_array($rawActionData['structured'] ?? null)) {
                         $actionStructured = self::mergeMissingStructuredValues(
                             $actionStructured,

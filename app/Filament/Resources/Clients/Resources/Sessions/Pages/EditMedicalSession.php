@@ -2557,6 +2557,11 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->form->model($fresh);
         $freshData = SessionForm::withStableLineageKeys($this->mutateFormDataBeforeFill([]));
         $freshData = $this->mergeModalTestIntoFreshData($freshData, $formData, $retryTestId);
+        logger()->warning('clinical_test_modal_retry_state_diagnostic', [
+            'retry_test_id' => $retryTestId,
+            'input_measurement_present' => collect($formData['test_results'] ?? [])->contains(static fn (mixed $row): bool => is_numeric(data_get($row, 'structured.before.rows.0.measurement'))),
+            'fresh_measurement_present' => collect($freshData['test_results'] ?? [])->contains(static fn (mixed $row): bool => is_numeric(data_get($row, 'structured.before.rows.0.measurement'))),
+        ]);
         $this->data = $freshData;
         $this->form->fill($freshData);
         $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
