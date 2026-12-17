@@ -2440,7 +2440,19 @@ class EditMedicalSession extends LocalizedEditRecord
         $state = $formData ?? $this->data;
         $this->data = SessionForm::withStableLineageKeys(is_array($state) ? $state : []);
         if ($formData !== null && $this->clinicalTestRetryReady) {
-            $this->data['expected_snapshot'] = null;
+            $fresh = MedicalSession::query()
+                ->where('organization_id', $this->session()->organization_id)
+                ->whereKey($this->session()->getKey())
+                ->first();
+            if ($fresh === null) {
+                return false;
+            }
+
+            $this->record = $fresh;
+            $this->form->model($fresh);
+            $freshData = SessionForm::withStableLineageKeys($this->mutateFormDataBeforeFill([]));
+            $this->data = $this->mergeModalTestIntoFreshData($freshData, $this->data, $retryTestId);
+            $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
         }
         $this->autosaveInProgress = true;
         try {
