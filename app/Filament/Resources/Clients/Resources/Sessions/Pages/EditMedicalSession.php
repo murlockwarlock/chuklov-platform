@@ -2414,6 +2414,14 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->autosaveReady = true;
     }
 
+    public function dehydrate(): void
+    {
+        file_put_contents(storage_path('logs/medical-session-perf.log'), 'medical_session.performance '.json_encode([
+            'phase' => 'component_dehydrate',
+            'observed_at' => microtime(true),
+        ], JSON_THROW_ON_ERROR).PHP_EOL, FILE_APPEND | LOCK_EX);
+    }
+
     public function updatedData(mixed $value, string $key): void
     {
         if (str_starts_with($key, 'test_results')) {
