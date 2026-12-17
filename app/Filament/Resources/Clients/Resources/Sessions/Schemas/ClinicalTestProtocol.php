@@ -434,9 +434,13 @@ final class ClinicalTestProtocol
 
                     return;
                 }
-                data_set($livewire, $statePath.'.'.$itemKey, $updatedItem);
+                $formData = is_array($livewire->data) ? $livewire->data : [];
+                $testResults = is_array($formData['test_results'] ?? null) ? $formData['test_results'] : [];
+                $testResults[$itemKey] = $updatedItem;
+                $formData['test_results'] = $testResults;
+                $livewire->data = $formData;
                 if (! $livewire->persistClinicalTestResults(
-                    formData: $livewire->data,
+                    formData: $formData,
                     retryTestId: (int) ($updatedItem['test_id'] ?? 0),
                 )) {
                     $action->halt();
