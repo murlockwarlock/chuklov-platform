@@ -28,6 +28,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\Component as SchemaComponent;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Schemas\Components\Utilities\Get;
@@ -168,7 +169,6 @@ final class ClinicalTestProtocol
                     $livewire->persistClinicalTestResults();
                 }
             })
-            ->extraItemActions([self::editTestAction()])
             ->columnSpanFull();
     }
 
@@ -374,8 +374,8 @@ final class ClinicalTestProtocol
             ->label(__('Заполнить тест'))
             ->tooltip(__('Открыть структурированные поля теста'))
             ->icon('heroicon-o-pencil-square')
-            ->schema(function (array $arguments, Repeater $component): array {
-                $item = self::itemState($component, $arguments);
+            ->schema(function (SchemaComponent $component): array {
+                $item = self::itemState($component);
                 $test = self::definition((int) ($item['test_id'] ?? 0));
                 if (! $test instanceof MedicalTestDefinition || ! $test->type() instanceof MedicalTestType) {
                     return self::legacySchema();
@@ -383,29 +383,16 @@ final class ClinicalTestProtocol
 
                 return self::typedSchema($test);
             })
-            ->fillForm(fn (array $arguments, Repeater $component): array => self::itemState($component, $arguments))
+            ->fillForm(fn (SchemaComponent $component): array => self::itemState($component))
             ->modalHeading(__('Заполнить клинический тест'))
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
-            ->action(function (array $data, array $arguments, Repeater $component, Component $livewire): void {
+            ->action(function (array $data, SchemaComponent $component, Component $livewire): void {
                 if (! $livewire instanceof EditMedicalSession) {
                     return;
                 }
 
-                $testResults = $component->getState();
-                if (! is_array($testResults)) {
-                    return;
-                }
-
-                $itemKey = (string) ($arguments['item'] ?? '');
-                if (! is_array($testResults[$itemKey] ?? null)) {
-                    $testId = (int) ($data['test_id'] ?? 0);
-                    $itemKey = (string) collect($testResults)
-                        ->keys()
-                        ->first(static fn (string|int $key): bool => is_array($testResults[$key] ?? null)
-                            && (int) ($testResults[$key]['test_id'] ?? 0) === $testId);
-                }
-                $testResult = $testResults[$itemKey] ?? null;
+                $testResult = self::itemState($component);
                 if (! is_array($testResult)) {
                     Notification::make()->danger()->title(__('Тест не сохранён'))->body(__('Не удалось определить строку теста. Обновите страницу и повторите действие.'))->send();
 
@@ -438,8 +425,7 @@ final class ClinicalTestProtocol
                     $updatedItem['structured'] = $updatedStructured;
                 }
 
-                $testResults[$itemKey] = $updatedItem;
-                $component->state($testResults);
+                $component->state($updatedItem);
                 $livewire->persistClinicalTestResults();
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
                 $livewire->data = [];
@@ -452,20 +438,11 @@ final class ClinicalTestProtocol
             });
     }
 
-    /**
-     * @param  array<string, mixed>  $arguments
-     * @return array<string, mixed>
-     */
-    private static function itemState(Repeater $component, array $arguments): array
+    private static function itemState(SchemaComponent $component): array
     {
-        $itemKey = (string) ($arguments['item'] ?? '');
-        if ($itemKey === '') {
-            return [];
-        }
-
         $state = $component->getState();
 
-        return is_array($state[$itemKey] ?? null) ? $state[$itemKey] : [];
+        return is_array($state) ? $state : [];
     }
 
     public static function counters(): Placeholder
@@ -517,6 +494,11 @@ final class ClinicalTestProtocol
                 ->content(fn (Get $get): string => self::measurementSummary($get('structured'), (bool) $get('review_again')))
                 ->columnSpanFull(),
             self::inlineTagSelectionFields(),
+            Actions::make([
+                self::editTestAction()->iconButton(),
+            ])
+                ->alignEnd()
+                ->columnSpanFull(),
             Placeholder::make('previous_after_hint')
                 ->label(__('После предыдущего сеанса'))
                 ->content(fn (Get $get): string => self::previousAfterLabel($get('previous_after')))
