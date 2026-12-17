@@ -185,7 +185,7 @@ final class ClinicalTestProtocol
                         ->label(fn (): string => self::suggestionButtonLabel($provider()))
                         ->icon('heroicon-o-plus-circle')
                         ->requiresConfirmation()
-                        ->schema(fn (): array => self::suggestionSelectSchema($provider()))
+                        ->schema(fn (): array => self::suggestionSelectSchema($provider))
                         ->modalHeading(__('Добавить предложенный тест?'))
                         ->modalDescription(__('В протокол добавится пустой тест. Специалист заполнит и подтвердит его результат отдельно.'))
                         ->modalSubmitActionLabel(__('Добавить тест'))
