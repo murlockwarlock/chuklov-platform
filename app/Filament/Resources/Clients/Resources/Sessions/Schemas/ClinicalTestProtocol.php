@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Clients\Resources\Sessions\Schemas;
 
 use App\Filament\Pages\MedicalClinicalCatalogConfiguration;
 use App\Filament\Resources\Clients\Resources\Sessions\Pages\EditMedicalSession;
+use App\Filament\Resources\Clients\Resources\Sessions\MedicalSessionResource;
 use App\Models\User;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Sessions\Application\ApplyMedicalCauseToTests;
@@ -226,7 +227,9 @@ final class ClinicalTestProtocol
                                 ->title(__('Тест добавлен в протокол'))
                                 ->body(__('Заполните поля теста и сохраните подтверждённый результат специалиста.'))
                                 ->send();
-                            $livewire->redirect(url()->current(), navigate: false);
+                            $livewire->redirect(MedicalSessionResource::getUrl('edit', [
+                                'record' => $livewire->getRecord(),
+                            ], shouldGuessMissingParameters: true), navigate: false);
                         }),
                 ])->columnSpanFull(),
             ])
