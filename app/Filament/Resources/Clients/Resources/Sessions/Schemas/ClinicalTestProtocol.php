@@ -388,10 +388,6 @@ final class ClinicalTestProtocol
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
             ->action(function (array $data, SchemaComponent $component, Component $livewire): void {
-                file_put_contents(storage_path('logs/medical-session-perf.log'), 'medical_session.performance '.json_encode([
-                    'phase' => 'edit_action_entry',
-                    'observed_at' => microtime(true),
-                ], JSON_THROW_ON_ERROR).PHP_EOL, FILE_APPEND | LOCK_EX);
                 if (! $livewire instanceof EditMedicalSession) {
                     return;
                 }
@@ -437,10 +433,6 @@ final class ClinicalTestProtocol
                 }
                 data_set($livewire, $statePath, $updatedItem);
                 $livewire->persistClinicalTestResults(formData: $livewire->data);
-                file_put_contents(storage_path('logs/medical-session-perf.log'), 'medical_session.performance '.json_encode([
-                    'phase' => 'edit_action_after_persist',
-                    'observed_at' => microtime(true),
-                ], JSON_THROW_ON_ERROR).PHP_EOL, FILE_APPEND | LOCK_EX);
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
                 $livewire->data = [];
                 $livewire->redirect(MedicalSessionResource::getUrl('edit', [

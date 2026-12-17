@@ -2414,14 +2414,6 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->autosaveReady = true;
     }
 
-    public function dehydrate(): void
-    {
-        file_put_contents(storage_path('logs/medical-session-perf.log'), 'medical_session.performance '.json_encode([
-            'phase' => 'component_dehydrate',
-            'observed_at' => microtime(true),
-        ], JSON_THROW_ON_ERROR).PHP_EOL, FILE_APPEND | LOCK_EX);
-    }
-
     public function updatedData(mixed $value, string $key): void
     {
         if (str_starts_with($key, 'test_results')) {
@@ -2672,14 +2664,7 @@ class EditMedicalSession extends LocalizedEditRecord
         }
 
         try {
-            $startedAt = hrtime(true);
             $updated = app(UpdateSession::class)->handle($actor, $record, $command, $parent);
-            file_put_contents(storage_path('logs/medical-session-perf.log'), 'medical_session.performance '.json_encode([
-                'phase' => 'handle_record_update',
-                'duration_ms' => round((hrtime(true) - $startedAt) / 1_000_000, 1),
-                'session_id' => (int) $record->getKey(),
-                'test_count' => count($command->testResults ?? []),
-            ], JSON_THROW_ON_ERROR).PHP_EOL, FILE_APPEND | LOCK_EX);
             $fresh = MedicalSession::query()
                 ->where('organization_id', $updated->organizationId)
                 ->where('id', $updated->id)
