@@ -410,7 +410,12 @@ final class ClinicalTestProtocol
                 }
                 if (is_array($data['structured'] ?? null)) {
                     $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
-                    $updatedStructured = array_replace($currentStructured, $data['structured']);
+                    $actionStructured = $data['structured'];
+                    $rawActionData = $action->getRawData();
+                    if (is_array($rawActionData['structured'] ?? null)) {
+                        $actionStructured = $rawActionData['structured'];
+                    }
+                    $updatedStructured = array_replace($currentStructured, $actionStructured);
                     foreach ([
                         'tag_ids',
                         'global_tag_ids',
