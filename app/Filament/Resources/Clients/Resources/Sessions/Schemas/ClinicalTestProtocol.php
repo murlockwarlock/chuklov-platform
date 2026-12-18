@@ -1399,23 +1399,12 @@ final class ClinicalTestProtocol
     /** @return list<Action> */
     private static function rowExtraActions(?int $testId, bool $compactRows): array
     {
-        if (! $compactRows) {
-            return [self::addCauseAction($testId), self::copyCausesAction()];
-        }
-
-        $visibleWhenNeeded = static function (array $schemaState): bool {
-            return self::rowStateNeedsCauses($schemaState);
-        };
-
-        return [
-            self::addCauseAction($testId, $visibleWhenNeeded),
-            self::copyCausesAction($visibleWhenNeeded),
-        ];
+        return $compactRows ? [] : [self::addCauseAction($testId), self::copyCausesAction()];
     }
 
-    private static function addCauseAction(?int $testId = null, ?Closure $visibility = null): Action
+    private static function addCauseAction(?int $testId = null): Action
     {
-        $action = Action::make('addCause')
+        return Action::make('addCause')
             ->label(__('+ Причина'))
             ->icon('heroicon-o-plus')
             ->color('gray')
@@ -1536,11 +1525,6 @@ final class ClinicalTestProtocol
                 $component->state($state);
                 Notification::make()->success()->title(__('Причина добавлена к строке'))->send();
             });
-        if ($visibility !== null) {
-            $action->visible($visibility);
-        }
-
-        return $action;
     }
 
     /** @return array<int, string> */
@@ -1558,9 +1542,9 @@ final class ClinicalTestProtocol
             ->all();
     }
 
-    private static function copyCausesAction(?Closure $visibility = null): Action
+    private static function copyCausesAction(): Action
     {
-        $action = Action::make('copyCauses')
+        return Action::make('copyCauses')
             ->label(__('Также'))
             ->icon('heroicon-o-clipboard-document')
             ->color('gray')
@@ -1587,11 +1571,6 @@ final class ClinicalTestProtocol
                     : (($previous['primary_cause_id'] ?? null) === null ? [] : [(int) $previous['primary_cause_id']]);
                 $component->state($state);
             });
-        if ($visibility !== null) {
-            $action->visible($visibility);
-        }
-
-        return $action;
     }
 
     /**
