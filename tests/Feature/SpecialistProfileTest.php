@@ -426,6 +426,7 @@ final class SpecialistProfileTest extends TestCase
                 'phone' => '+77001234567',
                 'email' => 'natalia@example.com',
                 'telegram' => '@natalia_work',
+                'instagram' => '@natalia_support',
             ],
         );
         app(AssignSpecialistToService::class)->handle($admin, $specialist, $service);
@@ -477,7 +478,8 @@ final class SpecialistProfileTest extends TestCase
                 ->missing('specialist.telegram'))
             ->assertDontSee('+77001234567')
             ->assertDontSee('natalia@example.com')
-            ->assertDontSee('@natalia_work');
+            ->assertDontSee('@natalia_work')
+            ->assertDontSee('@natalia_support');
 
         $indexResponse = $this->withSession(['client_portal.client_id' => $client->getKey()])
             ->get(route('portal.specialists.index'));
@@ -492,7 +494,8 @@ final class SpecialistProfileTest extends TestCase
                 ->missing('specialists.0.telegram'))
             ->assertDontSee('+77001234567')
             ->assertDontSee('natalia@example.com')
-            ->assertDontSee('@natalia_work');
+            ->assertDontSee('@natalia_work')
+            ->assertDontSee('@natalia_support');
 
         $bookingResponse = $this->withSession(['client_portal.client_id' => $client->getKey()])
             ->get(route('portal.bookings.create', ['service_id' => $service->getKey()]));
@@ -507,13 +510,15 @@ final class SpecialistProfileTest extends TestCase
                 ->missing('specialists.0.telegram'))
             ->assertDontSee('+77001234567')
             ->assertDontSee('natalia@example.com')
-            ->assertDontSee('@natalia_work');
+            ->assertDontSee('@natalia_work')
+            ->assertDontSee('@natalia_support');
 
         $internal = $specialist->fresh();
         self::assertNotNull($internal);
         self::assertSame('+77001234567', $internal->phone);
         self::assertSame('natalia@example.com', $internal->email);
         self::assertSame('@natalia_work', $internal->telegram);
+        self::assertSame('@natalia_support', $internal->instagram);
 
         $specialist->forceFill(['is_active' => false])->save();
         $this->withSession(['client_portal.client_id' => $client->getKey()])
