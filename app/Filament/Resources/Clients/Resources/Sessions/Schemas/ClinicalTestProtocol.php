@@ -1653,17 +1653,54 @@ final class ClinicalTestProtocol
         $labelField = $compactRows ? [] : [
             Placeholder::make('label_display')->hiddenLabel()->content(fn (Get $get): string => (string) $get('label'))->columnSpanFull(),
         ];
+        $linkedSegmentField = ! $compactRows || self::configurationHasRowValue($configuration, 'linked_segment')
+            ? [Placeholder::make('linked_segment_display')->hiddenLabel()->content(fn (Get $get): string => filled($get('linked_segment')) ? __('Связанный сегмент: :segment', ['segment' => $get('linked_segment')]) : '')->visible(fn (Get $get): bool => filled($get('linked_segment')))->columnSpanFull()]
+            : [];
+        $causeFields = ! $compactRows || self::configurationHasRowValue($configuration, 'cause_ids')
+            ? [
+                Select::make('cause_ids')->label(__('Причины по результатам тестов'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->visible(fn (Get $get): bool => self::rowNeedsCauses($get))->live()->dehydratedWhenHidden(),
+                Select::make('primary_cause_ids')->label(__('Главные причины'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->helperText(__('До шести причин на регион.'))->visible(fn (Get $get): bool => self::rowNeedsCauses($get) && is_array($get('cause_ids')) && $get('cause_ids') !== [])->dehydratedWhenHidden(),
+            ]
+            : [];
 
         return [
             ...$hiddenFields,
             ...$labelField,
-            Placeholder::make('linked_segment_display')->hiddenLabel()->content(fn (Get $get): string => filled($get('linked_segment')) ? __('Связанный сегмент: :segment', ['segment' => $get('linked_segment')]) : '')->visible(fn (Get $get): bool => filled($get('linked_segment')))->columnSpanFull(),
+            ...$linkedSegmentField,
             Group::make()
                 ->schema(fn (Get $get): array => self::rowInputSchema($get, $rowOptions))
                 ->columnSpanFull(),
-            Select::make('cause_ids')->label(__('Причины по результатам тестов'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->visible(fn (Get $get): bool => self::rowNeedsCauses($get))->live()->dehydratedWhenHidden(),
-            Select::make('primary_cause_ids')->label(__('Главные причины'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->helperText(__('До шести причин на регион.'))->visible(fn (Get $get): bool => self::rowNeedsCauses($get) && is_array($get('cause_ids')) && $get('cause_ids') !== [])->dehydratedWhenHidden(),
+            ...$causeFields,
         ];
+    }
+
+    private static function configurationHasRowValue(array $configuration, string $field): bool
+    {
+        $collections = [
+            $configuration['rows'] ?? [],
+            $configuration['feelings'] ?? [],
+        ];
+        foreach (is_array($configuration['subtests'] ?? null) ? $configuration['subtests'] : [] as $subtest) {
+            if (! is_array($subtest)) {
+                continue;
+            }
+            $collections[] = $subtest['rows'] ?? [];
+            $collections[] = $subtest['provoking_points'] ?? [];
+            $collections[] = $subtest['feelings'] ?? [];
+        }
+
+        foreach ($collections as $rows) {
+            if (! is_array($rows)) {
+                continue;
+            }
+            foreach ($rows as $row) {
+                if (is_array($row) && filled($row[$field] ?? null)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /** @return list<\Filament\Schemas\Components\Component> */
