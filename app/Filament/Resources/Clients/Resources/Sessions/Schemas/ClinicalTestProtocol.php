@@ -1607,7 +1607,7 @@ final class ClinicalTestProtocol
             'unit_options',
             'phase_options',
         ];
-        $hiddenFields = array_map($hidden, [
+        $hiddenFields = $compactRows ? [] : array_map($hidden, [
             'key',
             'label',
             'dedupe_key',
