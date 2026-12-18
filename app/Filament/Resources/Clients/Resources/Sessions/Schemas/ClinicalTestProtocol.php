@@ -47,6 +47,19 @@ use Livewire\Component;
 
 final class ClinicalTestProtocol
 {
+    private const array EditorRowOptionKeys = [
+        'deviation_options',
+        'tone_options',
+        'finding_options',
+        'answer_options',
+        'tor_options',
+        'tag_options',
+        'tag_hints',
+        'symptom_options',
+        'unit_options',
+        'phase_options',
+    ];
+
     /**
      * @param  array<int, mixed>  $previousResults
      * @return list<array<string, mixed>>
@@ -186,7 +199,34 @@ final class ClinicalTestProtocol
             'new_cause_ids' => $test->newCauseIds,
         ]];
 
-        return self::stateFor($results, $previous)[0] ?? [];
+        return self::compactEditorState(self::stateFor($results, $previous)[0] ?? []);
+    }
+
+    /** @param array<string, mixed> $state */
+    private static function compactEditorState(array $state): array
+    {
+        if (is_array($state['structured'] ?? null)) {
+            $state['structured'] = self::withoutEditorRowOptionMetadata($state['structured']);
+        }
+
+        return $state;
+    }
+
+    /** @param array<string, mixed> $value */
+    private static function withoutEditorRowOptionMetadata(array $value): array
+    {
+        $compacted = [];
+        foreach ($value as $key => $item) {
+            if (is_string($key) && in_array($key, self::EditorRowOptionKeys, true)) {
+                continue;
+            }
+
+            $compacted[$key] = is_array($item)
+                ? self::withoutEditorRowOptionMetadata($item)
+                : $item;
+        }
+
+        return $compacted;
     }
 
     /**
