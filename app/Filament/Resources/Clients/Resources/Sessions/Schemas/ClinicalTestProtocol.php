@@ -537,7 +537,7 @@ final class ClinicalTestProtocol
                 }
                 if ($actionStructured !== []) {
                     $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
-                    $updatedStructured = array_replace_recursive($currentStructured, $actionStructured);
+                    $updatedStructured = self::mergeMissingStructuredValues($actionStructured, $currentStructured);
                     foreach ([
                         'tag_ids',
                         'global_tag_ids',
