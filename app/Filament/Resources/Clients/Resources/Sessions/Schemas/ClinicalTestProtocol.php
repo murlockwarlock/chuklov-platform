@@ -14,7 +14,8 @@ use App\Modules\Sessions\Application\DTOs\MedicalSpecializedTestSuggestionData;
 use App\Modules\Sessions\Application\MedicalCauseDirectory;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalClinicalTypeEngine;
-use App\Modules\Sessions\Application\GetSession;
+use App\Modules\Sessions\Application\MedicalSessionAuthorization;
+use App\Modules\Sessions\Application\MedicalSessionTestReader;
 use App\Modules\Sessions\Application\MedicalSessionTestHistoryReader;
 use App\Modules\Sessions\Application\MedicalSessionTagSelection;
 use App\Modules\Sessions\Application\SaveMedicalCauseDefinition;
@@ -163,16 +164,10 @@ final class ClinicalTestProtocol
             return [];
         }
 
-        $decrypted = app(GetSession::class)->handle($actor, $session, $client);
-        if ($decrypted === null) {
-            return [];
-        }
-
-        $test = collect($decrypted->testResults)->first(
-            static fn ($candidate): bool => $candidate->testId === $testId,
-        );
+        app(MedicalSessionAuthorization::class)->authorizeManageSession($actor, $session, $client);
+        $test = app(MedicalSessionTestReader::class)->test($session, $testId);
         $previous = array_values(array_filter(
-            app(MedicalSessionTestHistoryReader::class)->previousForClient($client, $session->occurred_at, (int) $session->getKey()),
+            app(MedicalSessionTestHistoryReader::class)->previousForTest($client, $session->occurred_at, (int) $session->getKey(), $testId),
             static fn (array $item): bool => (int) ($item['test_id'] ?? 0) === $testId,
         ));
         $results = $test === null ? [['test_id' => $testId]] : [[

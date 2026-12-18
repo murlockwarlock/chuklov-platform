@@ -20,30 +20,22 @@ final readonly class MedicalSessionTestReader
         return array_values($session->testResults()
             ->with(['definition', 'beforeValue', 'afterValue', 'causes'])
             ->get()
-            ->map(fn (MedicalSessionTestResult $result): MedicalSessionTestData => new MedicalSessionTestData(
-                testId: (int) $result->medical_test_definition_id,
-                testName: self::testName($result),
-                beforeValueId: $result->before_value_id === null ? null : (int) $result->before_value_id,
-                beforeLabel: $result->beforeValue?->label,
-                beforeAbnormal: $this->beforeAbnormal($result),
-                afterValueId: $result->after_value_id === null ? null : (int) $result->after_value_id,
-                afterLabel: $result->afterValue?->label,
-                afterAbnormal: $this->afterAbnormal($result),
-                causes: array_values($result->causes->map(static fn ($cause): array => [
-                    'id' => (int) $cause->getKey(),
-                    'name' => MedicalClinicalCatalog::causeDisplayName((string) $cause->name),
-                ])->values()->all()),
-                structuredPayload: $this->structuredPayload($session, $result),
-                beforeViolationCount: (int) ($result->before_violation_count ?? 0),
-                afterViolationCount: (int) ($result->after_violation_count ?? 0),
-                reviewAgain: (bool) ($result->review_again ?? false),
-                warnings: $this->structuredWarnings($session, $result),
-                priority: (bool) ($result->is_priority ?? false) || (bool) ($this->structuredPayload($session, $result)['priority'] ?? false),
-                priorityRegions: $this->priorityRegions($session, $result),
-                stabilized: (bool) ($result->is_stabilized ?? false) || (bool) ($this->structuredPayload($session, $result)['stabilization']['is_stabilized'] ?? false),
-                complexCase: (bool) ($result->is_complex_case ?? false) || (bool) ($this->structuredPayload($session, $result)['complex_case'] ?? false),
-                newCauseIds: $this->newCauseIds($session, $result),
-            ))->all());
+            ->map(fn (MedicalSessionTestResult $result): MedicalSessionTestData => $this->toData($session, $result))
+            ->all());
+    }
+
+    public function test(MedicalSession $session, int $testId): ?MedicalSessionTestData
+    {
+        if ($testId < 1) {
+            return null;
+        }
+
+        $result = $session->testResults()
+            ->where('medical_test_definition_id', $testId)
+            ->with(['definition', 'beforeValue', 'afterValue', 'causes'])
+            ->first();
+
+        return $result instanceof MedicalSessionTestResult ? $this->toData($session, $result) : null;
     }
 
     /** @return list<MedicalSessionRootCauseData> */
@@ -100,6 +92,36 @@ final readonly class MedicalSessionTestReader
         return $definition instanceof MedicalTestDefinition ? (string) $definition->name : __('Удалённый тест');
     }
 
+    private function toData(MedicalSession $session, MedicalSessionTestResult $result): MedicalSessionTestData
+    {
+        $structured = $this->structuredPayload($session, $result);
+
+        return new MedicalSessionTestData(
+            testId: (int) $result->medical_test_definition_id,
+            testName: self::testName($result),
+            beforeValueId: $result->before_value_id === null ? null : (int) $result->before_value_id,
+            beforeLabel: $result->beforeValue?->label,
+            beforeAbnormal: $this->beforeAbnormal($result),
+            afterValueId: $result->after_value_id === null ? null : (int) $result->after_value_id,
+            afterLabel: $result->afterValue?->label,
+            afterAbnormal: $this->afterAbnormal($result),
+            causes: array_values($result->causes->map(static fn ($cause): array => [
+                'id' => (int) $cause->getKey(),
+                'name' => MedicalClinicalCatalog::causeDisplayName((string) $cause->name),
+            ])->values()->all()),
+            structuredPayload: $structured,
+            beforeViolationCount: (int) ($result->before_violation_count ?? 0),
+            afterViolationCount: (int) ($result->after_violation_count ?? 0),
+            reviewAgain: (bool) ($result->review_again ?? false),
+            warnings: $this->structuredWarnings($structured),
+            priority: (bool) ($result->is_priority ?? false) || (bool) ($structured['priority'] ?? false),
+            priorityRegions: $this->priorityRegions($session, $result, $structured),
+            stabilized: (bool) ($result->is_stabilized ?? false) || (bool) ($structured['stabilization']['is_stabilized'] ?? false),
+            complexCase: (bool) ($result->is_complex_case ?? false) || (bool) ($structured['complex_case'] ?? false),
+            newCauseIds: $this->newCauseIds($session, $result, $structured),
+        );
+    }
+
     private function beforeAbnormal(MedicalSessionTestResult $result): bool
     {
         return (int) ($result->before_violation_count ?? 0) > 0
@@ -133,18 +155,17 @@ final readonly class MedicalSessionTestReader
     }
 
     /** @return list<string> */
-    private function structuredWarnings(MedicalSession $session, MedicalSessionTestResult $result): array
+    private function structuredWarnings(?array $payload): array
     {
-        $payload = $this->structuredPayload($session, $result);
-        $warnings = $payload['evaluation']['warnings'] ?? [];
+        $warnings = is_array($payload['evaluation'] ?? null) ? ($payload['evaluation']['warnings'] ?? []) : [];
 
         return is_array($warnings) ? array_values(array_filter($warnings, 'is_string')) : [];
     }
 
     /** @return list<string> */
-    private function priorityRegions(MedicalSession $session, MedicalSessionTestResult $result): array
+    private function priorityRegions(MedicalSession $session, MedicalSessionTestResult $result, ?array $payload = null): array
     {
-        $payload = $this->structuredPayload($session, $result);
+        $payload ??= $this->structuredPayload($session, $result);
         if (is_array($payload['priority_regions'] ?? null)) {
             return array_values(array_filter(array_map('strval', $payload['priority_regions']), static fn (string $value): bool => trim($value) !== ''));
         }
@@ -163,9 +184,9 @@ final readonly class MedicalSessionTestReader
     }
 
     /** @return list<int> */
-    private function newCauseIds(MedicalSession $session, MedicalSessionTestResult $result): array
+    private function newCauseIds(MedicalSession $session, MedicalSessionTestResult $result, ?array $payload = null): array
     {
-        $payload = $this->structuredPayload($session, $result);
+        $payload ??= $this->structuredPayload($session, $result);
         if (is_array($payload['new_cause_ids'] ?? null)) {
             return array_values(array_unique(array_filter(array_map('intval', $payload['new_cause_ids']), static fn (int $id): bool => $id > 0)));
         }
