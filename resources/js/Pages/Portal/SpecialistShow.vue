@@ -17,12 +17,6 @@ type Service = {
     bookingUrl: string;
 };
 
-type Contact = {
-    type: string;
-    label: string;
-    value: string;
-};
-
 type Specialist = {
     id: number;
     displayName: string;
@@ -33,7 +27,6 @@ type Specialist = {
     bio: string | null;
     country: string | null;
     city: string | null;
-    contacts: Contact[];
     services: Service[];
     bookingUrl: string;
 };
@@ -131,26 +124,6 @@ function initials(name: string): string {
           <p class="portal-specialist-profile__text">
             {{ props.specialist.qualification }}
           </p>
-        </section>
-
-        <section
-          v-if="props.specialist.contacts.length"
-          class="portal-specialist-profile__section"
-        >
-          <h2 class="portal-heading portal-heading--section">
-            {{ t('specialist.contacts') }}
-          </h2>
-          <div class="portal-specialist-profile__contacts">
-            <a
-              v-for="contact in props.specialist.contacts"
-              :key="contact.type"
-              :href="contact.type === 'phone' ? `tel:${contact.value}` : contact.type === 'email' ? `mailto:${contact.value}` : undefined"
-              class="portal-specialist-profile__contact"
-            >
-              <span>{{ contact.label }}</span>
-              <strong>{{ contact.value }}</strong>
-            </a>
-          </div>
         </section>
 
         <section

@@ -133,7 +133,7 @@ final class SpecialistProfileTest extends TestCase
         Storage::disk('public')->assertMissing((string) $updated->profile_image_path);
     }
 
-    public function test_crm_profile_sections_create_edit_and_reload(): void
+    public function test_crm_profile_sections_keep_internal_contacts_without_client_visibility_toggles(): void
     {
         $organization = Organization::factory()->create();
         $admin = User::factory()->forOrganization($organization)->create();
@@ -151,7 +151,12 @@ final class SpecialistProfileTest extends TestCase
             ->assertFormFieldVisible('practices_since_year')
             ->assertFormFieldVisible('qualification')
             ->assertFormFieldVisible('bio')
-            ->assertFormFieldVisible('phone_visible')
+            ->assertFormFieldVisible('phone')
+            ->assertFormFieldVisible('email')
+            ->assertFormFieldVisible('telegram')
+            ->assertDontSee('Показывать телефон клиентам')
+            ->assertDontSee('Показывать email клиентам')
+            ->assertDontSee('Показывать Telegram клиентам')
             ->assertFormFieldVisible('timezone')
             ->assertFormFieldVisible('staff_user_id')
             ->fillForm([
@@ -165,9 +170,6 @@ final class SpecialistProfileTest extends TestCase
                 'telegram' => '@marina_work',
                 'is_active' => true,
                 'notifications_enabled' => true,
-                'phone_visible' => false,
-                'email_visible' => false,
-                'telegram_visible' => false,
             ])
             ->call('create')
             ->assertHasNoErrors();
@@ -187,9 +189,6 @@ final class SpecialistProfileTest extends TestCase
                 'telegram' => '@marina_work',
                 'is_active' => true,
                 'notifications_enabled' => true,
-                'phone_visible' => false,
-                'email_visible' => true,
-                'telegram_visible' => false,
             ])
             ->call('save')
             ->assertHasNoErrors();
@@ -198,7 +197,8 @@ final class SpecialistProfileTest extends TestCase
         self::assertNotNull($reloaded);
         self::assertSame('Новая специализация', $reloaded->specialization);
         self::assertSame('Астана', $reloaded->city);
-        self::assertTrue($reloaded->email_visible);
+        self::assertSame('marina@example.com', $reloaded->email);
+        self::assertSame('@marina_work', $reloaded->telegram);
     }
 
     public function test_crm_profile_text_limits_keep_input_and_show_field_errors(): void
@@ -404,7 +404,7 @@ final class SpecialistProfileTest extends TestCase
         self::assertDatabaseMissing('specialists', ['display_name' => 'Андрей Лебедев']);
     }
 
-    public function test_public_projection_contains_only_allowed_contacts_and_active_assigned_services(): void
+    public function test_client_specialist_projections_exclude_contacts_and_keep_internal_data(): void
     {
         $organization = Organization::factory()->create(['timezone' => 'UTC']);
         $admin = User::factory()->forOrganization($organization)->create();
@@ -426,6 +426,7 @@ final class SpecialistProfileTest extends TestCase
                 'phone' => '+77001234567',
                 'email' => 'natalia@example.com',
                 'telegram' => '@natalia_work',
+                'instagram' => '@natalia_support',
             ],
         );
         app(AssignSpecialistToService::class)->handle($admin, $specialist, $service);
@@ -444,7 +445,7 @@ final class SpecialistProfileTest extends TestCase
                 ->where('specialist.experienceLabel', '12 лет опыта')
                 ->where('specialist.qualification', "Квалификация владельца клиники.\n• Сертификат по восстановительной работе.")
                 ->where('specialist.bio', "Описание подхода специалиста.\r\n\r\nОсновные направления:\n• восстановление\n• сопровождение")
-                ->where('specialist.contacts', [])
+                ->missing('specialist.contacts')
                 ->has('specialist.services', 1)
                 ->where('specialist.services.0.id', $service->getKey())
                 ->where('context.serviceId', $service->getKey())
@@ -466,14 +467,58 @@ final class SpecialistProfileTest extends TestCase
             ],
         );
 
-        $publicResponse = $this->withSession(['client_portal.client_id' => $client->getKey()])
+        $profileResponse = $this->withSession(['client_portal.client_id' => $client->getKey()])
             ->get(route('portal.specialists.show', ['specialist' => $specialist->getKey()]));
 
-        $publicResponse->assertInertia(fn (AssertableInertia $page) => $page
-            ->has('specialist.contacts', 3)
-            ->where('specialist.contacts.0.value', '+77001234567')
-            ->where('specialist.contacts.1.value', 'natalia@example.com')
-            ->where('specialist.contacts.2.value', '@natalia_work'));
+        $profileResponse
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->missing('specialist.contacts')
+                ->missing('specialist.phone')
+                ->missing('specialist.email')
+                ->missing('specialist.telegram'))
+            ->assertDontSee('+77001234567')
+            ->assertDontSee('natalia@example.com')
+            ->assertDontSee('@natalia_work')
+            ->assertDontSee('@natalia_support');
+
+        $indexResponse = $this->withSession(['client_portal.client_id' => $client->getKey()])
+            ->get(route('portal.specialists.index'));
+
+        $indexResponse
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('Portal/Specialists')
+                ->has('specialists', 1)
+                ->missing('specialists.0.contacts')
+                ->missing('specialists.0.phone')
+                ->missing('specialists.0.email')
+                ->missing('specialists.0.telegram'))
+            ->assertDontSee('+77001234567')
+            ->assertDontSee('natalia@example.com')
+            ->assertDontSee('@natalia_work')
+            ->assertDontSee('@natalia_support');
+
+        $bookingResponse = $this->withSession(['client_portal.client_id' => $client->getKey()])
+            ->get(route('portal.bookings.create', ['service_id' => $service->getKey()]));
+
+        $bookingResponse
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('Portal/BookingCreate')
+                ->has('specialists', 1)
+                ->missing('specialists.0.contacts')
+                ->missing('specialists.0.phone')
+                ->missing('specialists.0.email')
+                ->missing('specialists.0.telegram'))
+            ->assertDontSee('+77001234567')
+            ->assertDontSee('natalia@example.com')
+            ->assertDontSee('@natalia_work')
+            ->assertDontSee('@natalia_support');
+
+        $internal = $specialist->fresh();
+        self::assertNotNull($internal);
+        self::assertSame('+77001234567', $internal->phone);
+        self::assertSame('natalia@example.com', $internal->email);
+        self::assertSame('@natalia_work', $internal->telegram);
+        self::assertSame('@natalia_support', $internal->instagram);
 
         $specialist->forceFill(['is_active' => false])->save();
         $this->withSession(['client_portal.client_id' => $client->getKey()])
