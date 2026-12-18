@@ -528,15 +528,15 @@ final class ClinicalTestProtocol
                     }
                 }
                 $rawActionData = $action->getRawData();
-                if (is_array($data['structured'] ?? null)) {
+                $actionStructured = is_array($data['structured'] ?? null) ? $data['structured'] : [];
+                if (is_array($rawActionData['structured'] ?? null)) {
+                    $actionStructured = self::mergeMissingStructuredValues(
+                        $actionStructured,
+                        $rawActionData['structured'],
+                    );
+                }
+                if ($actionStructured !== []) {
                     $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
-                    $actionStructured = $data['structured'];
-                    if (is_array($rawActionData['structured'] ?? null)) {
-                        $actionStructured = self::mergeMissingStructuredValues(
-                            $actionStructured,
-                            $rawActionData['structured'],
-                        );
-                    }
                     $updatedStructured = array_replace_recursive($currentStructured, $actionStructured);
                     foreach ([
                         'tag_ids',
