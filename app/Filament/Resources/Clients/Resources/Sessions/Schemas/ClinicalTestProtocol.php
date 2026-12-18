@@ -11,6 +11,7 @@ use App\Modules\Sessions\Application\ApplyMedicalCauseToTests;
 use App\Modules\Sessions\Application\DTOs\MedicalSpecializedTestSuggestionData;
 use App\Modules\Sessions\Application\MedicalCauseDirectory;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
+use App\Modules\Sessions\Application\MedicalClinicalTypeEngine;
 use App\Modules\Sessions\Application\MedicalSessionTagSelection;
 use App\Modules\Sessions\Application\SaveMedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Enums\MedicalTestType;
@@ -147,6 +148,111 @@ final class ClinicalTestProtocol
             })
             ->values()
             ->all());
+    }
+
+    /**
+     * @param  array<int, mixed>  $results
+     * @param  array<int, mixed>  $previousResults
+     * @return list<array<string, mixed>>
+     */
+    public static function summaryStateFor(array $results, array $previousResults = []): array
+    {
+        $fullState = self::stateFor($results, $previousResults);
+        $rawById = collect($results)
+            ->filter(static fn (mixed $result): bool => is_array($result))
+            ->keyBy(static fn (array $result): int => (int) ($result['test_id'] ?? 0));
+        $definitions = app(MedicalClinicalCatalog::class)
+            ->testProtocolRows(
+                app(OrganizationContext::class)->id(),
+                collect($fullState)->map(static fn (array $row): int => (int) ($row['test_id'] ?? 0))->all(),
+            )
+            ->keyBy('id');
+        $typeEngine = app(MedicalClinicalTypeEngine::class);
+
+        return array_values(array_map(static function (array $row) use ($rawById, $definitions, $typeEngine): array {
+            $testId = (int) ($row['test_id'] ?? 0);
+            $raw = $rawById->get($testId, []);
+            $structured = is_array($raw['structured'] ?? null) ? $raw['structured'] : [];
+            $sources = MedicalSessionTagSelection::sources($structured);
+            $causeIds = self::positiveIds(array_merge(
+                is_array($raw['cause_ids'] ?? null) ? $raw['cause_ids'] : [],
+                is_array($structured['cause_ids'] ?? null) ? $structured['cause_ids'] : [],
+            ));
+            $summary = self::summaryCounts($definitions->get($testId), $raw, $structured, $typeEngine);
+
+            return [
+                'test_id' => $testId,
+                'test_label' => $row['test_label'] ?? __('Тест'),
+                'before_value_id' => $row['before_value_id'] ?? null,
+                'after_value_id' => $row['after_value_id'] ?? null,
+                'cause_ids' => $causeIds,
+                'tag_selection' => [
+                    'tag_ids' => self::positiveIds($structured['tag_ids'] ?? ($row['tag_selection']['tag_ids'] ?? [])),
+                    'global_tag_ids' => self::positiveIds($structured['global_tag_ids'] ?? ($row['tag_selection']['global_tag_ids'] ?? [])),
+                    'global_tag_search_ids' => self::positiveIds($structured['global_tag_ids'] ?? ($row['tag_selection']['global_tag_ids'] ?? [])),
+                ],
+                'nested_tag_ids' => $sources['nested'],
+                'primary_tag_ids' => $sources['primary'],
+                'review_again' => (bool) ($row['review_again'] ?? false),
+                'previous_after' => $row['previous_after'] ?? null,
+                'priority' => (bool) ($row['priority'] ?? false),
+                'priority_regions' => is_array($row['priority_regions'] ?? null) ? array_values($row['priority_regions']) : [],
+                'status_label' => self::measurementSummary($structured, (bool) ($row['review_again'] ?? false)),
+                'summary' => [...$summary, 'cause_ids' => $causeIds],
+                'summary_only' => true,
+            ];
+        }, $fullState));
+    }
+
+    /** @return array{before:int,after:int,resolved:int,new:int,stabilized:bool,complex:bool} */
+    private static function summaryCounts(
+        ?MedicalTestDefinition $definition,
+        array $raw,
+        array $structured,
+        MedicalClinicalTypeEngine $typeEngine,
+    ): array {
+        $type = $definition?->type();
+        if ($type instanceof MedicalTestType) {
+            $evaluation = $typeEngine->evaluate(
+                $type,
+                $definition->catalogConfiguration(),
+                is_array($structured['before'] ?? null) ? $structured['before'] : null,
+                is_array($structured['after'] ?? null) ? $structured['after'] : null,
+                is_array($structured['general_index'] ?? null) ? $structured['general_index'] : null,
+            );
+
+            return [
+                'before' => $evaluation->beforeCount,
+                'after' => $evaluation->afterCount,
+                'resolved' => $evaluation->resolvedCount,
+                'new' => $evaluation->newCount,
+                'stabilized' => (bool) ($structured['stabilization']['is_stabilized'] ?? $raw['stabilized'] ?? false),
+                'complex' => (bool) ($structured['complex_case'] ?? $raw['complex_case'] ?? false),
+            ];
+        }
+
+        $before = $definition?->values->firstWhere('id', (int) ($raw['before_value_id'] ?? 0));
+        $after = $definition?->values->firstWhere('id', (int) ($raw['after_value_id'] ?? 0));
+        $beforeViolation = $before?->is_abnormal === true;
+        $afterViolation = $after?->is_abnormal === true;
+
+        return [
+            'before' => (int) $beforeViolation,
+            'after' => (int) $afterViolation,
+            'resolved' => (int) ($beforeViolation && ! $afterViolation),
+            'new' => (int) (! $beforeViolation && $afterViolation),
+            'stabilized' => (bool) ($raw['stabilized'] ?? false),
+            'complex' => (bool) ($raw['complex_case'] ?? false),
+        ];
+    }
+
+    public static function isSummaryState(mixed $results): bool
+    {
+        return is_array($results)
+            && $results !== []
+            && collect($results)->filter(static fn (mixed $row): bool => is_array($row))->every(
+                static fn (array $row): bool => ($row['summary_only'] ?? false) === true,
+            );
     }
 
     public static function field(): Repeater
@@ -378,6 +484,10 @@ final class ClinicalTestProtocol
             ->icon('heroicon-o-pencil-square')
             ->schema(function (array $arguments, Repeater $component): array {
                 $item = self::itemState($component, $arguments);
+                $livewire = $component->getLivewire();
+                if ($livewire instanceof EditMedicalSession) {
+                    $item = $livewire->clinicalTestEditorState((int) ($item['test_id'] ?? 0));
+                }
                 $test = self::definition((int) ($item['test_id'] ?? 0));
                 if (! $test instanceof MedicalTestDefinition || ! $test->type() instanceof MedicalTestType) {
                     return self::legacySchema();
@@ -385,7 +495,14 @@ final class ClinicalTestProtocol
 
                 return self::typedSchema($test);
             })
-            ->fillForm(fn (array $arguments, Repeater $component): array => self::itemState($component, $arguments))
+            ->fillForm(function (array $arguments, Repeater $component): array {
+                $item = self::itemState($component, $arguments);
+                $livewire = $component->getLivewire();
+
+                return $livewire instanceof EditMedicalSession
+                    ? $livewire->clinicalTestEditorState((int) ($item['test_id'] ?? 0))
+                    : $item;
+            })
             ->modalHeading(__('Заполнить клинический тест'))
             ->modalSubmitActionLabel(__('Сохранить тест'))
             ->modalWidth('7xl')
@@ -401,6 +518,8 @@ final class ClinicalTestProtocol
 
                     return;
                 }
+
+                $testResult = $livewire->clinicalTestEditorState((int) ($testResult['test_id'] ?? 0));
 
                 $updatedItem = $testResult;
                 foreach ($data as $key => $value) {
@@ -436,31 +555,18 @@ final class ClinicalTestProtocol
                     $updatedItem['structured'] = $updatedStructured;
                 }
 
-                $statePath = $component->getStatePath();
-                if (! is_string($statePath) || $statePath === '' || $itemKey === '') {
+                if ($itemKey === '') {
                     Notification::make()->danger()->title(__('Тест не сохранён'))->body(__('Не удалось определить строку теста. Обновите страницу и повторите действие.'))->send();
 
                     return;
                 }
-                $formData = is_array($livewire->data) ? $livewire->data : [];
-                $testResults = is_array($formData['test_results'] ?? null) ? $formData['test_results'] : [];
-                $testResults[$itemKey] = $updatedItem;
-                $formData['test_results'] = $testResults;
-                $livewire->data = $formData;
-                if (! $livewire->persistClinicalTestResults(
-                    formData: $formData,
-                    retryTestId: (int) ($updatedItem['test_id'] ?? 0),
-                )) {
+                if (! $livewire->persistClinicalTestResult($updatedItem, (int) ($updatedItem['test_id'] ?? 0))) {
                     $action->halt();
 
                     return;
                 }
                 Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
-                $livewire->data = [];
                 $livewire->unmountAction(cancelParentActions: false);
-                $livewire->redirect(MedicalSessionResource::getUrl('edit', [
-                    'record' => $livewire->getRecord(),
-                ], shouldGuessMissingParameters: true), navigate: false);
             });
     }
 
@@ -542,11 +648,16 @@ final class ClinicalTestProtocol
 
                     return self::positiveIds(is_array($selection) ? $selection : $state);
                 }),
+            Hidden::make('nested_tag_ids')->dehydrated()->default([]),
+            Hidden::make('primary_tag_ids')->dehydrated()->default([]),
+            Hidden::make('summary')->dehydrated()->default([]),
+            Hidden::make('summary_only')->dehydrated()->default(true),
+            Hidden::make('status_label')->dehydrated(),
             Hidden::make('review_again')->dehydrated(),
             Hidden::make('previous_after')->dehydrated(),
             Placeholder::make('test_status')
                 ->label(__('Состояние теста'))
-                ->content(fn (Get $get): string => self::measurementSummary($get('structured'), (bool) $get('review_again')))
+                ->content(fn (Get $get): string => (string) ($get('status_label') ?: __('Не заполнено')))
                 ->columnSpanFull(),
             self::inlineTagSelectionFields(),
             Placeholder::make('previous_after_hint')

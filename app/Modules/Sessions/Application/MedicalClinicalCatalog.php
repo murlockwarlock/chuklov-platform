@@ -568,6 +568,22 @@ final class MedicalClinicalCatalog
             if (! is_array($result)) {
                 continue;
             }
+            $summary = is_array($result['summary'] ?? null) ? $result['summary'] : null;
+            if ($summary !== null) {
+                $counts['before'] += (int) ($summary['before'] ?? 0);
+                $counts['after'] += (int) ($summary['after'] ?? 0);
+                $counts['resolved'] += (int) ($summary['resolved'] ?? 0);
+                $counts['new'] += (int) ($summary['new'] ?? 0);
+                $counts['stabilized'] += (int) (($summary['stabilized'] ?? false) === true);
+                $counts['complex'] += (int) (($summary['complex'] ?? false) === true);
+                foreach (is_array($summary['cause_ids'] ?? null) ? $summary['cause_ids'] : [] as $causeId) {
+                    if ((int) $causeId > 0) {
+                        $causeIds[(int) $causeId] = true;
+                    }
+                }
+
+                continue;
+            }
             $testId = (int) ($result['test_id'] ?? 0);
             $definition = $definitions->get($testId);
             if (! $definition instanceof MedicalTestDefinition) {

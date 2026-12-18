@@ -1043,6 +1043,8 @@ final class SessionCockpitTest extends TestCase
 
         self::assertNotNull($itemKey);
         $itemKey = (string) $itemKey;
+        self::assertTrue((bool) $firstTab->get("data.test_results.{$itemKey}.summary_only"));
+        self::assertArrayNotHasKey('before', (array) $firstTab->get("data.test_results.{$itemKey}.structured"));
         $firstTab->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => $itemKey]);
         self::assertIsArray($firstTab->get('mountedActions.0.data.structured'));
         $actionRows = $firstTab->get('mountedActions.0.data.structured.before.rows');
@@ -1065,17 +1067,8 @@ final class SessionCockpitTest extends TestCase
 
         $entered = $firstTab->get("mountedActions.0.data.structured.before.rows.{$actionRowKey}.measurement");
         self::assertSame(12, (int) $entered);
-        $parentTestState = collect(array_values($firstTab->get('data.test_results') ?? []))
-            ->filter(static fn (mixed $row): bool => is_array($row))
-            ->map(static fn (array $row): array => [
-                (int) ($row['test_id'] ?? 0),
-                is_numeric(data_get($row, 'structured.before.rows.0.measurement'))
-                    ? (int) data_get($row, 'structured.before.rows.0.measurement')
-                    : data_get($row, 'structured.before.rows.0.measurement'),
-            ])
-            ->values()
-            ->all();
-        self::assertSame([[(int) $definition->getKey(), 12]], $parentTestState);
+        self::assertTrue((bool) $firstTab->get("data.test_results.{$itemKey}.summary_only"));
+        self::assertArrayNotHasKey('before', (array) $firstTab->get("data.test_results.{$itemKey}.structured"));
 
         $reloaded = app(GetSession::class)->handle($admin, $session->fresh(), $client);
         self::assertNotNull($reloaded);
