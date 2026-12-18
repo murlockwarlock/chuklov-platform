@@ -50,6 +50,9 @@ cleanup_remote() {
     ssh "${ssh_options[@]}" "$remote" rm -rf -- "$remote_output" </dev/null >/dev/null 2>&1 || true
 }
 trap cleanup_remote EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 exec 3<&0
 

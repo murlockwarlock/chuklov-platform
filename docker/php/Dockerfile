@@ -24,5 +24,7 @@ RUN sed -i \
     && echo "clear_env = no" >> /usr/local/etc/php-fpm.d/www.conf \
     && echo "catch_workers_output = yes" >> /usr/local/etc/php-fpm.d/www.conf
 
+RUN install -d -o www-data -g www-data -m 0700 /tmp/chuklov-runtime
+
 WORKDIR /app
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

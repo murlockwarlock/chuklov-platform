@@ -17,13 +17,13 @@ final class MedicalUploadIngressConfigurationTest extends TestCase
         $requestLimit = $this->sizeInBytes((string) $uploadConfiguration['post_max_size']);
 
         self::assertGreaterThan($uploadLimit, $requestLimit);
-        self::assertSame('/app/storage/framework/tmp', $uploadConfiguration['upload_tmp_dir'] ?? null);
-        self::assertSame('/app/storage/framework/tmp', $uploadConfiguration['sys_temp_dir'] ?? null);
+        self::assertSame('/tmp/chuklov-runtime', $uploadConfiguration['upload_tmp_dir'] ?? null);
+        self::assertSame('/tmp/chuklov-runtime', $uploadConfiguration['sys_temp_dir'] ?? null);
 
         $entrypoint = file_get_contents(base_path('docker/php/entrypoint.sh'));
         self::assertIsString($entrypoint);
-        self::assertStringContainsString('export MAGICK_TEMPORARY_PATH=/app/storage/framework/tmp', $entrypoint);
-        self::assertStringContainsString('export TMPDIR=/app/storage/framework/tmp', $entrypoint);
+        self::assertStringContainsString('export MAGICK_TEMPORARY_PATH=/tmp/chuklov-runtime', $entrypoint);
+        self::assertStringContainsString('export TMPDIR=/tmp/chuklov-runtime', $entrypoint);
 
         $hostLogFormat = file_get_contents(base_path('docker/host-nginx/00-medical-attachment-log-format.conf'));
         $applicationConfiguration = file_get_contents(base_path('docker/php/nginx.conf'));

@@ -39,8 +39,8 @@ else
     done
 fi
 
-export MAGICK_TEMPORARY_PATH=/app/storage/framework/tmp
-export TMPDIR=/app/storage/framework/tmp
+export MAGICK_TEMPORARY_PATH=/tmp/chuklov-runtime
+export TMPDIR=/tmp/chuklov-runtime
 
 if [ "$#" -gt 0 ] && [ "$1" != "app-server" ]; then
     exec "$@"
