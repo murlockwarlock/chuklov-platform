@@ -1337,7 +1337,7 @@ final class ClinicalTestProtocol
                 ToggleButtons::make('tor_direction')->label(__('Тор-поле'))->options(['R' => __('Вправо'), 'L' => __('Влево')])->inline()->visible(fn (Get $get): bool => (bool) $get('enabled') && (bool) $get('tor_enabled')),
                 self::subtestRowsField('rows', 'Позиции', (int) $test->getKey(), $subtestConfiguration, $compactRows)->visible(fn (Get $get): bool => (bool) $get('enabled')),
                 self::subtestRowsField('provoking_points', __('Провоцирующие точки'), (int) $test->getKey(), $subtestConfiguration, $compactRows)->visible(fn (Get $get): bool => (bool) $get('enabled') && $get('type') === MedicalTestType::T6->value),
-                Repeater::make('feelings')->label(__('Чувства'))->schema(self::rowSchema($subtestConfiguration, $compactRows))->addable(false)->deletable(false)->reorderable(false)->extraItemActions([self::addCauseAction((int) $test->getKey()), self::copyCausesAction()])->visible(fn (Get $get): bool => (bool) $get('enabled')),
+                Repeater::make('feelings')->label(__('Чувства'))->schema(self::rowSchema($subtestConfiguration, $compactRows))->addable(false)->deletable(false)->reorderable(false)->extraItemActions(self::rowExtraActions((int) $test->getKey(), $compactRows))->visible(fn (Get $get): bool => (bool) $get('enabled')),
                 Select::make('method')
                     ->label(__('Метод'))
                     ->options(fn (Get $get): array => self::simpleOptions($get('method_options')))
@@ -1363,7 +1363,7 @@ final class ClinicalTestProtocol
             ->addable(false)
             ->deletable(false)
             ->reorderable(false)
-            ->extraItemActions([self::addCauseAction($testId), self::copyCausesAction()])
+            ->extraItemActions(self::rowExtraActions($testId, $compactRows))
             ->columnSpanFull();
     }
 
@@ -1377,7 +1377,7 @@ final class ClinicalTestProtocol
             ->addable(false)
             ->deletable(false)
             ->reorderable(false)
-            ->extraItemActions([self::addCauseAction((int) $test->getKey()), self::copyCausesAction()])
+            ->extraItemActions(self::rowExtraActions((int) $test->getKey(), $compactRows))
             ->visible(fn (): bool => is_array($configuration['rows'] ?? null) && $configuration['rows'] !== [])
             ->columnSpanFull();
     }
@@ -1392,13 +1392,32 @@ final class ClinicalTestProtocol
             ->deletable(false)
             ->reorderable(false)
             ->visible(is_array($configuration['feelings'] ?? null) && $configuration['feelings'] !== [])
-            ->extraItemActions([self::addCauseAction($testId), self::copyCausesAction()])
+            ->extraItemActions(self::rowExtraActions($testId, $compactRows))
             ->columnSpanFull();
     }
 
-    private static function addCauseAction(?int $testId = null): Action
+    /** @return list<Action> */
+    private static function rowExtraActions(?int $testId, bool $compactRows): array
     {
-        return Action::make('addCause')
+        if (! $compactRows) {
+            return [self::addCauseAction($testId), self::copyCausesAction()];
+        }
+
+        $visibleWhenNeeded = static function (array $arguments, Repeater $component): bool {
+            $item = $component->getRawItemState((string) ($arguments['item'] ?? ''));
+
+            return is_array($item) && self::rowStateNeedsCauses($item);
+        };
+
+        return [
+            self::addCauseAction($testId, $visibleWhenNeeded),
+            self::copyCausesAction($visibleWhenNeeded),
+        ];
+    }
+
+    private static function addCauseAction(?int $testId = null, ?Closure $visibility = null): Action
+    {
+        $action = Action::make('addCause')
             ->label(__('+ Причина'))
             ->icon('heroicon-o-plus')
             ->color('gray')
@@ -1519,6 +1538,11 @@ final class ClinicalTestProtocol
                 $component->state($state);
                 Notification::make()->success()->title(__('Причина добавлена к строке'))->send();
             });
+        if ($visibility !== null) {
+            $action->visible($visibility);
+        }
+
+        return $action;
     }
 
     /** @return array<int, string> */
@@ -1536,9 +1560,9 @@ final class ClinicalTestProtocol
             ->all();
     }
 
-    private static function copyCausesAction(): Action
+    private static function copyCausesAction(?Closure $visibility = null): Action
     {
-        return Action::make('copyCauses')
+        $action = Action::make('copyCauses')
             ->label(__('Также'))
             ->icon('heroicon-o-clipboard-document')
             ->color('gray')
@@ -1565,6 +1589,11 @@ final class ClinicalTestProtocol
                     : (($previous['primary_cause_id'] ?? null) === null ? [] : [(int) $previous['primary_cause_id']]);
                 $component->state($state);
             });
+        if ($visibility !== null) {
+            $action->visible($visibility);
+        }
+
+        return $action;
     }
 
     /**
@@ -1895,18 +1924,32 @@ final class ClinicalTestProtocol
 
     private static function rowNeedsCauses(Get $get): bool
     {
-        $finding = mb_strtolower(trim((string) $get('finding')), 'UTF-8');
-        $tone = mb_strtolower(trim((string) $get('tone')), 'UTF-8');
-        $answer = mb_strtolower(trim((string) $get('answer')), 'UTF-8');
+        return self::rowStateNeedsCauses([
+            'finding' => $get('finding'),
+            'tone' => $get('tone'),
+            'answer' => $get('answer'),
+            'index' => $get('index'),
+            'marked' => $get('marked'),
+            'deviation' => $get('deviation'),
+            'tag_selection_enabled' => $get('tag_selection_enabled'),
+            'allowed_cause_ids' => $get('allowed_cause_ids'),
+        ]);
+    }
 
-        return (int) ($get('index') ?? 0) > 0
-            || (bool) $get('marked')
+    private static function rowStateNeedsCauses(array $state): bool
+    {
+        $finding = mb_strtolower(trim((string) ($state['finding'] ?? '')), 'UTF-8');
+        $tone = mb_strtolower(trim((string) ($state['tone'] ?? '')), 'UTF-8');
+        $answer = mb_strtolower(trim((string) ($state['answer'] ?? '')), 'UTF-8');
+
+        return (int) ($state['index'] ?? 0) > 0
+            || (bool) ($state['marked'] ?? false)
             || in_array($answer, ['yes', 'да'], true)
             || ($answer !== '' && ! in_array($answer, ['no', 'нет', 'normal', 'норма'], true))
             || in_array($tone, ['weakness', 'слабость', 'hypotone', 'гипотонус'], true)
             || ($finding !== '' && ! in_array($finding, ['normal', 'none', 'нет', 'норма'], true))
-            || in_array((string) $get('deviation'), ['yes', 'да', 'true', '1', 'deviation', 'abnormal'], true)
-            || ((bool) $get('tag_selection_enabled') && (array) $get('allowed_cause_ids') !== []);
+            || in_array((string) ($state['deviation'] ?? ''), ['yes', 'да', 'true', '1', 'deviation', 'abnormal'], true)
+            || ((bool) ($state['tag_selection_enabled'] ?? false) && (array) ($state['allowed_cause_ids'] ?? []) !== []);
     }
 
     private static function clearCauses(Set $set): void
