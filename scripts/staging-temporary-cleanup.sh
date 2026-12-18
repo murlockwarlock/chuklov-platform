@@ -129,9 +129,8 @@ for directory in "${temporary_directory_roots[@]}"; do
             errors=$((errors + 1))
         fi
     done < <(
-        find "$directory" -xdev -mindepth 1 -maxdepth 1 -type d \(
-            "${temporary_directory_patterns[@]}"
-        \) -mmin "+$age_minutes" -print0
+        find "$directory" -xdev -mindepth 1 -maxdepth 1 -type d \
+            \( "${temporary_directory_patterns[@]}" \) -mmin "+$age_minutes" -print0
     )
 done
 
