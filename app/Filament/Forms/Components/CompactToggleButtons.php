@@ -68,6 +68,19 @@ final class CompactToggleButtons extends ToggleButtons
                 </div>
             <?php } ?>
         </div>
-        <?php return $this->wrapEmbeddedHtml(ob_get_clean(), extraWrapperAttributes: ['class' => 'fi-fo-toggle-buttons-wrp', 'tabindex' => '-1'], labelTag: 'div');
+        <?php
+        $html = ob_get_clean();
+
+        if ($this->hasValidationError()) {
+            return $this->wrapEmbeddedHtml($html, extraWrapperAttributes: ['class' => 'fi-fo-toggle-buttons-wrp', 'tabindex' => '-1'], labelTag: 'div');
+        }
+
+        $wrapperAttributes = $this->getExtraFieldWrapperAttributesBag()->class(['fi-fo-field']);
+        $label = $this->getLabel();
+        $labelHtml = filled($label)
+            ? '<div id="' . e("{$id}-label") . '" class="fi-fo-field-label">' . e($label) . '</div>'
+            : '';
+
+        return '<div data-field-wrapper ' . $wrapperAttributes->toHtml() . '>' . $labelHtml . $html . '</div>';
     }
 }
