@@ -156,7 +156,7 @@ export async function authenticateCrmQa(page, options = {}) {
     const loginResponse = await page.goto(`${config.origin}/admin/login`, { waitUntil: 'domcontentloaded', timeout });
     const clockOffsetMs = serverClockOffsetMs(loginResponse);
     await page.locator('input[type="email"]').first().fill(config.credentials.qa_email);
-    await page.locator('input[type="password"]').first().fill(config.credentials.password);
+    await page.locator('input[type="password"], input[name="password"]').first().fill(config.credentials.password);
     await page.locator('form button[type="submit"]').last().click();
 
     const otp = page.locator('.fi-one-time-code-input-ctn input').first();
