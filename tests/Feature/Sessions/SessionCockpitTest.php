@@ -966,7 +966,8 @@ final class SessionCockpitTest extends TestCase
                 'priority_regions' => ['otto'],
                 'structured' => $structured,
             ], ['item' => $itemKey])
-            ->assertHasNoActionErrors();
+            ->assertHasNoActionErrors()
+            ->assertNotified('Тест сохранён в сеансе');
 
         $updated = collect(array_values($component->get('data.test_results') ?? []))
             ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
