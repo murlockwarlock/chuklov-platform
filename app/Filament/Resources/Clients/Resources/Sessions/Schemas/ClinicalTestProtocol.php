@@ -1307,9 +1307,9 @@ final class ClinicalTestProtocol
                     ->visible(fn (Get $get): bool => $get('type') === MedicalTestType::T2->value && (bool) ($get('index_enabled') ?? true) && (int) ($get('index') ?? 0) > 0 && (array) $get('cause_ids') !== []),
                 TextInput::make('energy')->label(__('Энергетический потенциал'))->numeric()->minValue(0)->maxValue(1000)->visible(fn (Get $get): bool => (bool) $get('enabled') && (bool) $get('energy_enabled')),
                 ToggleButtons::make('tor_direction')->label(__('Тор-поле'))->options(['R' => __('Вправо'), 'L' => __('Влево')])->inline()->visible(fn (Get $get): bool => (bool) $get('enabled') && (bool) $get('tor_enabled')),
-                self::subtestRowsField('rows', 'Позиции', (int) $test->getKey())->visible(fn (Get $get): bool => (bool) $get('enabled')),
-                self::subtestRowsField('provoking_points', __('Провоцирующие точки'), (int) $test->getKey())->visible(fn (Get $get): bool => (bool) $get('enabled') && $get('type') === MedicalTestType::T6->value),
-                Repeater::make('feelings')->label(__('Чувства'))->schema(self::rowSchema())->addable(false)->deletable(false)->reorderable(false)->extraItemActions([self::addCauseAction((int) $test->getKey()), self::copyCausesAction()])->visible(fn (Get $get): bool => (bool) $get('enabled')),
+                self::subtestRowsField('rows', 'Позиции', (int) $test->getKey(), $subtestConfiguration)->visible(fn (Get $get): bool => (bool) $get('enabled')),
+                self::subtestRowsField('provoking_points', __('Провоцирующие точки'), (int) $test->getKey(), $subtestConfiguration)->visible(fn (Get $get): bool => (bool) $get('enabled') && $get('type') === MedicalTestType::T6->value),
+                Repeater::make('feelings')->label(__('Чувства'))->schema(self::rowSchema($subtestConfiguration))->addable(false)->deletable(false)->reorderable(false)->extraItemActions([self::addCauseAction((int) $test->getKey()), self::copyCausesAction()])->visible(fn (Get $get): bool => (bool) $get('enabled')),
                 Select::make('method')
                     ->label(__('Метод'))
                     ->options(fn (Get $get): array => self::simpleOptions($get('method_options')))
@@ -1326,11 +1326,12 @@ final class ClinicalTestProtocol
             ->columnSpanFull();
     }
 
-    private static function subtestRowsField(string $name = 'rows', string $label = 'Позиции', ?int $testId = null): Repeater
+    /** @param array<string, mixed>|null $configuration */
+    private static function subtestRowsField(string $name = 'rows', string $label = 'Позиции', ?int $testId = null, ?array $configuration = null): Repeater
     {
         return Repeater::make($name)
             ->label(__($label))
-            ->schema(self::rowSchema())
+            ->schema(self::rowSchema($configuration))
             ->addable(false)
             ->deletable(false)
             ->reorderable(false)
@@ -1344,7 +1345,7 @@ final class ClinicalTestProtocol
 
         return Repeater::make('rows')
             ->label(__('Позиции и стороны'))
-            ->schema(self::rowSchema())
+            ->schema(self::rowSchema($configuration))
             ->addable(false)
             ->deletable(false)
             ->reorderable(false)
@@ -1358,7 +1359,7 @@ final class ClinicalTestProtocol
     {
         return Repeater::make('feelings')
             ->label(__('Непроработанные чувства'))
-            ->schema(self::rowSchema())
+            ->schema(self::rowSchema($configuration))
             ->addable(false)
             ->deletable(false)
             ->reorderable(false)
@@ -1538,9 +1539,14 @@ final class ClinicalTestProtocol
             });
     }
 
-    /** @return list<\Filament\Schemas\Components\Component> */
-    private static function rowSchema(): array
+    /**
+     * @param array<string, mixed>|null $configuration
+     * @return list<\Filament\Schemas\Components\Component>
+     */
+    private static function rowSchema(?array $configuration = null): array
     {
+        $configuration ??= [];
+
         return [
             Hidden::make('key')->dehydrated(),
             Hidden::make('label')->dehydrated(),
@@ -1604,7 +1610,10 @@ final class ClinicalTestProtocol
                 ->dehydratedWhenHidden(),
             TextInput::make('angle')->label(__('Угол, °'))->numeric()->minValue(fn (Get $get): int|float => is_numeric($get('angle_min')) ? (float) $get('angle_min') : 0)->maxValue(fn (Get $get): int|float => is_numeric($get('angle_max')) ? (float) $get('angle_max') : 180)->visible(fn (Get $get): bool => $get('input_mode') === 'mobility' && (bool) ($get('angle_enabled') ?? true))->dehydratedWhenHidden(),
             TextInput::make('measurement')->label(__('Замер'))->numeric()->minValue(fn (Get $get): ?float => is_numeric($get('measurement_min')) ? (float) $get('measurement_min') : null)->maxValue(fn (Get $get): ?float => is_numeric($get('measurement_max')) ? (float) $get('measurement_max') : null)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
-            Select::make('unit')->label(__('Единица'))->options(fn (Get $get): array => self::simpleOptions($get('unit_options')))->nullable()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
+            Select::make('unit')->label(__('Единица'))->options(fn (Get $get): array => array_replace(
+                self::simpleOptions($configuration['measurement_units'] ?? []),
+                self::simpleOptions($get('unit_options')),
+            ))->nullable()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
             Select::make('movement_phase')
                 ->label(__('Фаза движения'))
                 ->options(fn (Get $get): array => self::simpleOptions($get('phase_options')))
