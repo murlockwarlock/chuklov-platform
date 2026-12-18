@@ -721,6 +721,20 @@ final class ClinicalTestProtocol
             Hidden::make('before_value_id')->dehydrated()->nullable(),
             Hidden::make('after_value_id')->dehydrated()->nullable(),
             Hidden::make('cause_ids')->dehydrated()->default([]),
+            Hidden::make('structured.tag_ids')
+                ->dehydrated()
+                ->dehydrateStateUsing(static function (Get $get, mixed $state): array {
+                    $selection = $get('tag_selection.tag_ids');
+
+                    return self::positiveIds(is_array($selection) ? $selection : $state);
+                }),
+            Hidden::make('structured.global_tag_ids')
+                ->dehydrated()
+                ->dehydrateStateUsing(static function (Get $get, mixed $state): array {
+                    $selection = $get('tag_selection.global_tag_ids');
+
+                    return self::positiveIds(is_array($selection) ? $selection : $state);
+                }),
             Hidden::make('nested_tag_ids')->dehydrated()->default([]),
             Hidden::make('primary_tag_ids')->dehydrated()->default([]),
             Hidden::make('summary')->dehydrated()->default([]),
