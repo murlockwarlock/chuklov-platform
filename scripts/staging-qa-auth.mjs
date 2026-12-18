@@ -159,8 +159,7 @@ export async function authenticateCrmQa(page, options = {}) {
     await page.locator('input[type="password"], input[name="password"]').first().fill(config.credentials.password);
     await page.locator('form button[type="submit"]').last().click();
 
-    const otpInputs = page.locator('.fi-one-time-code-input-ctn input');
-    const otp = otpInputs.first();
+    const otp = page.locator('.fi-one-time-code-input-ctn input').first();
     try {
         await otp.waitFor({ state: 'visible', timeout: 20000 });
     } catch {
@@ -184,14 +183,7 @@ export async function authenticateCrmQa(page, options = {}) {
     const authenticationResponse = page.waitForResponse((response) => livewireAuthenticationRequest(response.request()), { timeout });
 
     try {
-        const code = freshTotp(config.mfa.secret, serverNow());
-        if (await otpInputs.count() >= code.length) {
-            for (const [index, digit] of [...code].entries()) {
-                await otpInputs.nth(index).fill(digit);
-            }
-        } else {
-            await otp.fill(code);
-        }
+        await otp.pressSequentially(freshTotp(config.mfa.secret, serverNow()));
 
         let response = null;
         const earlyResponse = authenticationResponse.then((value) => value);
