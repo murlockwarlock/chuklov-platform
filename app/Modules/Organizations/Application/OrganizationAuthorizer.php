@@ -11,6 +11,9 @@ use LogicException;
 
 class OrganizationAuthorizer
 {
+    /** @var array<string, OrganizationMembership|null> */
+    private array $membershipCache = [];
+
     public function __construct(private readonly OrganizationContext $context) {}
 
     public function authorize(
@@ -18,10 +21,13 @@ class OrganizationAuthorizer
         Organization $organization,
         OrganizationPermission $permission,
     ): OrganizationMembership {
-        $membership = $user->membershipFor($organization);
+        if (! $this->isCurrent($organization)) {
+            throw new AuthorizationException('The user is not authorized for this organization action.');
+        }
 
-        if (! $this->isCurrent($organization)
-            || ! $membership instanceof OrganizationMembership
+        $membership = $this->membershipFor($user, $organization);
+
+        if (! $membership instanceof OrganizationMembership
             || ! $membership->role->allows($permission)) {
             throw new AuthorizationException('The user is not authorized for this organization action.');
         }
@@ -34,11 +40,24 @@ class OrganizationAuthorizer
         Organization $organization,
         OrganizationPermission $permission,
     ): bool {
-        $membership = $user->membershipFor($organization);
+        if (! $this->isCurrent($organization)) {
+            return false;
+        }
 
-        return $this->isCurrent($organization)
-            && $membership instanceof OrganizationMembership
+        $membership = $this->membershipFor($user, $organization);
+
+        return $membership instanceof OrganizationMembership
             && $membership->role->allows($permission);
+    }
+
+    private function membershipFor(User $user, Organization $organization): ?OrganizationMembership
+    {
+        $key = $user->getKey().':'.$organization->getKey();
+        if (! array_key_exists($key, $this->membershipCache)) {
+            $this->membershipCache[$key] = $user->membershipFor($organization);
+        }
+
+        return $this->membershipCache[$key];
     }
 
     private function isCurrent(Organization $organization): bool

@@ -3,11 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Modules\Organizations\Application\OrganizationAuthorizer;
+use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Domain\Enums\OrganizationRole;
+use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
 use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Organizations\Domain\Models\OrganizationMembership;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class UserAuthorizationTest extends TestCase
@@ -55,5 +60,25 @@ class UserAuthorizationTest extends TestCase
             ->where('organization_id', $organization->id)
             ->where('user_id', $user->id)
             ->count());
+    }
+
+    public function test_organization_authorizer_reuses_membership_within_request_scope(): void
+    {
+        $organization = Organization::factory()->create();
+        $user = User::factory()->forOrganization($organization, OrganizationRole::Administrator)->create();
+        app(OrganizationContext::class)->set($organization);
+
+        $membershipQueries = 0;
+        DB::listen(static function (QueryExecuted $query) use (&$membershipQueries): void {
+            if (str_contains($query->sql, 'organization_memberships')) {
+                $membershipQueries++;
+            }
+        });
+
+        $authorizer = app(OrganizationAuthorizer::class);
+        self::assertTrue($authorizer->allows($user, $organization, OrganizationPermission::ViewClients));
+        self::assertTrue($authorizer->allows($user, $organization, OrganizationPermission::ViewAiRuns));
+        self::assertSame($authorizer, app(OrganizationAuthorizer::class));
+        self::assertSame(1, $membershipQueries);
     }
 }

@@ -101,6 +101,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
@@ -127,6 +128,16 @@ class EditMedicalSession extends LocalizedEditRecord
     public bool $autosaveReady = false;
 
     protected bool $autosaveInProgress = false;
+
+    private ?bool $canUseClinicalSessionAiCache = null;
+
+    private ?bool $canReviewClinicalSessionAiCache = null;
+
+    private ?Collection $sessionAiRunsCache = null;
+
+    private ?Collection $clinicalDocumentAiRunsCache = null;
+
+    private ?Collection $postureAiRunsCache = null;
 
     protected function getHeaderActions(): array
     {
@@ -255,6 +266,7 @@ class EditMedicalSession extends LocalizedEditRecord
                         session: $this->session(),
                         rerun: $latest?->status->isTerminal() ?? false,
                     );
+                    $this->invalidateClinicalAiCaches();
                     Notification::make()
                         ->success()
                         ->title($latest === null ? __('Подготовка с ИИ запущена') : __('Новая версия черновика запущена'))
@@ -468,6 +480,7 @@ class EditMedicalSession extends LocalizedEditRecord
                         attachment: $attachment,
                         rerun: $latest?->status->isTerminal() ?? false,
                     );
+                    $this->invalidateClinicalAiCaches();
                     Notification::make()
                         ->success()
                         ->title($latest === null ? __('Разбор документа запущен') : __('Новая версия разбора запущена'))
@@ -715,6 +728,7 @@ class EditMedicalSession extends LocalizedEditRecord
                         ],
                         rerun: $latest?->status->isTerminal() ?? false,
                     );
+                    $this->invalidateClinicalAiCaches();
                     Notification::make()
                         ->success()
                         ->title(__('Анализ осанки запущен'))
@@ -792,6 +806,7 @@ class EditMedicalSession extends LocalizedEditRecord
                         runId: (int) ($data['run_id'] ?? 0),
                         editedOutput: (string) ($data['edited_output'] ?? ''),
                     );
+                    $this->invalidateClinicalAiCaches();
                     Notification::make()->success()->title(__('Наблюдения приняты и сохранены в истории'))->send();
                 } catch (ValidationException $exception) {
                     FormValidationFeedback::notifyValidation(
@@ -850,6 +865,7 @@ class EditMedicalSession extends LocalizedEditRecord
                         reasonCode: (string) ($data['reason_code'] ?? ''),
                         notes: filled($data['notes'] ?? null) ? (string) $data['notes'] : null,
                     );
+                    $this->invalidateClinicalAiCaches();
                     Notification::make()->danger()->title(__('Черновик отклонён и сохранён в истории'))->send();
                 } catch (ValidationException $exception) {
                     FormValidationFeedback::notifyValidation(
@@ -871,8 +887,7 @@ class EditMedicalSession extends LocalizedEditRecord
             return ['before' => [], 'after' => [], 'confirmed_text' => null, 'test_two' => null];
         }
 
-        $runs = app(ListSessionPostureAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient());
+        $runs = $this->postureAiRuns();
 
         $phaseData = [];
         foreach ([MedicalSessionAttachmentGallery::Before, MedicalSessionAttachmentGallery::After] as $gallery) {
@@ -989,8 +1004,7 @@ class EditMedicalSession extends LocalizedEditRecord
 
     private function latestPostureAiRun(MedicalSessionAttachmentGallery $gallery): ?AiRun
     {
-        return app(ListSessionPostureAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
+        return $this->postureAiRuns()
             ->first(fn (AiRun $run): bool => $this->runGallery($run) === $gallery->value);
     }
 
@@ -1012,8 +1026,7 @@ class EditMedicalSession extends LocalizedEditRecord
             return false;
         }
 
-        return app(ListSessionPostureAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
+        return $this->postureAiRuns()
             ->contains(static fn (AiRun $run): bool => ! $run->status->isTerminal());
     }
 
@@ -1154,7 +1167,10 @@ class EditMedicalSession extends LocalizedEditRecord
         ];
     }
 
-    public function refreshClinicalSessionAiPanel(): void {}
+    public function refreshClinicalSessionAiPanel(): void
+    {
+        $this->invalidateClinicalAiCaches();
+    }
 
     /** @return array<string, mixed> */
     public function clinicalDocumentAiPanelData(): array
@@ -1173,8 +1189,7 @@ class EditMedicalSession extends LocalizedEditRecord
             ];
         }
 
-        $runs = app(ListClinicalSessionDocumentAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient());
+        $runs = $this->clinicalDocumentAiRuns();
         $run = $runs->first();
         $result = null;
         if ($run instanceof AiRun && $run->status === AiRunStatus::Succeeded) {
@@ -1215,47 +1230,79 @@ class EditMedicalSession extends LocalizedEditRecord
 
     private function canUseClinicalSessionAi(): bool
     {
+        if ($this->canUseClinicalSessionAiCache !== null) {
+            return $this->canUseClinicalSessionAiCache;
+        }
+
         $actor = auth()->user();
         if (! $actor instanceof User) {
-            return false;
+            return $this->canUseClinicalSessionAiCache = false;
         }
 
         $organization = app(OrganizationContext::class)->organization();
         $authorizer = app(OrganizationAuthorizer::class);
 
-        return $authorizer->allows($actor, $organization, OrganizationPermission::ViewClients)
+        return $this->canUseClinicalSessionAiCache = $authorizer->allows($actor, $organization, OrganizationPermission::ViewClients)
             && $authorizer->allows($actor, $organization, OrganizationPermission::ViewAiRuns);
     }
 
     private function canReviewClinicalSessionAi(): bool
     {
+        if ($this->canReviewClinicalSessionAiCache !== null) {
+            return $this->canReviewClinicalSessionAiCache;
+        }
+
         if (! $this->canUseClinicalSessionAi()) {
-            return false;
+            return $this->canReviewClinicalSessionAiCache = false;
         }
 
         $actor = auth()->user();
         if (! $actor instanceof User) {
-            return false;
+            return $this->canReviewClinicalSessionAiCache = false;
         }
 
-        return app(OrganizationAuthorizer::class)->allows(
+        return $this->canReviewClinicalSessionAiCache = app(OrganizationAuthorizer::class)->allows(
             $actor,
             app(OrganizationContext::class)->organization(),
             OrganizationPermission::ReviewAiProposals,
         );
     }
 
+    private function sessionAiRuns(): Collection
+    {
+        return $this->sessionAiRunsCache ??= app(ListClinicalSessionAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient());
+    }
+
+    private function clinicalDocumentAiRuns(): Collection
+    {
+        return $this->clinicalDocumentAiRunsCache ??= app(ListClinicalSessionDocumentAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient());
+    }
+
+    private function postureAiRuns(): Collection
+    {
+        return $this->postureAiRunsCache ??= app(ListSessionPostureAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient());
+    }
+
+    private function invalidateClinicalAiCaches(): void
+    {
+        $this->canUseClinicalSessionAiCache = null;
+        $this->canReviewClinicalSessionAiCache = null;
+        $this->sessionAiRunsCache = null;
+        $this->clinicalDocumentAiRunsCache = null;
+        $this->postureAiRunsCache = null;
+    }
+
     private function latestSessionAiRun(): ?AiRun
     {
-        return app(ListClinicalSessionAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
-            ->first();
+        return $this->sessionAiRuns()->first();
     }
 
     private function reviewableSessionAiRun(bool $requireView): ?AiRun
     {
-        return app(ListClinicalSessionAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
+        return $this->sessionAiRuns()
             ->first(static fn (AiRun $run): bool => $run->status === AiRunStatus::Succeeded
                 && $run->human_review_status === HumanReviewStatus::PendingReview
                 && (! $requireView || app(MedicalTest18AiSafety::class)->resultViewAllowed($run)));
@@ -1425,9 +1472,7 @@ class EditMedicalSession extends LocalizedEditRecord
 
     private function sessionAiHistory(): string
     {
-        $runs = app(ListClinicalSessionAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
-            ->take(8);
+        $runs = $this->sessionAiRuns()->take(8);
         if ($runs->isEmpty()) {
             return __('История решений пока пуста.');
         }
@@ -1523,15 +1568,13 @@ class EditMedicalSession extends LocalizedEditRecord
 
     private function latestClinicalDocumentAiRun(): ?AiRun
     {
-        return app(ListClinicalSessionDocumentAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
+        return $this->clinicalDocumentAiRuns()
             ->first();
     }
 
     private function latestClinicalDocumentAiRunForAttachment(int $attachmentId): ?AiRun
     {
-        return app(ListClinicalSessionDocumentAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
+        return $this->clinicalDocumentAiRuns()
             ->first(fn (AiRun $run): bool => collect((array) $run->input_references)->contains(
                 static fn (mixed $reference): bool => is_array($reference)
                     && ($reference['type'] ?? null) === 'medical_attachment'
@@ -1558,8 +1601,7 @@ class EditMedicalSession extends LocalizedEditRecord
             return false;
         }
 
-        return app(ListClinicalSessionDocumentAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
+        return $this->clinicalDocumentAiRuns()
             ->contains(static fn (AiRun $run): bool => ! $run->status->isTerminal());
     }
 
@@ -1719,11 +1761,13 @@ class EditMedicalSession extends LocalizedEditRecord
 
     private function refreshAfterClinicalDocumentAiAction(): void
     {
+        $this->invalidateClinicalAiCaches();
         $this->record = $this->session()->fresh();
     }
 
     private function refreshAfterClinicalSessionAiAction(): void
     {
+        $this->invalidateClinicalAiCaches();
         $this->record = $this->session()->fresh();
         $this->form->model($this->record);
         $this->fillForm();
