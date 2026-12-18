@@ -875,10 +875,15 @@ final class ClinicalTestProtocol
                             ->columnSpanFull(),
                         Select::make('tag_selection.global_tag_search_ids')
                             ->label(__('Поиск по всему справочнику'))
-                            ->options(fn (Get $get): array => self::inlineDirectoryTagOptions('', $get))
                             ->multiple()
                             ->searchable()
-                            ->preload()
+                            ->getSearchResultsUsing(fn (string $search, Get $get): array => self::inlineDirectoryTagOptions($search, $get))
+                            ->getOptionLabelsUsing(static function (array $values): array {
+                                $selected = self::positiveIds($values);
+                                $options = self::directoryTagOptions('', $selected);
+
+                                return array_intersect_key($options, array_flip($selected));
+                            })
                             ->dynamicOptions(false)
                             ->live(onBlur: true)
                             ->dehydrated(false)
