@@ -614,6 +614,10 @@ final class ClinicalTestProtocol
 
     private static function mergeMissingStructuredValues(array $validated, array $raw): array
     {
+        if (self::isClinicalRowCollection($validated) && self::isClinicalRowCollection($raw)) {
+            return self::mergeClinicalRowCollection($validated, $raw);
+        }
+
         foreach ($raw as $key => $rawValue) {
             if (! array_key_exists($key, $validated)) {
                 $validated[$key] = $rawValue;
@@ -633,6 +637,62 @@ final class ClinicalTestProtocol
         }
 
         return $validated;
+    }
+
+    private static function isClinicalRowCollection(array $value): bool
+    {
+        if ($value === []) {
+            return false;
+        }
+
+        foreach ($value as $row) {
+            if (! is_array($row) || ! array_key_exists('key', $row) || ! array_key_exists('input_mode', $row)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** @param array<int|string, array<string, mixed>> $validatedRows
+     *  @param array<int|string, array<string, mixed>> $rawRows
+     *  @return array<int|string, array<string, mixed>>
+     */
+    private static function mergeClinicalRowCollection(array $validatedRows, array $rawRows): array
+    {
+        $rawByKey = [];
+        $rawByIndex = [];
+        foreach ($rawRows as $index => $row) {
+            $key = trim((string) ($row['key'] ?? ''));
+            if ($key !== '') {
+                $rawByKey[$key] = $row;
+            }
+            $rawByIndex[(int) $index] = $row;
+        }
+
+        $merged = $validatedRows;
+        $usedKeys = [];
+        foreach ($validatedRows as $index => $row) {
+            $key = trim((string) ($row['key'] ?? ''));
+            $source = $key !== '' ? ($rawByKey[$key] ?? null) : ($rawByIndex[(int) $index] ?? null);
+            if (! is_array($source)) {
+                continue;
+            }
+            if ($key !== '') {
+                $usedKeys[$key] = true;
+            }
+            $merged[$index] = self::mergeMissingStructuredValues($row, $source);
+        }
+
+        foreach ($rawRows as $row) {
+            $key = trim((string) ($row['key'] ?? ''));
+            if ($key === '' || isset($usedKeys[$key])) {
+                continue;
+            }
+            $merged[] = $row;
+        }
+
+        return $merged;
     }
 
     public static function counters(): Placeholder
