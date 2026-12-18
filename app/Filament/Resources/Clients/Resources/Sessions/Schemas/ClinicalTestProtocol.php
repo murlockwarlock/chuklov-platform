@@ -1338,7 +1338,7 @@ final class ClinicalTestProtocol
                 ToggleButtons::make('tor_direction')->label(__('Тор-поле'))->options(['R' => __('Вправо'), 'L' => __('Влево')])->inline()->visible(fn (Get $get): bool => (bool) $get('enabled') && (bool) $get('tor_enabled')),
                 self::subtestRowsField('rows', 'Позиции', (int) $test->getKey(), $subtestConfiguration, $compactRows)->visible(fn (Get $get): bool => (bool) $get('enabled')),
                 self::subtestRowsField('provoking_points', __('Провоцирующие точки'), (int) $test->getKey(), $subtestConfiguration, $compactRows)->visible(fn (Get $get): bool => (bool) $get('enabled') && $get('type') === MedicalTestType::T6->value),
-                Repeater::make('feelings')->label(__('Чувства'))->schema(self::rowSchema($subtestConfiguration, $compactRows))->addable(false)->deletable(false)->reorderable(false)->extraItemActions(self::rowExtraActions((int) $test->getKey(), $compactRows))->visible(fn (Get $get): bool => (bool) $get('enabled')),
+                Repeater::make('feelings')->label(__('Чувства'))->schema(self::rowSchema($subtestConfiguration, $compactRows))->addable(false)->deletable(false)->reorderable(false)->extraItemActions(self::rowExtraActions((int) $test->getKey(), $compactRows))->itemLabel($compactRows ? self::compactRowItemLabel() : null)->visible(fn (Get $get): bool => (bool) $get('enabled')),
                 Select::make('method')
                     ->label(__('Метод'))
                     ->options(fn (Get $get): array => self::simpleOptions($get('method_options')))
@@ -1365,6 +1365,7 @@ final class ClinicalTestProtocol
             ->deletable(false)
             ->reorderable(false)
             ->extraItemActions(self::rowExtraActions($testId, $compactRows))
+            ->itemLabel($compactRows ? self::compactRowItemLabel() : null)
             ->columnSpanFull();
     }
 
@@ -1379,6 +1380,7 @@ final class ClinicalTestProtocol
             ->deletable(false)
             ->reorderable(false)
             ->extraItemActions(self::rowExtraActions((int) $test->getKey(), $compactRows))
+            ->itemLabel($compactRows ? self::compactRowItemLabel() : null)
             ->visible(fn (): bool => is_array($configuration['rows'] ?? null) && $configuration['rows'] !== [])
             ->columnSpanFull();
     }
@@ -1394,6 +1396,7 @@ final class ClinicalTestProtocol
             ->reorderable(false)
             ->visible(is_array($configuration['feelings'] ?? null) && $configuration['feelings'] !== [])
             ->extraItemActions(self::rowExtraActions($testId, $compactRows))
+            ->itemLabel($compactRows ? self::compactRowItemLabel() : null)
             ->columnSpanFull();
     }
 
@@ -1401,6 +1404,11 @@ final class ClinicalTestProtocol
     private static function rowExtraActions(?int $testId, bool $compactRows): array
     {
         return $compactRows ? [] : [self::addCauseAction($testId), self::copyCausesAction()];
+    }
+
+    private static function compactRowItemLabel(): Closure
+    {
+        return static fn (array $state): string => trim((string) ($state['label'] ?? ''));
     }
 
     private static function addCauseAction(?int $testId = null): Action
@@ -1642,9 +1650,13 @@ final class ClinicalTestProtocol
             ];
         }
 
+        $labelField = $compactRows ? [] : [
+            Placeholder::make('label_display')->hiddenLabel()->content(fn (Get $get): string => (string) $get('label'))->columnSpanFull(),
+        ];
+
         return [
             ...$hiddenFields,
-            Placeholder::make('label_display')->hiddenLabel()->content(fn (Get $get): string => (string) $get('label'))->columnSpanFull(),
+            ...$labelField,
             Placeholder::make('linked_segment_display')->hiddenLabel()->content(fn (Get $get): string => filled($get('linked_segment')) ? __('Связанный сегмент: :segment', ['segment' => $get('linked_segment')]) : '')->visible(fn (Get $get): bool => filled($get('linked_segment')))->columnSpanFull(),
             Group::make()
                 ->schema(fn (Get $get): array => self::rowInputSchema($get, $rowOptions))
