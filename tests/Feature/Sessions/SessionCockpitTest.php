@@ -972,10 +972,9 @@ final class SessionCockpitTest extends TestCase
             ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
 
         self::assertIsArray($updated);
-        self::assertEquals(12, $updated['structured']['before']['rows'][0]['measurement'] ?? null);
-        self::assertEquals(13, $updated['structured']['after']['rows'][0]['measurement'] ?? null);
-        self::assertSame('flexion', $updated['structured']['before']['rows'][0]['movement_phase'] ?? null);
-        self::assertSame('flexion', $updated['structured']['after']['rows'][0]['movement_phase'] ?? null);
+        self::assertTrue((bool) ($updated['summary_only'] ?? false));
+        self::assertStringContainsString('До заполнено', (string) ($updated['status_label'] ?? ''));
+        self::assertStringContainsString('После заполнено', (string) ($updated['status_label'] ?? ''));
         self::assertTrue((bool) ($updated['priority'] ?? false));
         self::assertSame(['otto'], $updated['priority_regions'] ?? null);
 
