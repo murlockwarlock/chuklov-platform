@@ -548,7 +548,7 @@ final class ClinicalTestProtocol
     public static function editorSchemaFor(MedicalTestDefinition $test): array
     {
         return $test->type() instanceof MedicalTestType
-            ? self::typedSchema($test)
+            ? self::typedSchema($test, compactRows: true)
             : self::legacySchema();
     }
 
@@ -697,7 +697,7 @@ final class ClinicalTestProtocol
     }
 
     /** @return list<\Filament\Schemas\Components\Component> */
-    private static function typedSchema(MedicalTestDefinition $test): array
+    private static function typedSchema(MedicalTestDefinition $test, bool $compactRows = false): array
     {
         return [
             Hidden::make('test_id')->dehydrated(),
@@ -736,8 +736,8 @@ final class ClinicalTestProtocol
                     && (bool) (self::sessionConfiguration($test)['general_index_enabled'] ?? true)
                     && ! self::autoIndexesFromRows($test))
                 ->columnSpanFull(),
-            self::phaseGroup('before', __('До сеанса'), $test),
-            self::phaseGroup('after', __('После сеанса'), $test),
+            self::phaseGroup('before', __('До сеанса'), $test, $compactRows),
+            self::phaseGroup('after', __('После сеанса'), $test, $compactRows),
             ...self::hypothesisField($test),
             ...self::staffMedicationNoteField($test),
             Placeholder::make('typed_warnings')
@@ -1013,7 +1013,7 @@ final class ClinicalTestProtocol
         ];
     }
 
-    private static function phaseGroup(string $phase, string $label, MedicalTestDefinition $test): Section
+    private static function phaseGroup(string $phase, string $label, MedicalTestDefinition $test, bool $compactRows = false): Section
     {
         $configuration = self::sessionConfiguration($test);
         $hasSubtests = is_array($configuration['subtests'] ?? null) && $configuration['subtests'] !== [];
@@ -1072,15 +1072,15 @@ final class ClinicalTestProtocol
         }
 
         if ($hasSubtests) {
-            $schema[] = self::subtestsField($test);
+            $schema[] = self::subtestsField($test, $compactRows);
         }
         if (($configuration['record_mode'] ?? null) === 'entity_records') {
             $schema[] = self::entityRecordsField($configuration);
         } elseif ($hasRows) {
-            $schema[] = self::rowsField($test);
+            $schema[] = self::rowsField($test, $compactRows);
         }
         if ($hasFeelings) {
-            $schema[] = self::feelingsField($configuration, (int) $test->getKey());
+            $schema[] = self::feelingsField($configuration, (int) $test->getKey(), $compactRows);
         }
 
         if ($test->type() === MedicalTestType::T6) {
@@ -1289,7 +1289,7 @@ final class ClinicalTestProtocol
             ->columnSpanFull();
     }
 
-    private static function subtestsField(MedicalTestDefinition $test): Repeater
+    private static function subtestsField(MedicalTestDefinition $test, bool $compactRows = false): Repeater
     {
         $subtests = self::sessionConfiguration($test)['subtests'] ?? [];
 
@@ -1334,9 +1334,9 @@ final class ClinicalTestProtocol
                     ->visible(fn (Get $get): bool => $get('type') === MedicalTestType::T2->value && (bool) ($get('index_enabled') ?? true) && (int) ($get('index') ?? 0) > 0 && (array) $get('cause_ids') !== []),
                 TextInput::make('energy')->label(__('Энергетический потенциал'))->numeric()->minValue(0)->maxValue(1000)->visible(fn (Get $get): bool => (bool) $get('enabled') && (bool) $get('energy_enabled')),
                 ToggleButtons::make('tor_direction')->label(__('Тор-поле'))->options(['R' => __('Вправо'), 'L' => __('Влево')])->inline()->visible(fn (Get $get): bool => (bool) $get('enabled') && (bool) $get('tor_enabled')),
-                self::subtestRowsField('rows', 'Позиции', (int) $test->getKey(), $subtestConfiguration)->visible(fn (Get $get): bool => (bool) $get('enabled')),
-                self::subtestRowsField('provoking_points', __('Провоцирующие точки'), (int) $test->getKey(), $subtestConfiguration)->visible(fn (Get $get): bool => (bool) $get('enabled') && $get('type') === MedicalTestType::T6->value),
-                Repeater::make('feelings')->label(__('Чувства'))->schema(self::rowSchema($subtestConfiguration))->addable(false)->deletable(false)->reorderable(false)->extraItemActions([self::addCauseAction((int) $test->getKey()), self::copyCausesAction()])->visible(fn (Get $get): bool => (bool) $get('enabled')),
+                self::subtestRowsField('rows', 'Позиции', (int) $test->getKey(), $subtestConfiguration, $compactRows)->visible(fn (Get $get): bool => (bool) $get('enabled')),
+                self::subtestRowsField('provoking_points', __('Провоцирующие точки'), (int) $test->getKey(), $subtestConfiguration, $compactRows)->visible(fn (Get $get): bool => (bool) $get('enabled') && $get('type') === MedicalTestType::T6->value),
+                Repeater::make('feelings')->label(__('Чувства'))->schema(self::rowSchema($subtestConfiguration, $compactRows))->addable(false)->deletable(false)->reorderable(false)->extraItemActions([self::addCauseAction((int) $test->getKey()), self::copyCausesAction()])->visible(fn (Get $get): bool => (bool) $get('enabled')),
                 Select::make('method')
                     ->label(__('Метод'))
                     ->options(fn (Get $get): array => self::simpleOptions($get('method_options')))
@@ -1354,11 +1354,11 @@ final class ClinicalTestProtocol
     }
 
     /** @param array<string, mixed>|null $configuration */
-    private static function subtestRowsField(string $name = 'rows', string $label = 'Позиции', ?int $testId = null, ?array $configuration = null): Repeater
+    private static function subtestRowsField(string $name = 'rows', string $label = 'Позиции', ?int $testId = null, ?array $configuration = null, bool $compactRows = false): Repeater
     {
         return Repeater::make($name)
             ->label(__($label))
-            ->schema(self::rowSchema($configuration))
+            ->schema(self::rowSchema($configuration, $compactRows))
             ->addable(false)
             ->deletable(false)
             ->reorderable(false)
@@ -1366,13 +1366,13 @@ final class ClinicalTestProtocol
             ->columnSpanFull();
     }
 
-    private static function rowsField(MedicalTestDefinition $test): Repeater
+    private static function rowsField(MedicalTestDefinition $test, bool $compactRows = false): Repeater
     {
         $configuration = self::sessionConfiguration($test);
 
         return Repeater::make('rows')
             ->label(__('Позиции и стороны'))
-            ->schema(self::rowSchema($configuration))
+            ->schema(self::rowSchema($configuration, $compactRows))
             ->addable(false)
             ->deletable(false)
             ->reorderable(false)
@@ -1382,11 +1382,11 @@ final class ClinicalTestProtocol
     }
 
     /** @param array<string, mixed> $configuration */
-    private static function feelingsField(array $configuration, ?int $testId = null): Repeater
+    private static function feelingsField(array $configuration, ?int $testId = null, bool $compactRows = false): Repeater
     {
         return Repeater::make('feelings')
             ->label(__('Непроработанные чувства'))
-            ->schema(self::rowSchema($configuration))
+            ->schema(self::rowSchema($configuration, $compactRows))
             ->addable(false)
             ->deletable(false)
             ->reorderable(false)
@@ -1570,40 +1570,72 @@ final class ClinicalTestProtocol
      * @param array<string, mixed>|null $configuration
      * @return list<\Filament\Schemas\Components\Component>
      */
-    private static function rowSchema(?array $configuration = null): array
+    private static function rowSchema(?array $configuration = null, bool $compactRows = false): array
     {
         $configuration ??= [];
+        $rowOptionMap = self::rowOptionMap($configuration);
+        $rowOptions = static function (Get $get, string $field) use ($rowOptionMap): array {
+            $state = $get($field);
+            if (is_array($state)) {
+                return $state;
+            }
+
+            $key = trim((string) $get('key'));
+            $options = $rowOptionMap[$key][$field] ?? [];
+
+            return is_array($options) ? $options : [];
+        };
+
+        $hidden = static function (string $name): Hidden {
+            return Hidden::make($name)->dehydrated();
+        };
+
+        $hiddenOptions = static function (string $name) use ($compactRows): ?Hidden {
+            return $compactRows ? null : Hidden::make($name)->dehydrated();
+        };
+
+        $optionHiddenFields = [
+            'deviation_options',
+            'tone_options',
+            'finding_options',
+            'answer_options',
+            'tor_options',
+            'tag_options',
+            'tag_hints',
+            'symptom_options',
+            'unit_options',
+            'phase_options',
+        ];
+        $hiddenFields = array_map($hidden, [
+            'key',
+            'label',
+            'dedupe_key',
+            'side',
+            'linked_segment',
+            'method',
+            'input_mode',
+            'index_enabled',
+            'allowed_cause_ids',
+            'finding_enabled',
+            'answer_enabled',
+            'tag_selection_enabled',
+            'pain_enabled',
+            'angle_enabled',
+            'angle_min',
+            'angle_max',
+            'fixed_movement_phase',
+            'measurement_min',
+            'measurement_max',
+        ]);
+        if (! $compactRows) {
+            $hiddenFields = [
+                ...$hiddenFields,
+                ...array_map($hiddenOptions, $optionHiddenFields),
+            ];
+        }
 
         return [
-            Hidden::make('key')->dehydrated(),
-            Hidden::make('label')->dehydrated(),
-            Hidden::make('dedupe_key')->dehydrated(),
-            Hidden::make('side')->dehydrated(),
-            Hidden::make('linked_segment')->dehydrated(),
-            Hidden::make('method')->dehydrated(),
-            Hidden::make('input_mode')->dehydrated(),
-            Hidden::make('index_enabled')->dehydrated(),
-            Hidden::make('allowed_cause_ids')->dehydrated(),
-            Hidden::make('deviation_options')->dehydrated(),
-            Hidden::make('tone_options')->dehydrated(),
-            Hidden::make('finding_options')->dehydrated(),
-            Hidden::make('answer_options')->dehydrated(),
-            Hidden::make('finding_enabled')->dehydrated(),
-            Hidden::make('answer_enabled')->dehydrated(),
-            Hidden::make('tor_options')->dehydrated(),
-            Hidden::make('tag_options')->dehydrated(),
-            Hidden::make('tag_hints')->dehydrated(),
-            Hidden::make('tag_selection_enabled')->dehydrated(),
-            Hidden::make('symptom_options')->dehydrated(),
-            Hidden::make('pain_enabled')->dehydrated(),
-            Hidden::make('angle_enabled')->dehydrated(),
-            Hidden::make('angle_min')->dehydrated(),
-            Hidden::make('angle_max')->dehydrated(),
-            Hidden::make('unit_options')->dehydrated(),
-            Hidden::make('phase_options')->dehydrated(),
-            Hidden::make('fixed_movement_phase')->dehydrated(),
-            Hidden::make('measurement_min')->dehydrated(),
-            Hidden::make('measurement_max')->dehydrated(),
+            ...$hiddenFields,
             Placeholder::make('label_display')->hiddenLabel()->content(fn (Get $get): string => (string) $get('label'))->columnSpanFull(),
             Placeholder::make('linked_segment_display')->hiddenLabel()->content(fn (Get $get): string => filled($get('linked_segment')) ? __('Связанный сегмент: :segment', ['segment' => $get('linked_segment')]) : '')->visible(fn (Get $get): bool => filled($get('linked_segment')))->columnSpanFull(),
             ToggleButtons::make('index')->label(__('Индекс'))->options([0 => '0', 1 => '1', 2 => '2', 3 => '3'])->inline()->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
@@ -1611,14 +1643,14 @@ final class ClinicalTestProtocol
                     self::clearCauses($set);
                 }
             })->visible(fn (Get $get): bool => (bool) $get('index_enabled')),
-            Select::make('tone')->label(__('Тонус'))->options(fn (Get $get): array => self::toneOptions($get('tone_options')))->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) > 0))->live()->dehydratedWhenHidden(),
+            Select::make('tone')->label(__('Тонус'))->options(fn (Get $get): array => self::toneOptions($rowOptions($get, 'tone_options')))->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && (! (bool) $get('index_enabled') || (int) ($get('index') ?? 0) > 0))->live()->dehydratedWhenHidden(),
             Placeholder::make('traction_warning')->hiddenLabel()->content(__('вытяжение в этом отделе не делать'))->extraAttributes(['class' => 'text-amber-700 font-semibold'])->visible(fn (Get $get): bool => in_array($get('input_mode'), ['tone', 'traction'], true) && in_array(mb_strtolower(trim((string) $get('tone')), 'UTF-8'), ['hypotone', 'гипотонус'], true))->columnSpanFull(),
-            Select::make('finding')->label(__('Находка'))->options(fn (Get $get): array => self::findingOptions($get('finding_options')))->visible(fn (Get $get): bool => (bool) ($get('finding_enabled') ?? true) && in_array($get('input_mode'), ['finding', 'finding_list'], true))->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            Select::make('finding')->label(__('Находка'))->options(fn (Get $get): array => self::findingOptions($rowOptions($get, 'finding_options')))->visible(fn (Get $get): bool => (bool) ($get('finding_enabled') ?? true) && in_array($get('input_mode'), ['finding', 'finding_list'], true))->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if (! filled($state)) {
                     self::clearCauses($set);
                 }
             }),
-            ToggleButtons::make('answer')->label(__('Ответ'))->options(fn (Get $get): array => self::answerOptions($get('answer_options')))->inline()->visible(fn (Get $get): bool => (bool) ($get('answer_enabled') ?? true) && in_array($get('input_mode'), ['yesno', 'finding_list', 'energy_chakra'], true))->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
+            ToggleButtons::make('answer')->label(__('Ответ'))->options(fn (Get $get): array => self::answerOptions($rowOptions($get, 'answer_options')))->inline()->visible(fn (Get $get): bool => (bool) ($get('answer_enabled') ?? true) && in_array($get('input_mode'), ['yesno', 'finding_list', 'energy_chakra'], true))->live()->dehydratedWhenHidden()->afterStateUpdated(static function (Set $set, mixed $state): void {
                 if ((string) $state !== 'yes') {
                     self::clearCauses($set);
                 }
@@ -1630,20 +1662,17 @@ final class ClinicalTestProtocol
             }),
             Select::make('deviation')
                 ->label(__('Отклонение'))
-                ->options(fn (Get $get): array => self::deviationOptions($get('deviation_options')))
+                ->options(fn (Get $get): array => self::deviationOptions($rowOptions($get, 'deviation_options')))
                 ->nullable()
                 ->visible(fn (Get $get): bool => $get('input_mode') === 'visual')
                 ->live()
                 ->dehydratedWhenHidden(),
             TextInput::make('angle')->label(__('Угол, °'))->numeric()->minValue(fn (Get $get): int|float => is_numeric($get('angle_min')) ? (float) $get('angle_min') : 0)->maxValue(fn (Get $get): int|float => is_numeric($get('angle_max')) ? (float) $get('angle_max') : 180)->visible(fn (Get $get): bool => $get('input_mode') === 'mobility' && (bool) ($get('angle_enabled') ?? true))->dehydratedWhenHidden(),
             TextInput::make('measurement')->label(__('Замер'))->numeric()->minValue(fn (Get $get): ?float => is_numeric($get('measurement_min')) ? (float) $get('measurement_min') : null)->maxValue(fn (Get $get): ?float => is_numeric($get('measurement_max')) ? (float) $get('measurement_max') : null)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
-            Select::make('unit')->label(__('Единица'))->options(fn (Get $get): array => array_replace(
-                self::simpleOptions($configuration['measurement_units'] ?? []),
-                self::simpleOptions($get('unit_options')),
-            ))->nullable()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
+            Select::make('unit')->label(__('Единица'))->options(fn (Get $get): array => self::simpleOptions($rowOptions($get, 'unit_options')))->nullable()->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
             Select::make('movement_phase')
                 ->label(__('Фаза движения'))
-                ->options(fn (Get $get): array => self::simpleOptions($get('phase_options')))
+                ->options(fn (Get $get): array => self::simpleOptions($rowOptions($get, 'phase_options')))
                 ->nullable()
                 ->dehydrated()
                 ->dehydratedWhenHidden()
@@ -1658,18 +1687,91 @@ final class ClinicalTestProtocol
             Textarea::make('additional_answers')->label(__('Дополнительные ответы'))->rows(2)->maxLength(2000)->visible(fn (Get $get): bool => $get('input_mode') === 'measurement')->dehydratedWhenHidden(),
             TextInput::make('pain_point')->label(__('Болевая точка'))->maxLength(255)->visible(fn (Get $get): bool => $get('input_mode') === 'pain_point')->dehydratedWhenHidden(),
             TextInput::make('pain_intensity')->label(__('Боль, 0–10'))->numeric()->minValue(0)->maxValue(10)->visible(fn (Get $get): bool => (bool) $get('pain_enabled'))->dehydratedWhenHidden(),
-            Select::make('symptoms')->label(__('Симптомы'))->options(fn (Get $get): array => self::simpleOptions($get('symptom_options')))->multiple()->searchable()->visible(fn (Get $get): bool => (array) $get('symptom_options') !== [])->dehydratedWhenHidden(),
-            ToggleButtons::make('chakra_tor')->label(__('Тор вращения чакры'))->options(fn (Get $get): array => self::simpleOptions($get('tor_options')))->inline()->visible(fn (Get $get): bool => $get('input_mode') === 'energy_chakra' && (array) $get('tor_options') !== [])->dehydratedWhenHidden(),
-            Select::make('tag_keys')->label(__('Теги'))->options(fn (Get $get): array => self::simpleOptions($get('tag_options')))->multiple()->searchable()->visible(fn (Get $get): bool => (array) $get('tag_options') !== [])->dehydratedWhenHidden(),
+            Select::make('symptoms')->label(__('Симптомы'))->options(fn (Get $get): array => self::simpleOptions($rowOptions($get, 'symptom_options')))->multiple()->searchable()->visible(fn (Get $get): bool => $rowOptions($get, 'symptom_options') !== [])->dehydratedWhenHidden(),
+            ToggleButtons::make('chakra_tor')->label(__('Тор вращения чакры'))->options(fn (Get $get): array => self::simpleOptions($rowOptions($get, 'tor_options')))->inline()->visible(fn (Get $get): bool => $get('input_mode') === 'energy_chakra' && $rowOptions($get, 'tor_options') !== [])->dehydratedWhenHidden(),
+            Select::make('tag_keys')->label(__('Теги'))->options(fn (Get $get): array => self::simpleOptions($rowOptions($get, 'tag_options')))->multiple()->searchable()->visible(fn (Get $get): bool => $rowOptions($get, 'tag_options') !== [])->dehydratedWhenHidden(),
             Placeholder::make('tag_hints_display')
                 ->label(__('Утверждённые теги'))
-                ->content(fn (Get $get): string => implode(', ', array_values(array_filter(array_map('strval', (array) $get('tag_hints'))))))
-                ->visible(fn (Get $get): bool => (array) $get('tag_hints') !== [])
+                ->content(fn (Get $get): string => implode(', ', array_values(array_filter(array_map('strval', $rowOptions($get, 'tag_hints'))))))
+                ->visible(fn (Get $get): bool => $rowOptions($get, 'tag_hints') !== [])
                 ->columnSpanFull(),
             Select::make('violation_type')->label(__('Тип нарушения'))->options(['механическое' => __('Механическое'), 'информационное' => __('Информационное')])->visible(fn (Get $get): bool => $get('input_mode') === 'violation_type')->dehydratedWhenHidden(),
             Select::make('cause_ids')->label(__('Причины по результатам тестов'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->visible(fn (Get $get): bool => self::rowNeedsCauses($get))->live()->dehydratedWhenHidden(),
             Select::make('primary_cause_ids')->label(__('Главные причины'))->options(fn (Get $get): array => self::allowedCauseOptions($get))->multiple()->searchable()->helperText(__('До шести причин на регион.'))->visible(fn (Get $get): bool => self::rowNeedsCauses($get) && is_array($get('cause_ids')) && $get('cause_ids') !== [])->dehydratedWhenHidden(),
         ];
+    }
+
+    /** @return array<string, array<string, array<mixed>>> */
+    private static function rowOptionMap(array $configuration): array
+    {
+        $fields = [
+            'deviation_options',
+            'tone_options',
+            'finding_options',
+            'answer_options',
+            'tor_options',
+            'tag_options',
+            'tag_hints',
+            'symptom_options',
+            'unit_options',
+            'phase_options',
+        ];
+        $map = [];
+        $appendRows = static function (mixed $rows, array $parent) use (&$map, $fields): void {
+            if (! is_array($rows)) {
+                return;
+            }
+
+            foreach ($rows as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $key = trim((string) ($row['key'] ?? ''));
+                if ($key === '') {
+                    continue;
+                }
+
+                $options = [];
+                foreach ($fields as $field) {
+                    if ($field === 'unit_options') {
+                        $options[$field] = array_replace(
+                            self::simpleOptions($parent['measurement_units'] ?? []),
+                            self::simpleOptions($row['unit_options'] ?? []),
+                        );
+
+                        continue;
+                    }
+                    if ($field === 'phase_options') {
+                        $options[$field] = is_array($row['phase_options'] ?? null)
+                            ? $row['phase_options']
+                            : (is_array($parent['movement_phases'] ?? null) ? $parent['movement_phases'] : []);
+
+                        continue;
+                    }
+                    if (is_array($row[$field] ?? null)) {
+                        $options[$field] = $row[$field];
+
+                        continue;
+                    }
+                    $options[$field] = is_array($parent[$field] ?? null) ? $parent[$field] : [];
+                }
+                $map[$key] = $options;
+            }
+        };
+
+        $appendRows($configuration['rows'] ?? [], $configuration);
+        $appendRows($configuration['feelings'] ?? [], $configuration);
+        foreach (is_array($configuration['subtests'] ?? null) ? $configuration['subtests'] : [] as $subtest) {
+            if (! is_array($subtest)) {
+                continue;
+            }
+            $subtestConfiguration = array_replace($configuration, $subtest);
+            $appendRows($subtest['rows'] ?? [], $subtestConfiguration);
+            $appendRows($subtest['provoking_points'] ?? [], $subtestConfiguration);
+            $appendRows($subtest['feelings'] ?? [], $subtestConfiguration);
+        }
+
+        return $map;
     }
 
     private static function rowNeedsCauses(Get $get): bool
