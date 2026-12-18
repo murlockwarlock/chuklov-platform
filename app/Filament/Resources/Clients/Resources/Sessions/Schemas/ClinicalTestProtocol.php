@@ -319,6 +319,7 @@ final class ClinicalTestProtocol
                 }
             })
             ->extraItemActions([self::editTestAction()])
+            ->key('clinical-test-results-map')
             ->columnSpanFull();
     }
 
