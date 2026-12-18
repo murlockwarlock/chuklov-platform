@@ -39,6 +39,8 @@ else
     done
 fi
 
+mkdir -p -m 0700 /tmp/chuklov-runtime
+
 export MAGICK_TEMPORARY_PATH=/tmp/chuklov-runtime
 export TMPDIR=/tmp/chuklov-runtime
 

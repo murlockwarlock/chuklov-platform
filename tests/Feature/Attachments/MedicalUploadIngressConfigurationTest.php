@@ -22,6 +22,7 @@ final class MedicalUploadIngressConfigurationTest extends TestCase
 
         $entrypoint = file_get_contents(base_path('docker/php/entrypoint.sh'));
         self::assertIsString($entrypoint);
+        self::assertStringContainsString('mkdir -p -m 0700 /tmp/chuklov-runtime', $entrypoint);
         self::assertStringContainsString('export MAGICK_TEMPORARY_PATH=/tmp/chuklov-runtime', $entrypoint);
         self::assertStringContainsString('export TMPDIR=/tmp/chuklov-runtime', $entrypoint);
 
