@@ -1403,10 +1403,8 @@ final class ClinicalTestProtocol
             return [self::addCauseAction($testId), self::copyCausesAction()];
         }
 
-        $visibleWhenNeeded = static function (array $arguments, Repeater $component): bool {
-            $item = $component->getRawItemState((string) ($arguments['item'] ?? ''));
-
-            return is_array($item) && self::rowStateNeedsCauses($item);
+        $visibleWhenNeeded = static function (array $schemaState): bool {
+            return self::rowStateNeedsCauses($schemaState);
         };
 
         return [
