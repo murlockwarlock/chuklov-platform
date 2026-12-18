@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Clients\Resources\Sessions\Schemas;
 
 use App\Filament\Pages\MedicalClinicalCatalogConfiguration;
+use App\Filament\Forms\Components\CompactToggleButtons;
 use App\Filament\Resources\Clients\Resources\Sessions\Pages\EditMedicalSession;
 use App\Filament\Resources\Clients\Resources\Sessions\MedicalSessionResource;
 use App\Models\User;
@@ -1702,7 +1703,7 @@ final class ClinicalTestProtocol
         }
 
         if ((bool) ($get('answer_enabled') ?? true) && in_array($mode, ['yesno', 'finding_list', 'energy_chakra'], true)) {
-            $schema[] = ToggleButtons::make('answer')
+            $schema[] = CompactToggleButtons::make('answer')
                 ->label(__('Ответ'))
                 ->options(fn (Get $get): array => self::answerOptions($rowOptions($get, 'answer_options')))
                 ->inline()
