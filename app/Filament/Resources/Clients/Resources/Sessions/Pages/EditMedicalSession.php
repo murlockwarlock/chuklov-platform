@@ -2494,7 +2494,7 @@ class EditMedicalSession extends LocalizedEditRecord
             return;
         }
 
-        $this->partiallyRenderSchemaComponent('clinical-test-results-map');
+        $this->partiallyRenderSchemaComponent('form.clinical-test-results-map');
         Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
         $this->unmountAction(cancelParentActions: false);
     }
