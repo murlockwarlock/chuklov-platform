@@ -6,16 +6,20 @@ use App\Filament\Pages\MedicalClinicalCatalogConfiguration;
 use App\Filament\Resources\Clients\Resources\Sessions\Pages\EditMedicalSession;
 use App\Filament\Resources\Clients\Resources\Sessions\MedicalSessionResource;
 use App\Models\User;
+use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Sessions\Application\ApplyMedicalCauseToTests;
 use App\Modules\Sessions\Application\DTOs\MedicalSpecializedTestSuggestionData;
 use App\Modules\Sessions\Application\MedicalCauseDirectory;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalClinicalTypeEngine;
+use App\Modules\Sessions\Application\GetSession;
+use App\Modules\Sessions\Application\MedicalSessionTestHistoryReader;
 use App\Modules\Sessions\Application\MedicalSessionTagSelection;
 use App\Modules\Sessions\Application\SaveMedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Enums\MedicalTestType;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
+use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use Closure;
 use Filament\Actions\Action;
@@ -148,6 +152,44 @@ final class ClinicalTestProtocol
             })
             ->values()
             ->all());
+    }
+
+    /** @return array<string, mixed> */
+    public static function editorStateFor(User $actor, MedicalSession $session, Client $client, int $testId): array
+    {
+        if ($testId < 1) {
+            return [];
+        }
+
+        $decrypted = app(GetSession::class)->handle($actor, $session, $client);
+        if ($decrypted === null) {
+            return [];
+        }
+
+        $test = collect($decrypted->testResults)->first(
+            static fn ($candidate): bool => $candidate->testId === $testId,
+        );
+        $previous = array_values(array_filter(
+            app(MedicalSessionTestHistoryReader::class)->previousForClient($client, $session->occurred_at, (int) $session->getKey()),
+            static fn (array $item): bool => (int) ($item['test_id'] ?? 0) === $testId,
+        ));
+        $results = $test === null ? [['test_id' => $testId]] : [[
+            'test_id' => $test->testId,
+            'before_value_id' => $test->beforeValueId,
+            'after_value_id' => $test->afterValueId,
+            'cause_ids' => array_map(static fn (array $cause): int => $cause['id'], $test->causes),
+            'structured' => $test->structuredPayload,
+            'before_violation_count' => $test->beforeViolationCount,
+            'after_violation_count' => $test->afterViolationCount,
+            'review_again' => $test->reviewAgain,
+            'priority' => $test->priority,
+            'priority_regions' => $test->priorityRegions,
+            'stabilized' => $test->stabilized,
+            'complex_case' => $test->complexCase,
+            'new_cause_ids' => $test->newCauseIds,
+        ]];
+
+        return self::stateFor($results, $previous)[0] ?? [];
     }
 
     /**
@@ -482,92 +524,77 @@ final class ClinicalTestProtocol
             ->label(__('Заполнить тест'))
             ->tooltip(__('Открыть структурированные поля теста'))
             ->icon('heroicon-o-pencil-square')
-            ->schema(function (array $arguments, Repeater $component): array {
+            ->schema([])
+            ->modalContent(function (array $arguments, Repeater $component, Component $livewire) {
                 $item = self::itemState($component, $arguments);
-                $livewire = $component->getLivewire();
-                if ($livewire instanceof EditMedicalSession) {
-                    $item = $livewire->clinicalTestEditorState((int) ($item['test_id'] ?? 0));
-                }
-                $test = self::definition((int) ($item['test_id'] ?? 0));
-                if (! $test instanceof MedicalTestDefinition || ! $test->type() instanceof MedicalTestType) {
-                    return self::legacySchema();
-                }
+                $testId = (int) ($item['test_id'] ?? 0);
+                $record = $livewire instanceof EditMedicalSession ? $livewire->getRecord() : null;
 
-                return self::typedSchema($test);
-            })
-            ->fillForm(function (array $arguments, Repeater $component): array {
-                $item = self::itemState($component, $arguments);
-                $livewire = $component->getLivewire();
-
-                return $livewire instanceof EditMedicalSession
-                    ? $livewire->clinicalTestEditorState((int) ($item['test_id'] ?? 0))
-                    : $item;
+                return view('filament.resources.clients.resources.sessions.actions.clinical-test-editor', [
+                    'sessionId' => $record instanceof MedicalSession ? (int) $record->getKey() : 0,
+                    'testId' => $testId,
+                    'error' => $record instanceof MedicalSession && $testId > 0
+                        ? null
+                        : __('Не удалось определить тест. Обновите страницу и повторите действие.'),
+                ]);
             })
             ->modalHeading(__('Заполнить клинический тест'))
-            ->modalSubmitActionLabel(__('Сохранить тест'))
+            ->modalSubmitAction(false)
             ->modalWidth('7xl')
-            ->action(function (Action $action, array $data, array $arguments, Repeater $component, Component $livewire): void {
-                if (! $livewire instanceof EditMedicalSession) {
-                    return;
-                }
+            ->modalCancelActionLabel(__('Отмена'));
+    }
 
-                $itemKey = (string) ($arguments['item'] ?? '');
-                $testResult = $itemKey !== '' ? $component->getRawItemState($itemKey) : null;
-                if (! is_array($testResult)) {
-                    Notification::make()->danger()->title(__('Тест не сохранён'))->body(__('Не удалось определить строку теста. Обновите страницу и повторите действие.'))->send();
+    /** @return list<\Filament\Schemas\Components\Component> */
+    public static function editorSchemaFor(MedicalTestDefinition $test): array
+    {
+        return $test->type() instanceof MedicalTestType
+            ? self::typedSchema($test)
+            : self::legacySchema();
+    }
 
-                    return;
-                }
+    /** @return array<string, mixed> */
+    public static function mergeEditorState(array $testResult, array $validated, array $raw): array
+    {
+        $updatedItem = $testResult;
+        foreach ($validated as $key => $value) {
+            if ($key !== 'structured') {
+                $updatedItem[$key] = $value;
+            }
+        }
+        if (isset($testResult['test_id'])) {
+            $updatedItem['test_id'] = (int) $testResult['test_id'];
+        }
 
-                $testResult = $livewire->clinicalTestEditorState((int) ($testResult['test_id'] ?? 0));
+        $actionStructured = is_array($validated['structured'] ?? null) ? $validated['structured'] : [];
+        if (is_array($raw['structured'] ?? null)) {
+            $actionStructured = self::mergeMissingStructuredValues(
+                $actionStructured,
+                $raw['structured'],
+            );
+        }
+        if ($actionStructured === []) {
+            return $updatedItem;
+        }
 
-                $updatedItem = $testResult;
-                foreach ($data as $key => $value) {
-                    if ($key !== 'structured') {
-                        $updatedItem[$key] = $value;
-                    }
-                }
-                $rawActionData = $action->getRawData();
-                $actionStructured = is_array($data['structured'] ?? null) ? $data['structured'] : [];
-                if (is_array($rawActionData['structured'] ?? null)) {
-                    $actionStructured = self::mergeMissingStructuredValues(
-                        $actionStructured,
-                        $rawActionData['structured'],
-                    );
-                }
-                if ($actionStructured !== []) {
-                    $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
-                    $updatedStructured = self::mergeMissingStructuredValues($actionStructured, $currentStructured);
-                    foreach ([
-                        'tag_ids',
-                        'global_tag_ids',
-                        MedicalSessionTagSelection::MIRROR_IDS_KEY,
-                        MedicalSessionTagSelection::LEGACY_NESTED_IDS_KEY,
-                    ] as $key) {
-                        if (array_key_exists($key, $currentStructured)) {
-                            $updatedStructured[$key] = $currentStructured[$key];
-                        }
-                    }
-                    $test = self::definition((int) ($updatedItem['test_id'] ?? 0));
-                    if ($test instanceof MedicalTestDefinition) {
-                        $updatedStructured = self::normalizeHypothesisState($test, $updatedStructured);
-                    }
-                    $updatedItem['structured'] = $updatedStructured;
-                }
+        $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
+        $updatedStructured = self::mergeMissingStructuredValues($actionStructured, $currentStructured);
+        foreach ([
+            'tag_ids',
+            'global_tag_ids',
+            MedicalSessionTagSelection::MIRROR_IDS_KEY,
+            MedicalSessionTagSelection::LEGACY_NESTED_IDS_KEY,
+        ] as $key) {
+            if (array_key_exists($key, $currentStructured)) {
+                $updatedStructured[$key] = $currentStructured[$key];
+            }
+        }
+        $test = self::definition((int) ($updatedItem['test_id'] ?? 0));
+        if ($test instanceof MedicalTestDefinition) {
+            $updatedStructured = self::normalizeHypothesisState($test, $updatedStructured);
+        }
+        $updatedItem['structured'] = $updatedStructured;
 
-                if ($itemKey === '') {
-                    Notification::make()->danger()->title(__('Тест не сохранён'))->body(__('Не удалось определить строку теста. Обновите страницу и повторите действие.'))->send();
-
-                    return;
-                }
-                if (! $livewire->persistClinicalTestResult($updatedItem, (int) ($updatedItem['test_id'] ?? 0))) {
-                    $action->halt();
-
-                    return;
-                }
-                Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
-                $livewire->unmountAction(cancelParentActions: false);
-            });
+        return $updatedItem;
     }
 
     /** @param array<string, mixed> $arguments */

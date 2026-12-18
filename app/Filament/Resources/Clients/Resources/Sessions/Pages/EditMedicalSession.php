@@ -108,6 +108,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Throwable;
 
 class EditMedicalSession extends LocalizedEditRecord
@@ -2418,39 +2419,39 @@ class EditMedicalSession extends LocalizedEditRecord
     /** @return array<string, mixed> */
     public function clinicalTestEditorState(int $testId): array
     {
-        if ($testId < 1) {
-            return [];
-        }
-
-        $decrypted = app(GetSession::class)->handle($this->actor(), $this->session(), $this->parentClient());
-        if (! $decrypted instanceof MedicalSessionData) {
-            return [];
-        }
-
-        $test = collect($decrypted->testResults)->first(
-            static fn ($candidate): bool => $candidate->testId === $testId,
+        return ClinicalTestProtocol::editorStateFor(
+            $this->actor(),
+            $this->session(),
+            $this->parentClient(),
+            $testId,
         );
-        $previous = array_values(array_filter(
-            app(MedicalSessionTestHistoryReader::class)->previousForClient($this->parentClient(), $this->session()->occurred_at, (int) $this->session()->getKey()),
-            static fn (array $item): bool => (int) ($item['test_id'] ?? 0) === $testId,
-        ));
-        $results = $test === null ? [['test_id' => $testId]] : [[
-            'test_id' => $test->testId,
-            'before_value_id' => $test->beforeValueId,
-            'after_value_id' => $test->afterValueId,
-            'cause_ids' => array_map(static fn (array $cause): int => $cause['id'], $test->causes),
-            'structured' => $test->structuredPayload,
-            'before_violation_count' => $test->beforeViolationCount,
-            'after_violation_count' => $test->afterViolationCount,
-            'review_again' => $test->reviewAgain,
-            'priority' => $test->priority,
-            'priority_regions' => $test->priorityRegions,
-            'stabilized' => $test->stabilized,
-            'complex_case' => $test->complexCase,
-            'new_cause_ids' => $test->newCauseIds,
-        ]];
+    }
 
-        return ClinicalTestProtocol::stateFor($results, $previous)[0] ?? [];
+    #[On('clinical-test-editor-save')]
+    public function saveClinicalTestEditor(int $sessionId, int $testId, array $data, array $rawData = []): void
+    {
+        if ($sessionId !== (int) $this->session()->getKey() || $testId < 1) {
+            return;
+        }
+
+        $testResult = $this->clinicalTestEditorState($testId);
+        if ($testResult === []) {
+            Notification::make()
+                ->danger()
+                ->title(__('Тест не сохранён'))
+                ->body(__('Не удалось прочитать тест. Обновите страницу и повторите действие.'))
+                ->send();
+
+            return;
+        }
+
+        $updatedItem = ClinicalTestProtocol::mergeEditorState($testResult, $data, $rawData);
+        if (! $this->persistClinicalTestResult($updatedItem, $testId)) {
+            return;
+        }
+
+        Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
+        $this->unmountAction(cancelParentActions: false);
     }
 
     public function persistClinicalTestResult(array $updatedItem, int $testId): bool

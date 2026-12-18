@@ -9,6 +9,7 @@ use App\Filament\Resources\Clients\Resources\Sessions\Pages\CreateMedicalSession
 use App\Filament\Resources\Clients\Resources\Sessions\Pages\EditMedicalSession;
 use App\Filament\Resources\Clients\Resources\Sessions\Pages\ManageClientSessions;
 use App\Filament\Resources\Clients\Resources\Sessions\Pages\ViewMedicalSession;
+use App\Livewire\ClinicalTestEditor;
 use App\Models\User;
 use App\Modules\AI\Application\Actions\DispatchAsyncAiRun;
 use App\Modules\AI\Application\Actions\GetClinicalAiResult;
@@ -960,14 +961,20 @@ final class SessionCockpitTest extends TestCase
         unset($structured['before']['rows'][0]['movement_phase'], $structured['after']['rows'][0]['movement_phase']);
 
         $component
-            ->callFormComponentAction('test_results', 'editMedicalTest', [
+            ->call('saveClinicalTestEditor', (int) $session->getKey(), (int) $definition->getKey(), [
                 'test_id' => (string) $definition->getKey(),
                 'priority' => true,
                 'priority_regions' => ['otto'],
                 'structured' => $structured,
-            ], ['item' => $itemKey])
-            ->assertHasNoActionErrors()
+            ], ['structured' => $structured])
+            ->assertHasNoErrors()
             ->assertNotified('Тест сохранён в сеансе');
+
+        $editor = Livewire::actingAs($admin)->test(ClinicalTestEditor::class, [
+            'sessionId' => (int) $session->getKey(),
+            'testId' => (int) $definition->getKey(),
+        ]);
+        $editor->call('save')->assertDispatched('clinical-test-editor-save');
 
         $updated = collect(array_values($component->get('data.test_results') ?? []))
             ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
@@ -1045,14 +1052,13 @@ final class SessionCockpitTest extends TestCase
         $itemKey = (string) $itemKey;
         self::assertTrue((bool) $firstTab->get("data.test_results.{$itemKey}.summary_only"));
         self::assertArrayNotHasKey('before', (array) $firstTab->get("data.test_results.{$itemKey}.structured"));
-        $firstTab->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => $itemKey]);
-        self::assertIsArray($firstTab->get('mountedActions.0.data.structured'));
-        $actionRows = $firstTab->get('mountedActions.0.data.structured.before.rows');
+        $enteredState = $firstTab->instance()->clinicalTestEditorState((int) $definition->getKey());
+        $actionRows = $enteredState['structured']['before']['rows'] ?? null;
         self::assertIsArray($actionRows);
         $actionRowKey = array_key_first($actionRows);
         self::assertNotNull($actionRowKey);
-        $firstTab->set("mountedActions.0.data.structured.before.rows.{$actionRowKey}.measurement", 12);
-        $firstTab->set("mountedActions.0.data.structured.before.rows.{$actionRowKey}.unit", 'cm');
+        $enteredState['structured']['before']['rows'][$actionRowKey]['measurement'] = 12;
+        $enteredState['structured']['before']['rows'][$actionRowKey]['unit'] = 'cm';
 
         $secondTab->set('data.result', 'Изменение из второй вкладки');
         self::assertSame(
@@ -1061,12 +1067,13 @@ final class SessionCockpitTest extends TestCase
         );
 
         $firstTab
-            ->callMountedFormComponentAction()
-            ->assertHasNoActionErrors()
-            ->assertNoRedirect();
+            ->call('saveClinicalTestEditor', (int) $session->getKey(), (int) $definition->getKey(), $enteredState, [
+                'structured' => $enteredState['structured'],
+            ])
+            ->assertHasNoErrors()
+            ->assertNotified('Изменения не сохранены');
 
-        $entered = $firstTab->get("mountedActions.0.data.structured.before.rows.{$actionRowKey}.measurement");
-        self::assertSame(12, (int) $entered);
+        self::assertSame(12, (int) $enteredState['structured']['before']['rows'][$actionRowKey]['measurement']);
         self::assertTrue((bool) $firstTab->get("data.test_results.{$itemKey}.summary_only"));
         self::assertArrayNotHasKey('before', (array) $firstTab->get("data.test_results.{$itemKey}.structured"));
 
@@ -1075,8 +1082,9 @@ final class SessionCockpitTest extends TestCase
         self::assertSame('Изменение из второй вкладки', $reloaded->result);
         self::assertNull($reloaded->testResults[0]->structuredPayload['before']['rows'][0]['measurement'] ?? null);
 
-        $firstTab->callMountedFormComponentAction();
-        self::assertSame([], $firstTab->get('mountedActions'));
+        $firstTab->call('saveClinicalTestEditor', (int) $session->getKey(), (int) $definition->getKey(), $enteredState, [
+            'structured' => $enteredState['structured'],
+        ])->assertNotified('Тест сохранён в сеансе');
 
         $reloadedAfterRetry = app(GetSession::class)->handle($admin, $session->fresh(), $client);
         self::assertNotNull($reloadedAfterRetry);
@@ -1199,16 +1207,14 @@ final class SessionCockpitTest extends TestCase
 
         self::assertNotNull($itemKey);
         $itemKey = (string) $itemKey;
-        $component
-            ->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => $itemKey]);
-
-        $actionRows = $component->get('mountedActions.0.data.structured.before.rows');
+        $editorState = $component->instance()->clinicalTestEditorState((int) $definition->getKey());
+        $actionRows = $editorState['structured']['before']['rows'] ?? null;
         self::assertIsArray($actionRows);
         foreach (array_keys($actionRows) as $rowKey) {
-            $component->set("mountedActions.0.data.structured.before.rows.{$rowKey}.answer", 'no');
+            $editorState['structured']['before']['rows'][$rowKey]['answer'] = 'no';
         }
 
-        $updatedActionRows = $component->get('mountedActions.0.data.structured.before.rows');
+        $updatedActionRows = $editorState['structured']['before']['rows'];
         $updatedActionRow = is_array($updatedActionRows) ? collect($updatedActionRows)->first() : null;
         self::assertSame(
             'no',
@@ -1216,8 +1222,10 @@ final class SessionCockpitTest extends TestCase
         );
 
         $component
-            ->callMountedFormComponentAction()
-            ->assertHasNoActionErrors();
+            ->call('saveClinicalTestEditor', (int) $session->getKey(), (int) $definition->getKey(), $editorState, [
+                'structured' => $editorState['structured'],
+            ])
+            ->assertHasNoErrors();
 
         $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
         self::assertNotNull($reloaded);
@@ -1265,9 +1273,7 @@ final class SessionCockpitTest extends TestCase
             ->first();
 
         self::assertNotNull($itemKey);
-        $component->mountFormComponentAction('test_results', 'editMedicalTest', ['item' => (string) $itemKey]);
-
-        $actionState = $component->get('mountedActions.0.data.structured');
+        $actionState = $component->instance()->clinicalTestEditorState((int) $definition->getKey())['structured'] ?? null;
         self::assertIsArray($actionState);
         self::assertSame($directionKeys, array_map(
             static fn (mixed $row): string => (string) ($row['key'] ?? ''),
