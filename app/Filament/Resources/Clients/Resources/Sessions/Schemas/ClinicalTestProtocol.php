@@ -1690,7 +1690,7 @@ final class ClinicalTestProtocol
         $rowOptionMap = self::rowOptionMap($configuration);
         $rowOptions = static function (Get $get, string $field) use ($rowOptionMap): array {
             $state = $get($field);
-            if (is_array($state) && $state !== []) {
+            if (is_array($state)) {
                 return $state;
             }
 
