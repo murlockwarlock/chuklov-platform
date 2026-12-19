@@ -699,6 +699,18 @@ docker run --rm --env-file "$environment" \
     -v "$composer_cache:/composer-cache" \
     -w /app "chuklov-staging-app:$revision" \
     composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-progress
+docker run --rm --env-file "$environment" \
+    -e HTTP_PROXY= \
+    -e HTTPS_PROXY= \
+    -e ALL_PROXY= \
+    -e http_proxy= \
+    -e https_proxy= \
+    -e all_proxy= \
+    -v "$release:/app" \
+    -v "$root/shared/storage:/app/storage:ro" \
+    -v "$candidate_build_cache:/app/bootstrap/cache" \
+    -w /app "chuklov-staging-app:$revision" \
+    php artisan filament:assets
 docker run --rm -v "$release:/app" -w /app node:24.6.0-alpine npm ci --ignore-scripts
 docker run --rm -v "$release:/app" -w /app node:24.6.0-alpine npm run build
 

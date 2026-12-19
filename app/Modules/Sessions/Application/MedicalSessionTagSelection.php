@@ -116,7 +116,10 @@ final readonly class MedicalSessionTagSelection
     {
         return [
             'common' => self::idsAtKeys($structured, ['tag_ids', 'global_tag_ids', 'selected_tag_ids']),
-            'nested' => self::nestedTagIds($structured),
+            'nested' => self::mergeIds(
+                self::nestedTagIds($structured),
+                self::positiveIds($structured['nested_tag_ids'] ?? []),
+            ),
             'primary' => self::recursiveIdsAtKeys($structured, ['primary_tag_id', 'primary_tag_ids']),
         ];
     }
@@ -142,6 +145,12 @@ final readonly class MedicalSessionTagSelection
             if (array_key_exists($key, $test)) {
                 $sources['primary'] = self::mergeIds($sources['primary'], self::positiveIds($test[$key]));
             }
+        }
+        if (array_key_exists('nested_tag_ids', $test)) {
+            $sources['nested'] = self::mergeIds($sources['nested'], self::positiveIds($test['nested_tag_ids']));
+        }
+        if (array_key_exists('primary_tag_ids', $test)) {
+            $sources['primary'] = self::mergeIds($sources['primary'], self::positiveIds($test['primary_tag_ids']));
         }
 
         return $sources;

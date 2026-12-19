@@ -58,8 +58,42 @@ final class MedicalSessionSnapshotHasher
                 ->where('organization_id', $session->organization_id)
                 ->where('medical_session_id', $session->getKey())
                 ->orderBy('medical_test_definition_id')
-                ->get(['id', 'medical_test_definition_id', 'before_value_id', 'after_value_id'])
-                ->map(static fn (MedicalSessionTestResult $result): array => $result->getAttributes())
+                ->get([
+                    'id',
+                    'medical_test_definition_id',
+                    'before_value_id',
+                    'after_value_id',
+                    'structured_payload',
+                    'structured_payload_key_version',
+                    'before_violation_count',
+                    'after_violation_count',
+                    'review_again',
+                    'is_priority',
+                    'priority_regions',
+                    'priority_regions_key_version',
+                    'is_stabilized',
+                    'is_complex_case',
+                    'new_cause_ids',
+                    'new_cause_ids_key_version',
+                ])
+                ->map(static fn (MedicalSessionTestResult $result): array => [
+                    'id' => (int) $result->getKey(),
+                    'medical_test_definition_id' => (int) $result->medical_test_definition_id,
+                    'before_value_id' => $result->before_value_id === null ? null : (int) $result->before_value_id,
+                    'after_value_id' => $result->after_value_id === null ? null : (int) $result->after_value_id,
+                    'structured_payload' => $result->getRawOriginal('structured_payload'),
+                    'structured_payload_key_version' => $result->structured_payload_key_version === null ? null : (int) $result->structured_payload_key_version,
+                    'before_violation_count' => (int) $result->before_violation_count,
+                    'after_violation_count' => (int) $result->after_violation_count,
+                    'review_again' => (bool) $result->review_again,
+                    'is_priority' => (bool) $result->is_priority,
+                    'priority_regions' => $result->getRawOriginal('priority_regions'),
+                    'priority_regions_key_version' => $result->priority_regions_key_version === null ? null : (int) $result->priority_regions_key_version,
+                    'is_stabilized' => (bool) $result->is_stabilized,
+                    'is_complex_case' => (bool) $result->is_complex_case,
+                    'new_cause_ids' => $result->getRawOriginal('new_cause_ids'),
+                    'new_cause_ids_key_version' => $result->new_cause_ids_key_version === null ? null : (int) $result->new_cause_ids_key_version,
+                ])
                 ->all(),
             'root_causes' => MedicalSessionRootCause::query()
                 ->where('organization_id', $session->organization_id)
