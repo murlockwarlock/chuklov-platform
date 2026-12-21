@@ -986,6 +986,9 @@ final class SessionCockpitTest extends TestCase
             occurredAt: CarbonImmutable::parse('2026-08-16 10:00:00', 'UTC'),
             testResults: [[
                 'test_id' => $definition->getKey(),
+                'structured' => ClinicalTestProtocol::stateFor([
+                    ['test_id' => $definition->getKey()],
+                ])[0]['structured'] ?? [],
             ]],
         ));
         $session = MedicalSession::query()->whereKey($created->id)->firstOrFail();
@@ -1087,6 +1090,9 @@ final class SessionCockpitTest extends TestCase
             occurredAt: CarbonImmutable::parse('2026-08-16 10:00:00', 'UTC'),
             testResults: [[
                 'test_id' => $definition->getKey(),
+                'structured' => ClinicalTestProtocol::stateFor([
+                    ['test_id' => $definition->getKey()],
+                ])[0]['structured'] ?? [],
             ]],
         ));
         $session = MedicalSession::query()->whereKey($created->id)->firstOrFail();

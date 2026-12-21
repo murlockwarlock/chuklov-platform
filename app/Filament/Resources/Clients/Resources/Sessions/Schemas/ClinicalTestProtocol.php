@@ -828,15 +828,17 @@ final class ClinicalTestProtocol
             );
         }
         $validatedTagSelection = is_array($validated['tag_selection'] ?? null) ? $validated['tag_selection'] : [];
-        if ($actionStructured === [] && $validatedTagSelection === []) {
+        $rawTagSelection = is_array($raw['tag_selection'] ?? null) ? $raw['tag_selection'] : null;
+        $tagSelection = $rawTagSelection ?? (array_key_exists('tag_selection', $validated) ? $validatedTagSelection : null);
+        if ($actionStructured === [] && $tagSelection === null) {
             return $updatedItem;
         }
 
         $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
         $updatedStructured = self::mergeMissingStructuredValues($actionStructured, $currentStructured);
-        if ($validatedTagSelection !== []) {
-            $actionStructured['tag_ids'] = self::positiveIds($validatedTagSelection['tag_ids'] ?? []);
-            $actionStructured['global_tag_ids'] = self::positiveIds($validatedTagSelection['global_tag_ids'] ?? []);
+        if ($tagSelection !== null) {
+            $actionStructured['tag_ids'] = self::positiveIds($tagSelection['tag_ids'] ?? []);
+            $actionStructured['global_tag_ids'] = self::positiveIds($tagSelection['global_tag_ids'] ?? []);
             $actionStructured['global_tag_search_ids'] = $actionStructured['global_tag_ids'];
             $updatedStructured = self::mergeMissingStructuredValues($actionStructured, $currentStructured);
         }
