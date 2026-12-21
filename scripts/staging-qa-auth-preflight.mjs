@@ -25,6 +25,8 @@ try {
         '/js/filament/filament/app.js',
         '/js/filament/schemas/schemas.js',
         '/js/filament/support/support.js',
+        '/js/filament/actions/actions.js',
+        '/js/filament/notifications/notifications.js',
         '/css/filament/filament/app.css',
     ];
     const assetStatuses = {};

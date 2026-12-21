@@ -584,10 +584,14 @@ class StagingDeploymentScriptTest extends TestCase
         $shell = file_get_contents(base_path('scripts/staging-smoke.sh'));
         $php = file_get_contents(base_path('scripts/staging-smoke.php'));
         $example = file_get_contents(base_path('.env.staging-deploy.example'));
+        $deploy = file_get_contents(base_path('scripts/deploy-staging.sh'));
+        $authPreflight = file_get_contents(base_path('scripts/staging-qa-auth-preflight.mjs'));
 
         self::assertIsString($shell);
         self::assertIsString($php);
         self::assertIsString($example);
+        self::assertIsString($deploy);
+        self::assertIsString($authPreflight);
         self::assertStringContainsString('STAGING_SMOKE_USER_ID', $shell);
         self::assertStringContainsString('STAGING_SMOKE_CLIENT_ID', $shell);
         self::assertStringContainsString('< "$repository_root/scripts/staging-smoke.php"', $shell);
@@ -627,6 +631,21 @@ class StagingDeploymentScriptTest extends TestCase
         self::assertStringContainsString('app(RetireKnowledgeSource::class)->handle', $php);
         self::assertStringContainsString('STAGING_SMOKE_USER_ID=', $example);
         self::assertStringContainsString('STAGING_SMOKE_CLIENT_ID=', $example);
+        self::assertStringContainsString('php artisan filament:assets', $deploy);
+        foreach ([
+            'public/js/filament/filament/app.js',
+            'public/js/filament/schemas/schemas.js',
+            'public/js/filament/support/support.js',
+            'public/js/filament/actions/actions.js',
+            'public/js/filament/notifications/notifications.js',
+            'public/css/filament/filament/app.css',
+        ] as $asset) {
+            self::assertStringContainsString($asset, $deploy);
+        }
+        self::assertStringContainsString('ensureCrmQaAuthenticated', $authPreflight);
+        self::assertStringContainsString("'/js/filament/actions/actions.js'", $authPreflight);
+        self::assertStringContainsString("'/js/filament/notifications/notifications.js'", $authPreflight);
+        self::assertStringContainsString("fs.writeFileSync('/out/state.json'", $authPreflight);
     }
 
     private function runRedisVolumeFixture(

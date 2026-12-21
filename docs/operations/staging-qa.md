@@ -127,6 +127,19 @@ operation, or other non-idempotent side effect after re-authentication. A
 failed MFA challenge remains a blocked access condition and must be reported;
 the runner must not create an account, bypass the login, or weaken MFA.
 
+Before a browser journey, run the normal QA preflight with an evidence directory
+outside the repository:
+
+```bash
+scripts/staging-qa-auth-preflight.sh /path/outside/repository/qa-auth-preflight
+```
+
+The preflight transfers the existing private QA profile and browser state only
+through the disposable remote runner, uses the ordinary password plus enrolled
+TOTP flow when the saved session is expired, checks `/admin` and all required
+Filament assets, and writes only redacted status plus refreshed state to the
+private local profile. It does not print credentials, cookies, or MFA codes.
+
 For passwordless Portal acceptance, use a separate synthetic Client and the
 configured staging QA email domain. Request a code through the Portal UI, retrieve
 only that recipient's message from staging Mailpit through SSH, and enter the code
