@@ -1110,7 +1110,7 @@ final class SessionCockpitTest extends TestCase
         self::assertSame(12, $reloadedAfterRetry->testResults[0]->structuredPayload['before']['rows'][0]['measurement'] ?? null);
     }
 
-    public function test_filament_tag_state_dehydrates_after_repeater_item_selection_changes(): void
+    public function test_clinical_test_editor_tag_state_dehydrates_after_selection_changes(): void
     {
         [$organization, $admin, $client, $specialist] = $this->fixture();
         $this->resolveFilamentContext($admin, $organization);
@@ -1155,23 +1155,15 @@ final class SessionCockpitTest extends TestCase
         ));
         $session = MedicalSession::query()->findOrFail($created->id);
 
-        $component = Livewire::actingAs($admin)->test(EditMedicalSession::class, [
-            'parentRecord' => $client,
-            'record' => $session->getKey(),
+        $editor = Livewire::actingAs($admin)->test(ClinicalTestEditor::class, [
+            'sessionId' => (int) $session->getKey(),
+            'testId' => (int) $definition->getKey(),
         ]);
-        $itemKey = collect($component->get('data.test_results'))
-            ->filter(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey())
-            ->keys()
-            ->first();
-
-        self::assertNotNull($itemKey);
-        $component->set("data.test_results.{$itemKey}.tag_selection.tag_ids", []);
-        $state = $component->instance()->form->getState();
-        $stateRow = collect($state['test_results'] ?? [])
-            ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
-
-        self::assertSame([], $stateRow['structured']['tag_ids'] ?? null);
-        $component->call('save', false, false)->assertHasNoErrors();
+        $editor
+            ->set('data.tag_selection.tag_ids', [])
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertNotified('Тест сохранён в сеансе');
 
         $reloaded = app(GetSession::class)->handle($admin, MedicalSession::query()->findOrFail($session->getKey()), $client);
         self::assertNotNull($reloaded);

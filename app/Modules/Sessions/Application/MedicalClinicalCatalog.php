@@ -16,6 +16,9 @@ final class MedicalClinicalCatalog
     /** @var array<string, MedicalTestDefinition|null> */
     private array $testDefinitionCache = [];
 
+    /** @var array<string, MedicalTestDefinition|null> */
+    private array $testSummaryDefinitionCache = [];
+
     /** @var array<string, mixed> */
     private array $optionsCache = [];
 
@@ -521,6 +524,7 @@ final class MedicalClinicalCatalog
 
         foreach ($rows as $row) {
             $this->testDefinitionCache[$this->cacheKey('test-definition', $organizationId, (int) $row->getKey())] = $row;
+            $this->testSummaryDefinitionCache[$this->cacheKey('test-summary-definition', $organizationId, (int) $row->getKey())] = $row;
         }
 
         return $this->testProtocolRowsCache[$cacheKey] = $rows;
@@ -558,6 +562,33 @@ final class MedicalClinicalCatalog
             ->keyBy('id');
     }
 
+    public function testSummaryDefinition(int $organizationId, int $testId): ?MedicalTestDefinition
+    {
+        if ($testId < 1) {
+            return null;
+        }
+
+        $cacheKey = $this->cacheKey('test-summary-definition', $organizationId, $testId);
+        if (array_key_exists($cacheKey, $this->testSummaryDefinitionCache)) {
+            return $this->testSummaryDefinitionCache[$cacheKey];
+        }
+
+        return $this->testSummaryDefinitionCache[$cacheKey] = MedicalTestDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->whereKey($testId)
+            ->first([
+                'id',
+                'key',
+                'name',
+                'section',
+                'test_type',
+                'catalog_config',
+                'catalog_set',
+                'default_in_session',
+                'is_active',
+            ]);
+    }
+
     public function testDefinition(int $organizationId, int $testId): ?MedicalTestDefinition
     {
         if ($testId < 1) {
@@ -580,6 +611,7 @@ final class MedicalClinicalCatalog
     {
         $this->testProtocolRowsCache = [];
         $this->testDefinitionCache = [];
+        $this->testSummaryDefinitionCache = [];
         $this->optionsCache = [];
     }
 

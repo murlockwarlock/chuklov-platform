@@ -169,9 +169,19 @@ final class MedicalSessionTestMap extends Component implements HasActions, HasSc
             return;
         }
 
-        $rows = is_array($this->data['test_results'] ?? null) ? $this->data['test_results'] : [];
-        $rows = array_values(array_filter($rows, static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) !== $testId));
-        if ($summary !== []) {
+        $rows = is_array($this->data['test_results'] ?? null) ? array_values($this->data['test_results']) : [];
+        $replaced = false;
+        foreach ($rows as $index => $row) {
+            if (! is_array($row) || (int) ($row['test_id'] ?? 0) !== $testId) {
+                continue;
+            }
+            if ($summary !== []) {
+                $rows[$index] = $summary;
+            }
+            $replaced = true;
+            break;
+        }
+        if (! $replaced && $summary !== []) {
             $rows[] = $summary;
         }
         $this->data['test_results'] = $rows;

@@ -737,9 +737,13 @@ final class ClinicalTestProtocol
     /** @return list<\Filament\Schemas\Components\Component> */
     public static function editorSchemaFor(MedicalTestDefinition $test): array
     {
-        return $test->type() instanceof MedicalTestType
+        $schema = $test->type() instanceof MedicalTestType
             ? self::typedSchema($test, compactRows: true)
             : self::legacySchema();
+
+        $schema[] = self::inlineTagSelectionFields();
+
+        return $schema;
     }
 
     /** @return array<string, mixed> */
@@ -762,19 +766,26 @@ final class ClinicalTestProtocol
                 $raw['structured'],
             );
         }
-        if ($actionStructured === []) {
+        $validatedTagSelection = is_array($validated['tag_selection'] ?? null) ? $validated['tag_selection'] : [];
+        if ($actionStructured === [] && $validatedTagSelection === []) {
             return $updatedItem;
         }
 
         $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
         $updatedStructured = self::mergeMissingStructuredValues($actionStructured, $currentStructured);
+        if ($validatedTagSelection !== []) {
+            $actionStructured['tag_ids'] = self::positiveIds($validatedTagSelection['tag_ids'] ?? []);
+            $actionStructured['global_tag_ids'] = self::positiveIds($validatedTagSelection['global_tag_ids'] ?? []);
+            $actionStructured['global_tag_search_ids'] = $actionStructured['global_tag_ids'];
+            $updatedStructured = self::mergeMissingStructuredValues($actionStructured, $currentStructured);
+        }
         foreach ([
             'tag_ids',
             'global_tag_ids',
             MedicalSessionTagSelection::MIRROR_IDS_KEY,
             MedicalSessionTagSelection::LEGACY_NESTED_IDS_KEY,
         ] as $key) {
-            if (array_key_exists($key, $currentStructured)) {
+            if (! array_key_exists($key, $actionStructured) && array_key_exists($key, $currentStructured)) {
                 $updatedStructured[$key] = $currentStructured[$key];
             }
         }
@@ -2655,7 +2666,7 @@ final class ClinicalTestProtocol
             return null;
         }
 
-        return app(MedicalClinicalCatalog::class)->testDefinition(
+        return app(MedicalClinicalCatalog::class)->testSummaryDefinition(
             app(OrganizationContext::class)->id(),
             $id,
         );
