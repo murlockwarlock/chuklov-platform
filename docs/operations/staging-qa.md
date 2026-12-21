@@ -136,9 +136,10 @@ scripts/staging-qa-auth-preflight.sh /path/outside/repository/qa-auth-preflight
 
 The preflight transfers the existing private QA profile and browser state only
 through the disposable remote runner, uses the ordinary password plus enrolled
-TOTP flow when the saved session is expired, checks `/admin` and all required
-Filament assets, and writes only redacted status plus refreshed state to the
-private local profile. It does not print credentials, cookies, or MFA codes.
+TOTP flow when the saved session is expired, requires an HTTP 200 authenticated
+`/admin` page, checks all required Filament assets, and writes only redacted
+status plus refreshed state to the private local profile. It does not print
+credentials, cookies, or MFA codes.
 
 For passwordless Portal acceptance, use a separate synthetic Client and the
 configured staging QA email domain. Request a code through the Portal UI, retrieve

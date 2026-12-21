@@ -21,6 +21,11 @@ try {
         timeout: 30000,
         saveState: false,
     });
+    const adminResponse = await page.goto(new URL('/admin', input.origin).toString(), {
+        waitUntil: 'domcontentloaded',
+        timeout: 30000,
+    });
+    const adminStatus = adminResponse?.status() ?? 0;
     const assetPaths = [
         '/js/filament/filament/app.js',
         '/js/filament/schemas/schemas.js',
@@ -39,8 +44,8 @@ try {
     const unavailableAssets = Object.entries(assetStatuses)
         .filter(([, status]) => status !== 200)
         .map(([assetPath]) => assetPath);
-    if (loginPage || path === '/admin/login') {
-        throw new StagingQaAuthenticationError('CRM QA preflight did not reach the authenticated admin page');
+    if (loginPage || path === '/admin/login' || adminStatus !== 200 || path !== '/admin') {
+        throw new StagingQaAuthenticationError(`CRM QA preflight did not reach the authenticated admin page: HTTP ${adminStatus}, path ${path}`);
     }
     if (unavailableAssets.length > 0) {
         throw new StagingQaAuthenticationError(`Filament assets unavailable: ${unavailableAssets.join(', ')}`);
