@@ -63,7 +63,11 @@ final readonly class UpdateMedicalSessionTest
             }
 
             $keyVersion = $this->keyResolver->getCurrentKeyVersion($organizationId);
-            $this->testWriter->replaceOne($existing, $command->test, $keyVersion);
+            $changed = $this->testWriter->replaceOne($existing, $command->test, $keyVersion);
+            if ($changed && $existing->status->value === 'completed') {
+                $existing->edited_at = now();
+                $existing->save();
+            }
             $this->syncTest18SafetyMarker($actor, $existing, $command->test);
 
             $this->audit->handle(

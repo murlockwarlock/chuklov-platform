@@ -199,7 +199,7 @@ final readonly class MedicalSessionTestWriter
      *
      * @param  array<string, mixed>  $test
      */
-    public function replaceOne(MedicalSession $session, array $test, int $keyVersion): void
+    public function replaceOne(MedicalSession $session, array $test, int $keyVersion): bool
     {
         $organizationId = (int) $session->organization_id;
         $testId = (int) ($test['test_id'] ?? 0);
@@ -268,9 +268,11 @@ final readonly class MedicalSessionTestWriter
             if ($existing !== null) {
                 $existing->causes()->detach();
                 $existing->delete();
+
+                return true;
             }
 
-            return;
+            return false;
         }
 
         $result = $existing ?? new MedicalSessionTestResult;
@@ -282,7 +284,7 @@ final readonly class MedicalSessionTestWriter
             $preservedNewCauseIds[$testId] ?? [],
             $keyVersion,
         )) {
-            return;
+            return false;
         }
 
         $result->forceFill([
@@ -313,6 +315,8 @@ final readonly class MedicalSessionTestWriter
         ]);
         $result->save();
         $result->causes()->syncWithPivotValues($normalizedTest['cause_ids'], ['organization_id' => $organizationId]);
+
+        return true;
     }
 
     /**
