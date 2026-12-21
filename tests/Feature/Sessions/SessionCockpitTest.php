@@ -926,6 +926,26 @@ final class SessionCockpitTest extends TestCase
         self::assertFalse($summary->relationLoaded('values'));
         self::assertFalse($summary->relationLoaded('causeLinks'));
 
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            ClinicalTestProtocol::summaryStateFor([[
+                'test_id' => $definition->getKey(),
+                'before_value_id' => null,
+                'after_value_id' => null,
+                'before_abnormal' => false,
+                'after_abnormal' => false,
+                'structured' => [],
+            ]]);
+            $queries = DB::getQueryLog();
+        } finally {
+            DB::disableQueryLog();
+        }
+
+        self::assertFalse(collect($queries)->contains(
+            static fn (array $query): bool => str_contains(strtolower((string) $query['query']), 'medical_test_values'),
+        ));
+
         $full = $catalog->testDefinition((int) $organization->getKey(), (int) $definition->getKey());
         self::assertNotNull($full);
         self::assertTrue($full->relationLoaded('values'));
