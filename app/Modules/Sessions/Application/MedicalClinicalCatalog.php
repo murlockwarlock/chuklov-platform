@@ -468,6 +468,14 @@ final class MedicalClinicalCatalog
             ->all();
     }
 
+    public function hasActiveTests(int $organizationId): bool
+    {
+        return MedicalTestDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->where('is_active', true)
+            ->exists();
+    }
+
     /** @return array<string, string> */
     public function testKeyOptions(int $organizationId): array
     {

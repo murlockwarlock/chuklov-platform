@@ -62,7 +62,7 @@ final class MedicalSessionTestMap extends Component implements HasActions, HasSc
             ->components([
                 Placeholder::make('test_catalog_empty')
                     ->content(__('Каталог клинических тестов пока пуст. Настройте его перед заполнением протокола.'))
-                    ->visible(fn (): bool => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()) === [])
+                    ->visible(fn (): bool => ! app(MedicalClinicalCatalog::class)->hasActiveTests(app(OrganizationContext::class)->id()))
                     ->columnSpanFull(),
                 ClinicalTestProtocol::counters(),
                 ClinicalTestProtocol::suggestedTest(fn () => app(SuggestSpecializedTest::class)->suggestions(
