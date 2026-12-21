@@ -109,6 +109,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Throwable;
 
 class EditMedicalSession extends LocalizedEditRecord
@@ -2445,6 +2446,16 @@ class EditMedicalSession extends LocalizedEditRecord
     protected function afterFill(): void
     {
         $this->autosaveReady = true;
+    }
+
+    #[On('clinical-test-editor-saved')]
+    public function refreshClinicalTestSummary(int $sessionId = 0): void
+    {
+        if ($sessionId > 0 && $sessionId !== (int) $this->session()->getKey()) {
+            return;
+        }
+
+        $this->clinicalTestSummaryForUi = null;
     }
 
     /** @return array<string, mixed> */

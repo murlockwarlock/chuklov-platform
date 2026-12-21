@@ -190,7 +190,107 @@ final class ClinicalTestProtocol
     /** @return list<array<string, mixed>> */
     public static function summaryStateForSession(MedicalSessionData $session, MedicalSession $model, Client $client): array
     {
-        return self::summaryStateFor(self::fullStateForSession($session, $model, $client));
+        $current = [];
+        foreach ($session->testResults as $test) {
+            $current[] = [
+                'test_id' => $test->testId,
+                'before_value_id' => $test->beforeValueId,
+                'after_value_id' => $test->afterValueId,
+                'before_abnormal' => $test->beforeAbnormal,
+                'after_abnormal' => $test->afterAbnormal,
+                'cause_ids' => array_map(static fn (array $cause): int => $cause['id'], $test->causes),
+                'structured' => $test->structuredPayload,
+                'before_violation_count' => $test->beforeViolationCount,
+                'after_violation_count' => $test->afterViolationCount,
+                'review_again' => $test->reviewAgain,
+                'priority' => $test->priority,
+                'priority_regions' => $test->priorityRegions,
+                'stabilized' => $test->stabilized,
+                'complex_case' => $test->complexCase,
+                'new_cause_ids' => $test->newCauseIds,
+            ];
+        }
+
+        $previous = app(MedicalSessionTestHistoryReader::class)->previousForClient(
+            $client,
+            $model->occurred_at,
+            (int) $model->getKey(),
+        );
+        $byId = collect($current)->keyBy(static fn (array $row): int => (int) ($row['test_id'] ?? 0));
+        foreach ($previous as $history) {
+            $testId = (int) ($history['test_id'] ?? 0);
+            if ($testId < 1) {
+                continue;
+            }
+            $existing = $byId->get($testId);
+            if (is_array($existing)) {
+                if (filled($history['previous_after'] ?? null)) {
+                    $existing['previous_after'] = (string) $history['previous_after'];
+                    $existing['review_again'] = true;
+                    $existing['priority'] = (bool) ($existing['priority'] ?? false) || (bool) ($history['priority'] ?? false);
+                    if (($existing['priority_regions'] ?? []) === [] && is_array($history['priority_regions'] ?? null)) {
+                        $existing['priority_regions'] = array_values($history['priority_regions']);
+                    }
+                }
+                $byId->put($testId, $existing);
+
+                continue;
+            }
+            $byId->put($testId, [
+                'test_id' => $testId,
+                'previous_after' => $history['previous_after'] ?? null,
+                'review_again' => true,
+                'priority' => (bool) ($history['priority'] ?? false),
+                'priority_regions' => is_array($history['priority_regions'] ?? null) ? array_values($history['priority_regions']) : [],
+            ]);
+        }
+
+        $definitions = app(MedicalClinicalCatalog::class)->testSummaryRows(
+            (int) $model->organization_id,
+            $byId->keys()->map(static fn (mixed $id): int => (int) $id)->all(),
+        );
+        $typeEngine = app(MedicalClinicalTypeEngine::class);
+        $rows = [];
+
+        foreach ($definitions as $definition) {
+            $testId = (int) $definition->getKey();
+            $raw = $byId->get($testId);
+            if (! is_array($raw)) {
+                continue;
+            }
+            $structured = is_array($raw['structured'] ?? null) ? $raw['structured'] : [];
+            $sources = MedicalSessionTagSelection::sources($structured);
+            $causeIds = self::positiveIds(array_merge(
+                is_array($raw['cause_ids'] ?? null) ? $raw['cause_ids'] : [],
+                is_array($structured['cause_ids'] ?? null) ? $structured['cause_ids'] : [],
+            ));
+            $summary = self::summaryCounts($definition, $raw, $structured, $typeEngine);
+            $label = filled($definition->section) ? $definition->section.' · '.$definition->name : (string) $definition->name;
+
+            $rows[] = [
+                'test_id' => $testId,
+                'test_label' => $label,
+                'before_value_id' => $raw['before_value_id'] ?? null,
+                'after_value_id' => $raw['after_value_id'] ?? null,
+                'cause_ids' => $causeIds,
+                'tag_selection' => [
+                    'tag_ids' => self::positiveIds($structured['tag_ids'] ?? []),
+                    'global_tag_ids' => self::positiveIds($structured['global_tag_ids'] ?? []),
+                    'global_tag_search_ids' => self::positiveIds($structured['global_tag_ids'] ?? []),
+                ],
+                'nested_tag_ids' => $sources['nested'],
+                'primary_tag_ids' => $sources['primary'],
+                'review_again' => (bool) ($raw['review_again'] ?? false),
+                'previous_after' => $raw['previous_after'] ?? null,
+                'priority' => (bool) ($raw['priority'] ?? false),
+                'priority_regions' => is_array($raw['priority_regions'] ?? null) ? array_values($raw['priority_regions']) : [],
+                'status_label' => self::measurementSummary($structured, (bool) ($raw['review_again'] ?? false)),
+                'summary' => [...$summary, 'cause_ids' => $causeIds],
+                'summary_only' => true,
+            ];
+        }
+
+        return $rows;
     }
 
     /** @return array<string, mixed> */
@@ -353,10 +453,12 @@ final class ClinicalTestProtocol
             ];
         }
 
-        $before = $definition?->values->firstWhere('id', (int) ($raw['before_value_id'] ?? 0));
-        $after = $definition?->values->firstWhere('id', (int) ($raw['after_value_id'] ?? 0));
-        $beforeViolation = $before?->is_abnormal === true;
-        $afterViolation = $after?->is_abnormal === true;
+        $beforeViolation = array_key_exists('before_abnormal', $raw)
+            ? (bool) $raw['before_abnormal']
+            : $definition?->values->firstWhere('id', (int) ($raw['before_value_id'] ?? 0))?->is_abnormal === true;
+        $afterViolation = array_key_exists('after_abnormal', $raw)
+            ? (bool) $raw['after_abnormal']
+            : $definition?->values->firstWhere('id', (int) ($raw['after_value_id'] ?? 0))?->is_abnormal === true;
 
         return [
             'before' => (int) $beforeViolation,

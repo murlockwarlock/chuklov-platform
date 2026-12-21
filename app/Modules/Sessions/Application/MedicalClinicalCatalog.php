@@ -518,6 +518,38 @@ final class MedicalClinicalCatalog
         return $this->testProtocolRowsCache[$cacheKey] = $rows;
     }
 
+    /**
+     * @param  array<int, int>  $selectedTestIds
+     * @return Collection<int, MedicalTestDefinition>
+     */
+    public function testSummaryRows(int $organizationId, array $selectedTestIds): Collection
+    {
+        $selectedTestIds = $this->positiveIds($selectedTestIds);
+        if ($selectedTestIds === []) {
+            return new Collection;
+        }
+
+        return MedicalTestDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->whereIn('id', $selectedTestIds)
+            ->orderByRaw("case when catalog_set = 'main' and key = 'medical_test_035' then 0 else 1 end")
+            ->orderBy('section')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get([
+                'id',
+                'key',
+                'name',
+                'section',
+                'test_type',
+                'catalog_config',
+                'catalog_set',
+                'default_in_session',
+                'is_active',
+            ])
+            ->keyBy('id');
+    }
+
     public function testDefinition(int $organizationId, int $testId): ?MedicalTestDefinition
     {
         if ($testId < 1) {

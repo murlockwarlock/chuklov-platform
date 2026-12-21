@@ -1046,10 +1046,6 @@ final class SessionCockpitTest extends TestCase
             'parentRecord' => $client,
             'record' => $session->getKey(),
         ]);
-        $secondTab = Livewire::actingAs($admin)->test(EditMedicalSession::class, [
-            'parentRecord' => $client,
-            'record' => $session->getKey(),
-        ]);
         $itemKey = collect($firstTab->get('data.test_results'))
             ->filter(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey())
             ->keys()
@@ -1059,7 +1055,16 @@ final class SessionCockpitTest extends TestCase
         $itemKey = (string) $itemKey;
         self::assertTrue((bool) $firstTab->get("data.test_results.{$itemKey}.summary_only"));
         self::assertArrayNotHasKey('before', (array) $firstTab->get("data.test_results.{$itemKey}.structured"));
-        $enteredState = $firstTab->instance()->clinicalTestEditorState((int) $definition->getKey());
+
+        $firstEditor = Livewire::actingAs($admin)->test(ClinicalTestEditor::class, [
+            'sessionId' => (int) $session->getKey(),
+            'testId' => (int) $definition->getKey(),
+        ]);
+        $secondEditor = Livewire::actingAs($admin)->test(ClinicalTestEditor::class, [
+            'sessionId' => (int) $session->getKey(),
+            'testId' => (int) $definition->getKey(),
+        ]);
+        $enteredState = $firstEditor->get('data');
         $actionRows = $enteredState['structured']['before']['rows'] ?? null;
         self::assertIsArray($actionRows);
         $actionRowKey = array_key_first($actionRows);
@@ -1067,34 +1072,41 @@ final class SessionCockpitTest extends TestCase
         $enteredState['structured']['before']['rows'][$actionRowKey]['measurement'] = 12;
         $enteredState['structured']['before']['rows'][$actionRowKey]['unit'] = 'cm';
 
-        $secondTab->set('data.result', 'Изменение из второй вкладки');
+        $firstTab->set('data.result', 'Несохранённое поле другой части карты');
         self::assertSame(
-            'Изменение из второй вкладки',
+            'Несохранённое поле другой части карты',
             app(GetSession::class)->handle($admin, $session->fresh(), $client)?->result,
         );
 
-        $firstTab
-            ->call('saveClinicalTestEditor', (int) $session->getKey(), (int) $definition->getKey(), $enteredState, [
-                'structured' => $enteredState['structured'],
-            ])
+        $otherTabState = $secondEditor->get('data');
+        $otherTabState['structured']['before']['rows'][$actionRowKey]['measurement'] = 11;
+        $otherTabState['structured']['before']['rows'][$actionRowKey]['unit'] = 'cm';
+        $secondEditor
+            ->set('data.structured', $otherTabState['structured'])
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertNotified('Тест сохранён в сеансе');
+
+        $firstEditor
+            ->set('data.structured', $enteredState['structured'])
+            ->call('save')
             ->assertHasNoErrors()
             ->assertNotified('Изменения не сохранены');
 
-        self::assertSame(12, (int) $enteredState['structured']['before']['rows'][$actionRowKey]['measurement']);
+        self::assertSame(12, (int) $firstEditor->get("data.structured.before.rows.{$actionRowKey}.measurement"));
         self::assertTrue((bool) $firstTab->get("data.test_results.{$itemKey}.summary_only"));
         self::assertArrayNotHasKey('before', (array) $firstTab->get("data.test_results.{$itemKey}.structured"));
 
         $reloaded = app(GetSession::class)->handle($admin, $session->fresh(), $client);
         self::assertNotNull($reloaded);
-        self::assertSame('Изменение из второй вкладки', $reloaded->result);
-        self::assertNull($reloaded->testResults[0]->structuredPayload['before']['rows'][0]['measurement'] ?? null);
+        self::assertSame('Несохранённое поле другой части карты', $reloaded->result);
+        self::assertSame(11, $reloaded->testResults[0]->structuredPayload['before']['rows'][0]['measurement'] ?? null);
 
-        $firstTab->call('saveClinicalTestEditor', (int) $session->getKey(), (int) $definition->getKey(), $enteredState, [
-            'structured' => $enteredState['structured'],
-        ])->assertNotified('Тест сохранён в сеансе');
+        $firstEditor->call('save')->assertNotified('Тест сохранён в сеансе');
 
         $reloadedAfterRetry = app(GetSession::class)->handle($admin, $session->fresh(), $client);
         self::assertNotNull($reloadedAfterRetry);
+        self::assertSame('Несохранённое поле другой части карты', $reloadedAfterRetry->result);
         self::assertSame(12, $reloadedAfterRetry->testResults[0]->structuredPayload['before']['rows'][0]['measurement'] ?? null);
     }
 
