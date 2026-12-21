@@ -49,6 +49,7 @@ use App\Modules\Sessions\Application\DTOs\UpdateSessionCommand;
 use App\Modules\Sessions\Application\GetSession;
 use App\Modules\Sessions\Application\ListClientSessions;
 use App\Modules\Sessions\Application\MedicalSessionPainInitializer;
+use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalStage1BCatalogPreset;
 use App\Modules\Sessions\Application\UpdateSession;
 use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
@@ -901,6 +902,34 @@ final class SessionCockpitTest extends TestCase
         self::assertCount(1, $results);
         self::assertSame((int) $test->getKey(), (int) ($results[0]['test_id'] ?? 0));
         self::assertSame('Синтетика · Синтетический тест обновления', $results[0]['test_label'] ?? null);
+    }
+
+    public function test_compact_catalog_definition_does_not_eager_load_full_test_metadata(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+
+        $definition = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'compact_catalog_definition',
+            'name' => 'Компактная definition',
+            'section' => 'Основные тесты',
+            'test_type' => 'T1',
+            'catalog_config' => ['rows' => []],
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+
+        $catalog = app(MedicalClinicalCatalog::class);
+        $summary = $catalog->testSummaryDefinition((int) $organization->getKey(), (int) $definition->getKey());
+        self::assertNotNull($summary);
+        self::assertFalse($summary->relationLoaded('values'));
+        self::assertFalse($summary->relationLoaded('causeLinks'));
+
+        $full = $catalog->testDefinition((int) $organization->getKey(), (int) $definition->getKey());
+        self::assertNotNull($full);
+        self::assertTrue($full->relationLoaded('values'));
+        self::assertTrue($full->relationLoaded('causeLinks'));
     }
 
     public function test_structured_clinical_test_action_writes_back_to_the_repeater_item(): void
