@@ -250,6 +250,7 @@ final class ClinicalTestProtocol
             $byId->keys()->map(static fn (mixed $id): int => (int) $id)->all(),
         );
         $typeEngine = app(MedicalClinicalTypeEngine::class);
+        $tagSelection = app(MedicalSessionTagSelection::class);
         $rows = [];
 
         foreach ($definitions as $definition) {
@@ -259,6 +260,8 @@ final class ClinicalTestProtocol
                 continue;
             }
             $structured = is_array($raw['structured'] ?? null) ? $raw['structured'] : [];
+            $structured = $tagSelection->normalize($definition, $structured, (int) $model->organization_id);
+            $structured['global_tag_search_ids'] = self::positiveIds($structured['global_tag_ids'] ?? []);
             $sources = MedicalSessionTagSelection::sources($structured);
             $causeIds = self::positiveIds(array_merge(
                 is_array($raw['cause_ids'] ?? null) ? $raw['cause_ids'] : [],
