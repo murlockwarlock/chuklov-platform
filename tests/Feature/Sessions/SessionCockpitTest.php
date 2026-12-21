@@ -9,7 +9,9 @@ use App\Filament\Resources\Clients\Resources\Sessions\Pages\CreateMedicalSession
 use App\Filament\Resources\Clients\Resources\Sessions\Pages\EditMedicalSession;
 use App\Filament\Resources\Clients\Resources\Sessions\Pages\ManageClientSessions;
 use App\Filament\Resources\Clients\Resources\Sessions\Pages\ViewMedicalSession;
+use App\Filament\Resources\Clients\Resources\Sessions\Schemas\ClinicalTestProtocol;
 use App\Livewire\ClinicalTestEditor;
+use App\Livewire\MedicalSessionTestMap;
 use App\Models\User;
 use App\Modules\AI\Application\Actions\DispatchAsyncAiRun;
 use App\Modules\AI\Application\Actions\GetClinicalAiResult;
@@ -960,23 +962,28 @@ final class SessionCockpitTest extends TestCase
         $structured['after']['rows'][0]['unit'] = 'cm';
         unset($structured['before']['rows'][0]['movement_phase'], $structured['after']['rows'][0]['movement_phase']);
 
-        $component
-            ->call('saveClinicalTestEditor', (int) $session->getKey(), (int) $definition->getKey(), [
-                'test_id' => (string) $definition->getKey(),
-                'priority' => true,
-                'priority_regions' => ['otto'],
-                'structured' => $structured,
-            ], ['structured' => $structured])
-            ->assertHasNoErrors()
-            ->assertNotified('Тест сохранён в сеансе');
-
         $editor = Livewire::actingAs($admin)->test(ClinicalTestEditor::class, [
             'sessionId' => (int) $session->getKey(),
             'testId' => (int) $definition->getKey(),
         ]);
-        $editor->call('save')->assertDispatched('clinical-test-editor-save');
+        $editor
+            ->set('data.test_id', (string) $definition->getKey())
+            ->set('data.priority', true)
+            ->set('data.priority_regions', ['otto'])
+            ->set('data.structured', $structured)
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertDispatched('clinical-test-editor-saved')
+            ->assertNotified('Тест сохранён в сеансе');
 
-        $updated = collect(array_values($component->get('data.test_results') ?? []))
+        $map = Livewire::actingAs($admin)->test(MedicalSessionTestMap::class, [
+            'sessionId' => (int) $session->getKey(),
+        ]);
+        $savedState = ClinicalTestProtocol::editorStateFor($admin, $session->fresh(), $client, (int) $definition->getKey());
+        $summary = ClinicalTestProtocol::summaryStateFor([$savedState])[0] ?? [];
+        $map->call('refreshAfterEditorSave', (int) $session->getKey(), (int) $definition->getKey(), $summary);
+
+        $updated = collect(array_values($map->get('data.test_results') ?? []))
             ->first(static fn (mixed $row): bool => is_array($row) && (int) ($row['test_id'] ?? 0) === (int) $definition->getKey());
 
         self::assertIsArray($updated);

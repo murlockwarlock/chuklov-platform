@@ -76,7 +76,12 @@ final readonly class UpdateSession
             }
 
             if ($command->expectedSnapshot !== null
-                && ! hash_equals($command->expectedSnapshot, $this->snapshotHasher->forSession($existing))) {
+                && ! hash_equals(
+                    $command->expectedSnapshot,
+                    $command->testResultsProvided
+                        ? $this->snapshotHasher->forSession($existing)
+                        : $this->snapshotHasher->forSessionWithoutTestResults($existing),
+                )) {
                 throw ValidationException::withMessages([
                     'session' => 'Медицинский сеанс изменился в другой вкладке. Обновите его перед сохранением.',
                 ]);

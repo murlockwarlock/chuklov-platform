@@ -7,17 +7,23 @@ use App\Models\User;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalSessionAuthorization;
+use App\Modules\Sessions\Application\MedicalSessionSnapshotHasher;
+use App\Modules\Sessions\Application\DTOs\UpdateMedicalSessionTestCommand;
+use App\Modules\Sessions\Application\UpdateMedicalSessionTest;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
+use Filament\Notifications\Notification;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Concerns\RestrictsFileUploadsToSchemaComponents;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Illuminate\Contracts\View\View;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Throwable;
 
 final class ClinicalTestEditor extends Component implements HasActions, HasSchemas
 {
@@ -31,6 +37,9 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
     #[Locked]
     public int $testId = 0;
 
+    #[Locked]
+    public string $expectedSnapshot = '';
+
     /** @var array<string, mixed>|null */
     public ?array $data = [];
 
@@ -39,6 +48,7 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
         $this->sessionId = $sessionId;
         $this->testId = $testId;
         $this->authorizeEditor();
+        $this->expectedSnapshot = app(MedicalSessionSnapshotHasher::class)->forTest($this->session(), $this->testId);
         $this->form->fill($this->editorState());
     }
 
@@ -58,14 +68,66 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
         $this->authorizeEditor();
         $validated = $this->form->getState();
         $raw = $this->form->getRawState();
+        $current = $this->editorState();
+        if ($current === []) {
+            Notification::make()
+                ->danger()
+                ->title(__('Тест не сохранён'))
+                ->body(__('Не удалось прочитать тест. Обновите страницу и повторите действие.'))
+                ->send();
 
-        $this->dispatch(
-            'clinical-test-editor-save',
-            sessionId: $this->sessionId,
-            testId: $this->testId,
-            data: $validated,
-            rawData: is_array($raw) ? $raw : [],
-        );
+            return;
+        }
+
+        try {
+            $updatedItem = ClinicalTestProtocol::mergeEditorState(
+                $current,
+                is_array($validated) ? $validated : [],
+                is_array($raw) ? $raw : [],
+            );
+            $result = app(UpdateMedicalSessionTest::class)->handle(
+                $this->actor(),
+                $this->session(),
+                new UpdateMedicalSessionTestCommand(
+                    testId: $this->testId,
+                    test: $updatedItem,
+                    expectedSnapshot: $this->expectedSnapshot,
+                ),
+                $this->session()->client,
+            );
+            $summary = [];
+            if ($result !== null) {
+                $savedState = $this->editorState();
+                $summary = ClinicalTestProtocol::summaryStateFor([$savedState])[0] ?? [];
+            }
+            Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
+            $this->dispatch(
+                'clinical-test-editor-saved',
+                sessionId: $this->sessionId,
+                testId: $this->testId,
+                summary: $summary,
+            );
+        } catch (ValidationException $exception) {
+            $body = $this->isSnapshotConflict($exception)
+                ? __('Тест изменился в другой вкладке, поэтому данные не сохранены. Введённые значения остались в форме. Сверьте актуальные данные и нажмите «Сохранить тест» ещё раз.')
+                : (string) collect($exception->errors())->flatten()->first();
+            if ($this->isSnapshotConflict($exception)) {
+                $this->expectedSnapshot = app(MedicalSessionSnapshotHasher::class)->forTest($this->session(), $this->testId);
+            }
+            Notification::make()
+                ->danger()
+                ->title(__('Изменения не сохранены'))
+                ->body($body)
+                ->persistent()
+                ->send();
+        } catch (Throwable $exception) {
+            Notification::make()
+                ->danger()
+                ->title(__('Изменения не сохранены'))
+                ->body(__('Не удалось сохранить тест. Введённые значения остались в форме. Повторите действие.'))
+                ->send();
+            report($exception);
+        }
     }
 
     public function render(): View
@@ -120,5 +182,13 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
             app(OrganizationContext::class)->id(),
             $this->testId,
         );
+    }
+
+    private function isSnapshotConflict(ValidationException $exception): bool
+    {
+        return collect($exception->errors())
+            ->flatten()
+            ->contains(static fn (mixed $message): bool => str_contains(mb_strtolower((string) $message), 'измен')
+                && str_contains(mb_strtolower((string) $message), 'друг'));
     }
 }

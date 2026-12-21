@@ -109,7 +109,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
-use Livewire\Attributes\On;
 use Throwable;
 
 class EditMedicalSession extends LocalizedEditRecord
@@ -138,6 +137,9 @@ class EditMedicalSession extends LocalizedEditRecord
     private ?Collection $clinicalDocumentAiRunsCache = null;
 
     private ?Collection $postureAiRunsCache = null;
+
+    /** @var list<array<string, mixed>>|null */
+    private ?array $clinicalTestSummaryForUi = null;
 
     protected function getHeaderActions(): array
     {
@@ -2241,28 +2243,13 @@ class EditMedicalSession extends LocalizedEditRecord
                     ])->columnSpanFull(),
                 Section::make(__('2. Кинезиологические и мануальные тесты'))
                     ->schema([
-                        Placeholder::make('test_catalog_empty')
-                            ->content(__('Каталог клинических тестов пока пуст. Настройте его перед заполнением протокола.'))
-                            ->visible(fn (): bool => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()) === [] && $this->session()->testResults()->doesntExist())
+                        View::make('filament.resources.clients.resources.sessions.medical-session-test-map')
+                            ->viewData(['sessionId' => (int) $this->session()->getKey()])
                             ->columnSpanFull(),
-                        Actions::make([
-                            Action::make('configureClinicalCatalog')
-                                ->label(__('Настроить каталог тестов'))
-                                ->url(MedicalClinicalCatalogConfiguration::getUrl())
-                                ->visible(fn (): bool => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()) === [] && MedicalClinicalCatalogConfiguration::canAccess()),
-                        ])->columnSpanFull(),
-                        ClinicalTestProtocol::counters(),
-                        ClinicalTestProtocol::suggestedTest(fn () => app(SuggestSpecializedTest::class)->suggestions(
-                            actor: $this->actor(),
-                            session: $this->session(),
-                            client: $this->parentClient(),
-                        )),
-                        ClinicalTestProtocol::addTest(),
-                        ClinicalTestProtocol::field(),
                         Hidden::make('causes_manual_override')->default(false)->dehydrated(),
                         Placeholder::make('derived_causes')
                             ->label(__('Причины по результатам тестов'))
-                            ->content(fn (Get $get): string => self::causeNames(self::derivedCauseIds($get)))
+                            ->content(fn (Get $get): string => self::causeNames($this->derivedCauseIds($get)))
                             ->visible(fn (Get $get): bool => $get('causes_manual_override') !== true)
                             ->columnSpanFull(),
                         Actions::make([
@@ -2277,8 +2264,8 @@ class EditMedicalSession extends LocalizedEditRecord
                                 ->label(__('Вернуться к причинам из тестов'))
                                 ->icon('heroicon-o-arrow-uturn-left')
                                 ->color('gray')
-                                ->action(static function (Get $get, Set $set): void {
-                                    $set('cause_ids', self::derivedCauseIds($get));
+                                ->action(function (Get $get, Set $set): void {
+                                    $set('cause_ids', $this->derivedCauseIds($get));
                                     $set('causes_manual_override', false);
                                 })
                                 ->visible(fn (Get $get): bool => $get('causes_manual_override') === true),
@@ -2471,7 +2458,6 @@ class EditMedicalSession extends LocalizedEditRecord
         );
     }
 
-    #[On('clinical-test-editor-save')]
     public function saveClinicalTestEditor(int $sessionId, int $testId, array $data, array $rawData = []): void
     {
         if ($sessionId !== (int) $this->session()->getKey() || $testId < 1) {
@@ -2551,6 +2537,7 @@ class EditMedicalSession extends LocalizedEditRecord
         $data = is_array($this->data) ? $this->data : [];
         $data['test_results'] = $testResults;
         $data['test_results_mode'] = 'full';
+        $data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($this->session());
 
         return SessionForm::withStableLineageKeys($data);
     }
@@ -2576,10 +2563,13 @@ class EditMedicalSession extends LocalizedEditRecord
         }
 
         $explicitFormData = $formData !== null;
-        if (! $explicitFormData && ($this->data['test_results_mode'] ?? null) === 'summary') {
+        if (! $explicitFormData
+            && $changedKey !== null
+            && str_starts_with($changedKey, 'test_results')
+            && ($this->data['test_results_mode'] ?? null) === 'summary') {
             $summaryResults = is_array($this->data['test_results'] ?? null) ? $this->data['test_results'] : [];
             $formData = $this->clinicalTestFormData();
-            $formData['test_results'] = $this->mergeSummaryTestResults(
+            $formData['test_results'] = ClinicalTestProtocol::mergeSummaryTestResults(
                 is_array($formData['test_results'] ?? null) ? $formData['test_results'] : [],
                 $summaryResults,
             );
@@ -2646,53 +2636,6 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->data['test_results_mode'] = 'summary';
     }
 
-    /**
-     * @param  array<int, mixed>  $fullResults
-     * @param  array<int, mixed>  $summaryResults
-     * @return list<array<string, mixed>>
-     */
-    private function mergeSummaryTestResults(array $fullResults, array $summaryResults): array
-    {
-        $fullById = collect($fullResults)
-            ->filter(static fn (mixed $row): bool => is_array($row))
-            ->keyBy(static fn (array $row): int => (int) ($row['test_id'] ?? 0));
-        $merged = [];
-
-        foreach (array_values($summaryResults) as $summary) {
-            if (! is_array($summary)) {
-                continue;
-            }
-            $testId = (int) ($summary['test_id'] ?? 0);
-            if ($testId < 1) {
-                continue;
-            }
-            $current = $fullById->get($testId);
-            if (! is_array($current)) {
-                $current = ClinicalTestProtocol::stateFor([['test_id' => $testId]])[0] ?? $summary;
-            }
-
-            foreach (['before_value_id', 'after_value_id', 'cause_ids', 'review_again', 'previous_after', 'priority', 'priority_regions'] as $key) {
-                if (array_key_exists($key, $summary)) {
-                    $current[$key] = $summary[$key];
-                }
-            }
-            if (is_array($summary['tag_selection'] ?? null)) {
-                $structured = is_array($current['structured'] ?? null) ? $current['structured'] : [];
-                $structured['tag_ids'] = is_array($summary['tag_selection']['tag_ids'] ?? null)
-                    ? array_values($summary['tag_selection']['tag_ids'])
-                    : [];
-                $structured['global_tag_ids'] = is_array($summary['tag_selection']['global_tag_ids'] ?? null)
-                    ? array_values($summary['tag_selection']['global_tag_ids'])
-                    : [];
-                $structured['global_tag_search_ids'] = $structured['global_tag_ids'];
-                $current['structured'] = $structured;
-            }
-            $merged[] = $current;
-        }
-
-        return $merged;
-    }
-
     private function refreshSnapshotForModalRetry(ValidationException $exception, array $formData, ?int $retryTestId): bool
     {
         if (! $this->isSnapshotConflict($exception)) {
@@ -2741,7 +2684,7 @@ class EditMedicalSession extends LocalizedEditRecord
         }
         $this->data = $freshData;
         $this->form->fill($freshData);
-        $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
+        $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSessionWithoutTestResults($fresh);
 
         try {
             $this->save(false, false);
@@ -2902,7 +2845,7 @@ class EditMedicalSession extends LocalizedEditRecord
             'priority_tag_ids' => $priorityTagIds,
             'cause_ids' => array_map(static fn (array $cause): int => $cause['id'], $decrypted->causes),
             'causes_manual_override' => $decrypted->causesManualOverride,
-            'expected_snapshot' => app(MedicalSessionSnapshotHasher::class)->forSession($record),
+            'expected_snapshot' => app(MedicalSessionSnapshotHasher::class)->forSessionWithoutTestResults($record),
         ];
     }
 
@@ -2932,7 +2875,9 @@ class EditMedicalSession extends LocalizedEditRecord
                 ->where('id', $updated->id)
                 ->firstOrFail();
             $this->record = $fresh;
-            $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
+            $this->data['expected_snapshot'] = $command->testResultsProvided
+                ? app(MedicalSessionSnapshotHasher::class)->forSession($fresh)
+                : app(MedicalSessionSnapshotHasher::class)->forSessionWithoutTestResults($fresh);
             if (ClinicalTestProtocol::isSummaryState($data['test_results'] ?? null) === false
                 && is_array($data['test_results'] ?? null)) {
                 $this->data['test_results'] = ClinicalTestProtocol::summaryStateFor($data['test_results']);
@@ -2985,7 +2930,7 @@ class EditMedicalSession extends LocalizedEditRecord
     /** @return array<int, string> */
     private function rootCauseOptions(Get $get): array
     {
-        $testResults = $get('../../test_results');
+        $testResults = $this->clinicalTestResultsForUi($get);
         $summary = app(AggregateMedicalSessionCauses::class)->handle(is_array($testResults) ? $testResults : []);
         $causeIds = array_column($summary, 'cause_id');
         $summaryByCause = collect($summary)->keyBy('cause_id');
@@ -3064,10 +3009,7 @@ class EditMedicalSession extends LocalizedEditRecord
     /** @return array<int, string> */
     private function priorityTagOptions(Get $get, ?int $currentId = null): array
     {
-        $testResults = $get('test_results');
-        if (! is_array($testResults)) {
-            $testResults = $get('../../test_results');
-        }
+        $testResults = $this->clinicalTestResultsForUi($get);
         $summary = app(AggregateMedicalSessionCauses::class)->tags(is_array($testResults) ? $testResults : []);
         $ids = array_values(array_unique(array_map(
             static fn (array $item): int => (int) $item['tag_id'],
@@ -3105,10 +3047,7 @@ class EditMedicalSession extends LocalizedEditRecord
     {
         $roots = $get('root_causes');
         $roots = is_array($roots) ? array_values(array_filter($roots, 'is_array')) : [];
-        $testResults = $get('test_results');
-        if (! is_array($testResults)) {
-            $testResults = $get('../../test_results');
-        }
+        $testResults = $this->clinicalTestResultsForUi($get);
         $currentTagIds = array_values(array_map(
             static fn (array $item): int => (int) $item['tag_id'],
             app(AggregateMedicalSessionCauses::class)->tags(is_array($testResults) ? $testResults : []),
@@ -3458,14 +3397,36 @@ class EditMedicalSession extends LocalizedEditRecord
     }
 
     /** @return list<int> */
-    private static function derivedCauseIds(Get $get): array
+    private function derivedCauseIds(Get $get): array
     {
-        $testResults = $get('test_results');
+        $testResults = $this->clinicalTestResultsForUi($get);
 
         return array_column(
             app(AggregateMedicalSessionCauses::class)->handle(is_array($testResults) ? $testResults : []),
             'cause_id',
         );
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function clinicalTestResultsForUi(Get $get): array
+    {
+        if ($this->clinicalTestSummaryForUi !== null) {
+            return $this->clinicalTestSummaryForUi;
+        }
+
+        $session = $this->session();
+        $source = app(GetSession::class)->handle($this->actor(), $session, $this->parentClient());
+        if ($source instanceof MedicalSessionData) {
+            return $this->clinicalTestSummaryForUi = ClinicalTestProtocol::summaryStateForSession(
+                $source,
+                $session,
+                $this->parentClient(),
+            );
+        }
+
+        $fallback = $get('test_results');
+
+        return $this->clinicalTestSummaryForUi = is_array($fallback) ? $fallback : [];
     }
 
     /** @param list<int> $causeIds */

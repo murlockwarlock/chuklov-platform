@@ -18,6 +18,7 @@ use App\Modules\Sessions\Application\MedicalSessionAuthorization;
 use App\Modules\Sessions\Application\MedicalSessionTestReader;
 use App\Modules\Sessions\Application\MedicalSessionTestHistoryReader;
 use App\Modules\Sessions\Application\MedicalSessionTagSelection;
+use App\Modules\Sessions\Application\DTOs\MedicalSessionData;
 use App\Modules\Sessions\Application\SaveMedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Enums\MedicalTestType;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
@@ -157,6 +158,41 @@ final class ClinicalTestProtocol
             ->all());
     }
 
+    /** @return list<array<string, mixed>> */
+    public static function fullStateForSession(MedicalSessionData $session, MedicalSession $model, Client $client): array
+    {
+        $results = array_map(static fn ($test): array => [
+            'test_id' => $test->testId,
+            'before_value_id' => $test->beforeValueId,
+            'after_value_id' => $test->afterValueId,
+            'cause_ids' => array_map(static fn (array $cause): int => $cause['id'], $test->causes),
+            'structured' => $test->structuredPayload,
+            'before_violation_count' => $test->beforeViolationCount,
+            'after_violation_count' => $test->afterViolationCount,
+            'review_again' => $test->reviewAgain,
+            'priority' => $test->priority,
+            'priority_regions' => $test->priorityRegions,
+            'stabilized' => $test->stabilized,
+            'complex_case' => $test->complexCase,
+            'new_cause_ids' => $test->newCauseIds,
+        ], $session->testResults);
+
+        return self::stateFor(
+            $results,
+            app(MedicalSessionTestHistoryReader::class)->previousForClient(
+                $client,
+                $model->occurred_at,
+                (int) $model->getKey(),
+            ),
+        );
+    }
+
+    /** @return list<array<string, mixed>> */
+    public static function summaryStateForSession(MedicalSessionData $session, MedicalSession $model, Client $client): array
+    {
+        return self::summaryStateFor(self::fullStateForSession($session, $model, $client));
+    }
+
     /** @return array<string, mixed> */
     public static function editorStateFor(User $actor, MedicalSession $session, Client $client, int $testId): array
     {
@@ -243,6 +279,53 @@ final class ClinicalTestProtocol
         }, $fullState));
     }
 
+    /**
+     * @param  array<int, mixed>  $fullResults
+     * @param  array<int, mixed>  $summaryResults
+     * @return list<array<string, mixed>>
+     */
+    public static function mergeSummaryTestResults(array $fullResults, array $summaryResults): array
+    {
+        $fullById = collect($fullResults)
+            ->filter(static fn (mixed $row): bool => is_array($row))
+            ->keyBy(static fn (array $row): int => (int) ($row['test_id'] ?? 0));
+        $merged = [];
+
+        foreach (array_values($summaryResults) as $summary) {
+            if (! is_array($summary)) {
+                continue;
+            }
+            $testId = (int) ($summary['test_id'] ?? 0);
+            if ($testId < 1) {
+                continue;
+            }
+            $current = $fullById->get($testId);
+            if (! is_array($current)) {
+                $current = self::stateFor([['test_id' => $testId]])[0] ?? $summary;
+            }
+
+            foreach (['before_value_id', 'after_value_id', 'cause_ids', 'review_again', 'previous_after', 'priority', 'priority_regions'] as $key) {
+                if (array_key_exists($key, $summary)) {
+                    $current[$key] = $summary[$key];
+                }
+            }
+            if (is_array($summary['tag_selection'] ?? null)) {
+                $structured = is_array($current['structured'] ?? null) ? $current['structured'] : [];
+                $structured['tag_ids'] = is_array($summary['tag_selection']['tag_ids'] ?? null)
+                    ? array_values($summary['tag_selection']['tag_ids'])
+                    : [];
+                $structured['global_tag_ids'] = is_array($summary['tag_selection']['global_tag_ids'] ?? null)
+                    ? array_values($summary['tag_selection']['global_tag_ids'])
+                    : [];
+                $structured['global_tag_search_ids'] = $structured['global_tag_ids'];
+                $current['structured'] = $structured;
+            }
+            $merged[] = $current;
+        }
+
+        return $merged;
+    }
+
     /** @return array{before:int,after:int,resolved:int,new:int,stabilized:bool,complex:bool} */
     private static function summaryCounts(
         ?MedicalTestDefinition $definition,
@@ -308,9 +391,9 @@ final class ClinicalTestProtocol
             ->reorderableWithButtons()
             ->collapsible()
             ->collapsed(fn (Schema $item): bool => ! str_contains((string) ($item->getStateSnapshot()['test_label'] ?? ''), 'Тест по запросу нарушений'))
-            ->afterStateUpdated(function (Component $livewire): void {
+            ->afterStateUpdated(function (Component $livewire, mixed $state): void {
                 if (method_exists($livewire, 'persistClinicalTestResults')) {
-                    $livewire->persistClinicalTestResults();
+                    $livewire->persistClinicalTestResults('test_results', $state);
                 }
             })
             ->extraItemActions([self::editTestAction()])
@@ -365,7 +448,7 @@ final class ClinicalTestProtocol
                                 return;
                             }
                             $set('test_results', $next);
-                            if ($livewire instanceof EditMedicalSession && ! $livewire->persistClinicalTestResults()) {
+                            if (method_exists($livewire, 'persistClinicalTestResults') && ! $livewire->persistClinicalTestResults('test_results', $next)) {
                                 $action->halt();
 
                                 return;
@@ -375,9 +458,11 @@ final class ClinicalTestProtocol
                                 ->title(__('Тест добавлен в протокол'))
                                 ->body(__('Заполните поля теста и сохраните подтверждённый результат специалиста.'))
                                 ->send();
-                            $livewire->redirect(MedicalSessionResource::getUrl('edit', [
-                                'record' => $livewire->getRecord(),
-                            ], shouldGuessMissingParameters: true), navigate: false);
+                            if ($livewire instanceof EditMedicalSession) {
+                                $livewire->redirect(MedicalSessionResource::getUrl('edit', [
+                                    'record' => $livewire->getRecord(),
+                                ], shouldGuessMissingParameters: true), navigate: false);
+                            }
                         }),
                 ])->columnSpanFull(),
             ])
@@ -526,7 +611,9 @@ final class ClinicalTestProtocol
             ->modalContent(function (array $arguments, Repeater $component, Component $livewire) {
                 $item = self::itemState($component, $arguments);
                 $testId = (int) ($item['test_id'] ?? 0);
-                $record = $livewire instanceof EditMedicalSession ? $livewire->getRecord() : null;
+                $record = $livewire instanceof EditMedicalSession
+                    ? $livewire->getRecord()
+                    : (method_exists($livewire, 'clinicalTestSession') ? $livewire->clinicalTestSession() : null);
 
                 return view('filament.resources.clients.resources.sessions.actions.clinical-test-editor', [
                     'sessionId' => $record instanceof MedicalSession ? (int) $record->getKey() : 0,

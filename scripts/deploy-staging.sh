@@ -711,6 +711,21 @@ docker run --rm --env-file "$environment" \
     -v "$candidate_build_cache:/app/bootstrap/cache" \
     -w /app "chuklov-staging-app:$revision" \
     php artisan filament:assets
+required_filament_assets=(
+    public/js/filament/filament/app.js
+    public/js/filament/schemas/schemas.js
+    public/js/filament/support/support.js
+    public/js/filament/actions/actions.js
+    public/js/filament/notifications/notifications.js
+    public/css/filament/filament/app.css
+)
+for asset in "${required_filament_assets[@]}"; do
+    if [[ ! -s "$release/$asset" ]]; then
+        echo "Filament asset is missing after filament:assets: $asset" >&2
+        exit 1
+    fi
+done
+echo "Filament assets generated and verified."
 docker run --rm -v "$release:/app" -w /app node:24.6.0-alpine npm ci --ignore-scripts
 docker run --rm -v "$release:/app" -w /app node:24.6.0-alpine npm run build
 

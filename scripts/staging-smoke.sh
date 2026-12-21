@@ -91,6 +91,23 @@ if ! jq -e '.status == "ok" and (.checks | to_entries | all(.value == true))' <<
 fi
 ok 'HEALTH'
 
+filament_assets=(
+    /js/filament/filament/app.js
+    /js/filament/schemas/schemas.js
+    /js/filament/support/support.js
+    /js/filament/actions/actions.js
+    /js/filament/notifications/notifications.js
+    /css/filament/filament/app.css
+)
+staging_origin="${STAGING_HEALTH_URL%/health}"
+for asset in "${filament_assets[@]}"; do
+    http_code="$(curl --noproxy '*' --fail --silent --show-error --output /dev/null --write-out '%{http_code}' "$staging_origin$asset")"
+    if [[ "$http_code" != '200' ]]; then
+        fail 'FILAMENT ASSETS' "$asset returned HTTP $http_code"
+    fi
+done
+ok 'FILAMENT ASSETS'
+
 running_services="$(ssh "${ssh_options[@]}" "$remote" "${compose_arguments[@]}" ps --status running --services)"
 for service in app horizon scheduler postgres redis telegram mailpit; do
     if ! grep -Fxq "$service" <<< "$running_services"; then

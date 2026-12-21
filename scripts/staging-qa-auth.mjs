@@ -21,7 +21,23 @@ function readJson(filename) {
     return JSON.parse(fs.readFileSync(filename, 'utf8'));
 }
 
-export function loadCrmQaConfig(privateDirectory = defaultPrivateDirectory) {
+export function loadCrmQaConfig(privateDirectory = defaultPrivateDirectory, injectedConfig = null) {
+    if (injectedConfig && typeof injectedConfig === 'object') {
+        const origin = new URL(injectedConfig.origin).origin;
+        const credentials = injectedConfig.credentials;
+        const mfa = injectedConfig.mfa;
+        if (! credentials?.qa_email || ! credentials?.password || ! mfa?.secret) {
+            throw new StagingQaAuthenticationError('configured CRM QA profile is incomplete');
+        }
+
+        return {
+            origin,
+            credentials,
+            mfa,
+            statePath: typeof injectedConfig.statePath === 'string' ? injectedConfig.statePath : null,
+        };
+    }
+
     const profile = readJson(privateFile(privateDirectory, 'profile.json'));
     if (! profile.crm_user_id || ! profile.crm_credentials_file || ! profile.crm_mfa_file || ! profile.crm_browser_state_file) {
         throw new StagingQaAuthenticationError('configured CRM QA profile is incomplete');
@@ -164,7 +180,7 @@ export async function saveCrmQaBrowserState(page, statePath) {
 }
 
 export async function authenticateCrmQa(page, options = {}) {
-    const config = loadCrmQaConfig(options.privateDirectory ?? defaultPrivateDirectory);
+    const config = loadCrmQaConfig(options.privateDirectory ?? defaultPrivateDirectory, options.config ?? null);
     const timeout = options.timeout ?? 30000;
     const loginResponse = await page.goto(`${config.origin}/admin/login`, { waitUntil: 'domcontentloaded', timeout });
     const clockOffsetMs = serverClockOffsetMs(loginResponse);
@@ -241,12 +257,19 @@ export async function authenticateCrmQa(page, options = {}) {
         throw new StagingQaAuthenticationError('CRM QA re-authentication returned to login');
     }
 
-    await saveCrmQaBrowserState(page, config.statePath);
-    return { reauthenticated: true, origin: config.origin };
+    const state = await page.context().storageState();
+    if (options.saveState !== false) {
+        if (! config.statePath) {
+            throw new StagingQaAuthenticationError('CRM QA browser state path is not configured');
+        }
+        await saveCrmQaBrowserState(page, config.statePath);
+    }
+
+    return { reauthenticated: true, origin: config.origin, state };
 }
 
 export async function ensureCrmQaAuthenticated(page, options = {}) {
-    const config = loadCrmQaConfig(options.privateDirectory ?? defaultPrivateDirectory);
+    const config = loadCrmQaConfig(options.privateDirectory ?? defaultPrivateDirectory, options.config ?? null);
     const target = options.targetUrl === undefined ? undefined : targetUrl(config.origin, options.targetUrl);
 
     if (target && page.url() !== target && !(await isCrmLoginPage(page))) {
