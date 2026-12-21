@@ -645,6 +645,8 @@ class StagingDeploymentScriptTest extends TestCase
         self::assertStringContainsString('ensureCrmQaAuthenticated', $authPreflight);
         self::assertStringContainsString("'/js/filament/actions/actions.js'", $authPreflight);
         self::assertStringContainsString("'/js/filament/notifications/notifications.js'", $authPreflight);
+        self::assertStringContainsString('status !== 200', $authPreflight);
+        self::assertStringContainsString('did not reach the authenticated admin page', $authPreflight);
         self::assertStringContainsString("fs.writeFileSync('/out/state.json'", $authPreflight);
     }
 
