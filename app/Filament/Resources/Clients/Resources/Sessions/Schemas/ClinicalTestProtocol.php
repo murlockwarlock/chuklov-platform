@@ -2252,12 +2252,14 @@ final class ClinicalTestProtocol
     {
         $configuration = $test->catalogConfiguration();
         $links = [];
-        foreach ($test->causeLinks as $link) {
-            if (! $link->is_active) {
-                continue;
+        if ($test->relationLoaded('causeLinks')) {
+            foreach ($test->causeLinks as $link) {
+                if (! $link->is_active) {
+                    continue;
+                }
+                $scope = $link->scope_key === null ? '__root' : (string) $link->scope_key;
+                $links[$scope][] = (int) $link->medical_cause_definition_id;
             }
-            $scope = $link->scope_key === null ? '__root' : (string) $link->scope_key;
-            $links[$scope][] = (int) $link->medical_cause_definition_id;
         }
         foreach ($links as $scope => $causeIds) {
             $links[$scope] = array_values(array_unique($causeIds));
