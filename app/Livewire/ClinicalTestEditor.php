@@ -66,20 +66,20 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
     public function save(): void
     {
         $this->authorizeEditor();
-        $validated = $this->form->getState();
-        $raw = $this->form->getRawState();
-        $current = $this->editorState();
-        if ($current === []) {
-            Notification::make()
-                ->danger()
-                ->title(__('Тест не сохранён'))
-                ->body(__('Не удалось прочитать тест. Обновите страницу и повторите действие.'))
-                ->send();
-
-            return;
-        }
-
         try {
+            $validated = $this->form->getState();
+            $raw = $this->form->getRawState();
+            $current = $this->editorState();
+            if ($current === []) {
+                Notification::make()
+                    ->danger()
+                    ->title(__('Тест не сохранён'))
+                    ->body(__('Не удалось прочитать тест. Обновите страницу и повторите действие.'))
+                    ->send();
+
+                return;
+            }
+
             $updatedItem = ClinicalTestProtocol::mergeEditorState(
                 $current,
                 is_array($validated) ? $validated : [],

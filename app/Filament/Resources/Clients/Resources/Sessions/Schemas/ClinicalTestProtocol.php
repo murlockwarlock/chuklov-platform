@@ -854,6 +854,11 @@ final class ClinicalTestProtocol
                 $updatedStructured[$key] = $currentStructured[$key];
             }
         }
+        if ($tagSelection !== null) {
+            $updatedStructured['tag_ids'] = self::positiveIds($tagSelection['tag_ids'] ?? []);
+            $updatedStructured['global_tag_ids'] = self::positiveIds($tagSelection['global_tag_ids'] ?? []);
+            $updatedStructured['global_tag_search_ids'] = $updatedStructured['global_tag_ids'];
+        }
         $test = self::definition((int) ($updatedItem['test_id'] ?? 0));
         if ($test instanceof MedicalTestDefinition) {
             $updatedStructured = self::normalizeHypothesisState($test, $updatedStructured);
