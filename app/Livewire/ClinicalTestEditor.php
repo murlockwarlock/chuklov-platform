@@ -124,6 +124,9 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
                     })
                     ->values()
                     ->all(),
+                'editor_row_keys' => self::structuredRowKeys(
+                    is_array($updatedItem['structured'] ?? null) ? $updatedItem['structured'] : [],
+                ),
             ]);
             $body = $this->isSnapshotConflict($exception)
                 ? __('Тест изменился в другой вкладке, поэтому данные не сохранены. Введённые значения остались в форме. Сверьте актуальные данные и нажмите «Сохранить тест» ещё раз.')
@@ -207,5 +210,22 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
             ->flatten()
             ->contains(static fn (mixed $message): bool => str_contains(mb_strtolower((string) $message), 'измен')
                 && str_contains(mb_strtolower((string) $message), 'друг'));
+    }
+
+    /** @return array<string, list<string>> */
+    private static function structuredRowKeys(array $structured): array
+    {
+        $keys = [];
+        foreach (['before', 'after'] as $phase) {
+            $rows = $structured[$phase]['rows'] ?? [];
+            $keys[$phase] = array_values(array_map(
+                static fn (mixed $row): string => is_array($row)
+                    ? (string) ($row['key'] ?? '')
+                    : get_debug_type($row),
+                is_array($rows) ? $rows : [],
+            ));
+        }
+
+        return $keys;
     }
 }
