@@ -66,6 +66,10 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
     public function save(): void
     {
         $this->authorizeEditor();
+        $validated = [];
+        $raw = [];
+        $current = [];
+        $updatedItem = [];
         try {
             $validated = $this->form->getState();
             $raw = $this->form->getRawState();
@@ -124,9 +128,20 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
                     })
                     ->values()
                     ->all(),
-                'editor_row_keys' => self::structuredRowKeys(
-                    is_array($updatedItem['structured'] ?? null) ? $updatedItem['structured'] : [],
-                ),
+                'editor_row_keys' => [
+                    'current' => self::structuredRowKeys(
+                        is_array($current['structured'] ?? null) ? $current['structured'] : [],
+                    ),
+                    'validated' => self::structuredRowKeys(
+                        is_array($validated['structured'] ?? null) ? $validated['structured'] : [],
+                    ),
+                    'raw' => self::structuredRowKeys(
+                        is_array($raw['structured'] ?? null) ? $raw['structured'] : [],
+                    ),
+                    'merged' => self::structuredRowKeys(
+                        is_array($updatedItem['structured'] ?? null) ? $updatedItem['structured'] : [],
+                    ),
+                ],
             ]);
             $body = $this->isSnapshotConflict($exception)
                 ? __('Тест изменился в другой вкладке, поэтому данные не сохранены. Введённые значения остались в форме. Сверьте актуальные данные и нажмите «Сохранить тест» ещё раз.')
