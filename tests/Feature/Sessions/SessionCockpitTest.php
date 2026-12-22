@@ -1005,8 +1005,12 @@ final class SessionCockpitTest extends TestCase
 
         self::assertNotNull($itemKey);
         $itemKey = (string) $itemKey;
-        $item = $results[$itemKey];
-        $structured = $item['structured'];
+        $editor = Livewire::actingAs($admin)->test(ClinicalTestEditor::class, [
+            'sessionId' => (int) $session->getKey(),
+            'testId' => (int) $definition->getKey(),
+        ]);
+        $structured = $editor->get('data.structured');
+        self::assertIsArray($structured);
         $structured['general_index'] = ['before' => 2, 'after' => 0];
         $structured['before']['rows'][0]['measurement'] = 12;
         $structured['before']['rows'][0]['unit'] = 'cm';
@@ -1014,10 +1018,6 @@ final class SessionCockpitTest extends TestCase
         $structured['after']['rows'][0]['unit'] = 'cm';
         unset($structured['before']['rows'][0]['movement_phase'], $structured['after']['rows'][0]['movement_phase']);
 
-        $editor = Livewire::actingAs($admin)->test(ClinicalTestEditor::class, [
-            'sessionId' => (int) $session->getKey(),
-            'testId' => (int) $definition->getKey(),
-        ]);
         $editor
             ->set('data.test_id', (string) $definition->getKey())
             ->set('data.priority', true)
@@ -1214,8 +1214,9 @@ final class SessionCockpitTest extends TestCase
             'sessionId' => (int) $session->getKey(),
             'testId' => (int) $definition->getKey(),
         ]);
+        $editor->set('data.tag_selection.tag_ids', []);
+        self::assertSame([], $editor->get('data.tag_selection.tag_ids'));
         $editor
-            ->set('data.tag_selection.tag_ids', [])
             ->call('save')
             ->assertHasNoErrors()
             ->assertNotified('Тест сохранён в сеансе');

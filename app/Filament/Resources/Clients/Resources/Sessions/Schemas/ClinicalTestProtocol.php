@@ -829,7 +829,9 @@ final class ClinicalTestProtocol
         }
         $validatedTagSelection = is_array($validated['tag_selection'] ?? null) ? $validated['tag_selection'] : [];
         $rawTagSelection = is_array($raw['tag_selection'] ?? null) ? $raw['tag_selection'] : null;
-        $tagSelection = $rawTagSelection ?? (array_key_exists('tag_selection', $validated) ? $validatedTagSelection : null);
+        $tagSelection = array_key_exists('tag_selection', $validated)
+            ? $validatedTagSelection
+            : $rawTagSelection;
         if ($actionStructured === [] && $tagSelection === null) {
             return $updatedItem;
         }
