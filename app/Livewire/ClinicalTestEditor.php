@@ -108,6 +108,13 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
                 summary: $summary,
             );
         } catch (ValidationException $exception) {
+            logger()->warning('clinical_test_editor.validation_failed', [
+                'organization_id' => app(OrganizationContext::class)->id(),
+                'actor_user_id' => $this->actor()->getKey(),
+                'session_id' => $this->sessionId,
+                'test_id' => $this->testId,
+                'error_keys' => array_values(array_map('strval', array_keys($exception->errors()))),
+            ]);
             $body = $this->isSnapshotConflict($exception)
                 ? __('Тест изменился в другой вкладке, поэтому данные не сохранены. Введённые значения остались в форме. Сверьте актуальные данные и нажмите «Сохранить тест» ещё раз.')
                 : (string) collect($exception->errors())->flatten()->first();
