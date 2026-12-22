@@ -827,6 +827,7 @@ final class ClinicalTestProtocol
                 $raw['structured'],
             );
         }
+        $actionStructured = self::removeEmptyClinicalRows($actionStructured);
         $validatedTagSelection = is_array($validated['tag_selection'] ?? null) ? $validated['tag_selection'] : [];
         $rawTagSelection = is_array($raw['tag_selection'] ?? null) ? $raw['tag_selection'] : null;
         $tagSelection = array_key_exists('tag_selection', $validated)
@@ -837,6 +838,7 @@ final class ClinicalTestProtocol
         }
 
         $currentStructured = is_array($testResult['structured'] ?? null) ? $testResult['structured'] : [];
+        $currentStructured = self::removeEmptyClinicalRows($currentStructured);
         $updatedStructured = self::mergeMissingStructuredValues($actionStructured, $currentStructured);
         if ($tagSelection !== null) {
             $actionStructured['tag_ids'] = self::positiveIds($tagSelection['tag_ids'] ?? []);
@@ -962,6 +964,51 @@ final class ClinicalTestProtocol
         }
 
         return $merged;
+    }
+
+    private static function removeEmptyClinicalRows(array $structured): array
+    {
+        foreach (['before', 'after'] as $phase) {
+            if (! is_array($structured[$phase] ?? null)) {
+                continue;
+            }
+
+            foreach (['rows', 'feelings'] as $field) {
+                if (! is_array($structured[$phase][$field] ?? null)) {
+                    continue;
+                }
+
+                $structured[$phase][$field] = array_values(array_filter(
+                    $structured[$phase][$field],
+                    static fn (mixed $row): bool => is_array($row) && trim((string) ($row['key'] ?? '')) !== '',
+                ));
+            }
+
+            if (! is_array($structured[$phase]['subtests'] ?? null)) {
+                continue;
+            }
+
+            $subtests = [];
+            foreach ($structured[$phase]['subtests'] as $subtest) {
+                if (! is_array($subtest) || trim((string) ($subtest['key'] ?? '')) === '') {
+                    continue;
+                }
+                foreach (['rows', 'provoking_points', 'feelings'] as $field) {
+                    if (! is_array($subtest[$field] ?? null)) {
+                        continue;
+                    }
+
+                    $subtest[$field] = array_values(array_filter(
+                        $subtest[$field],
+                        static fn (mixed $row): bool => is_array($row) && trim((string) ($row['key'] ?? '')) !== '',
+                    ));
+                }
+                $subtests[] = $subtest;
+            }
+            $structured[$phase]['subtests'] = $subtests;
+        }
+
+        return $structured;
     }
 
     public static function counters(): Placeholder
