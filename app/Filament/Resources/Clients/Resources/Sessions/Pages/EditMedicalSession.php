@@ -2597,6 +2597,7 @@ class EditMedicalSession extends LocalizedEditRecord
             } else {
                 $this->handleRecordUpdate($this->getRecord(), $this->data);
             }
+            $this->compactClinicalTestState();
             Notification::make()->success()->title(__('Изменения сохранены'))->send();
             return true;
         } catch (ValidationException $exception) {
@@ -2618,14 +2619,14 @@ class EditMedicalSession extends LocalizedEditRecord
                 return false;
             }
 
-            $this->compactClinicalTestStateAfterFailure();
+            $this->compactClinicalTestState();
             $body = $this->isSnapshotConflict($exception)
                 ? __('Сеанс изменился в другой вкладке, поэтому данные не сохранены. Введённые значения остались в форме. Обновите страницу, сравните актуальные данные и повторите сохранение.')
                 : (string) collect($exception->errors())->flatten()->first();
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body($body)->send();
             return false;
         } catch (Throwable $exception) {
-            $this->compactClinicalTestStateAfterFailure();
+            $this->compactClinicalTestState();
             $mapped = $this->unexpectedAutosaveFailure($exception, $this->data, [
                 'organization_id' => app(OrganizationContext::class)->id(),
                 'actor_user_id' => $this->actor()->getKey(),
@@ -2638,7 +2639,7 @@ class EditMedicalSession extends LocalizedEditRecord
         }
     }
 
-    private function compactClinicalTestStateAfterFailure(): void
+    private function compactClinicalTestState(): void
     {
         if (! is_array($this->data['test_results'] ?? null)
             || ClinicalTestProtocol::isSummaryState($this->data['test_results'])) {
