@@ -939,14 +939,14 @@ final class ClinicalTestProtocol
             if ($key !== '') {
                 $rawByKey[$key] = $row;
             }
-            $rawByIndex[(int) $index] = $row;
+            $rawByIndex[$index] = $row;
         }
 
         $merged = $validatedRows;
         $usedKeys = [];
         foreach ($validatedRows as $index => $row) {
             $key = trim((string) ($row['key'] ?? ''));
-            $source = $key !== '' ? ($rawByKey[$key] ?? null) : ($rawByIndex[(int) $index] ?? null);
+            $source = $key !== '' ? ($rawByKey[$key] ?? null) : ($rawByIndex[$index] ?? null);
             if (! is_array($source)) {
                 continue;
             }
