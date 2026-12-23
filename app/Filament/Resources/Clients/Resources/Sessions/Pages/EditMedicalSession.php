@@ -2561,6 +2561,8 @@ class EditMedicalSession extends LocalizedEditRecord
             return;
         }
 
+        $this->compactClinicalTestState();
+
         if (! $this->autosaveReady || $this->autosaveInProgress || $key === 'expected_snapshot') {
             return;
         }
