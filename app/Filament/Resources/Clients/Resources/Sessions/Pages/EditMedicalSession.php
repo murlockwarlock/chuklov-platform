@@ -2583,6 +2583,10 @@ class EditMedicalSession extends LocalizedEditRecord
         }
 
         $explicitFormData = $formData !== null;
+        $summaryResults = ! $explicitFormData
+            && ClinicalTestProtocol::isSummaryState($this->data['test_results'] ?? null)
+            ? $this->data['test_results']
+            : null;
         if (! $explicitFormData
             && $changedKey !== null
             && str_starts_with($changedKey, 'test_results')
@@ -2642,6 +2646,10 @@ class EditMedicalSession extends LocalizedEditRecord
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($mapped->errors())->flatten()->first())->send();
             return false;
         } finally {
+            if (is_array($summaryResults)) {
+                $this->data['test_results'] = $summaryResults;
+                $this->data['test_results_mode'] = 'summary';
+            }
             $this->autosaveInProgress = false;
         }
     }
