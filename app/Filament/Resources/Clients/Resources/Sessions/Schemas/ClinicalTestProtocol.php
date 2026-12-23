@@ -539,7 +539,8 @@ final class ClinicalTestProtocol
         return is_array($results)
             && $results !== []
             && collect($results)->filter(static fn (mixed $row): bool => is_array($row))->every(
-                static fn (array $row): bool => ($row['summary_only'] ?? false) === true,
+                static fn (array $row): bool => ($row['summary_only'] ?? false) === true
+                    && ! array_key_exists('structured', $row),
             );
     }
 
