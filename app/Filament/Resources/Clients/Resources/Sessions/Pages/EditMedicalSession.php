@@ -2448,6 +2448,11 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->autosaveReady = true;
     }
 
+    public function dehydrate(): void
+    {
+        $this->compactClinicalTestState();
+    }
+
     #[On('clinical-test-editor-saved')]
     public function refreshClinicalTestSummary(int $sessionId = 0): void
     {
