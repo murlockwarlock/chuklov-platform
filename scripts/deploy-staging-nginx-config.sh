@@ -77,8 +77,26 @@ ssh_options=(
     -i "$STAGING_SSH_KEY"
 )
 remote="${STAGING_USER}@${STAGING_HOST}"
+ssh_control_directory="$(mktemp -d /tmp/chuklov-staging-ssh.XXXXXX)"
+chmod 700 "$ssh_control_directory"
+ssh_control_socket="$ssh_control_directory/master"
+ssh_options+=(
+    -o ControlMaster=auto
+    -o ControlPersist=300
+    -o ControlPath="$ssh_control_socket"
+    -o ServerAliveInterval=30
+    -o ServerAliveCountMax=3
+)
 remote_site="/tmp/chuklov-staging-tls-$transfer_id.conf"
 remote_log_format="/tmp/chuklov-medical-log-format-$transfer_id.conf"
+
+cleanup() {
+    ssh -S "$ssh_control_socket" -O exit "$remote" </dev/null >/dev/null 2>&1 || true
+    find "$ssh_control_directory" -mindepth 1 -maxdepth 1 -delete 2>/dev/null || true
+    rmdir "$ssh_control_directory" 2>/dev/null || true
+    rm -rf -- "$temporary_directory"
+}
+trap cleanup EXIT
 
 scp "${ssh_options[@]}" "$site_configuration" "$remote:$remote_site"
 scp "${ssh_options[@]}" "$log_format_configuration" "$remote:$remote_log_format"

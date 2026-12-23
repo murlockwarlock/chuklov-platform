@@ -89,7 +89,7 @@ fi
 
 temporary_directory="$(mktemp -d)"
 archive="$temporary_directory/chuklov-$revision.tar"
-trap 'rm -rf "$temporary_directory"' EXIT
+trap 'rm -rf -- "$temporary_directory"' EXIT
 git archive --format=tar --output="$archive" "$revision"
 normalizer="$temporary_directory/normalize-fail2ban-elements.awk"
 cp -- "$trusted_normalizer" "$normalizer"
@@ -103,9 +103,27 @@ ssh_options=(
     -i "$STAGING_SSH_KEY"
 )
 remote="${STAGING_USER}@${STAGING_HOST}"
+ssh_control_directory="$(mktemp -d /tmp/chuklov-staging-ssh.XXXXXX)"
+chmod 700 "$ssh_control_directory"
+ssh_control_socket="$ssh_control_directory/master"
+ssh_options+=(
+    -o ControlMaster=auto
+    -o ControlPersist=300
+    -o ControlPath="$ssh_control_socket"
+    -o ServerAliveInterval=30
+    -o ServerAliveCountMax=3
+)
 remote_archive="/tmp/chuklov-$revision.tar"
 remote_normalizer="$STAGING_ROOT/shared/.chuklov-$revision-normalize-fail2ban-elements.awk"
 remote_retention_script="/tmp/chuklov-$revision-staging-release-retention.sh"
+
+cleanup() {
+    ssh -S "$ssh_control_socket" -O exit "$remote" </dev/null >/dev/null 2>&1 || true
+    find "$ssh_control_directory" -mindepth 1 -maxdepth 1 -delete 2>/dev/null || true
+    rmdir "$ssh_control_directory" 2>/dev/null || true
+    rm -rf -- "$temporary_directory"
+}
+trap cleanup EXIT
 
 scp "${ssh_options[@]}" "$archive" "$remote:$remote_archive"
 scp "${ssh_options[@]}" "$normalizer" "$remote:$remote_normalizer"

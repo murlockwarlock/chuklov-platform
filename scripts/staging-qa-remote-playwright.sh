@@ -43,6 +43,16 @@ ssh_options=(
     -i "$STAGING_SSH_KEY"
 )
 remote="${STAGING_USER}@${STAGING_HOST}"
+ssh_control_directory="$(mktemp -d /tmp/chuklov-staging-ssh.XXXXXX)"
+chmod 700 "$ssh_control_directory"
+ssh_control_socket="$ssh_control_directory/master"
+ssh_options+=(
+    -o ControlMaster=auto
+    -o ControlPersist=300
+    -o ControlPath="$ssh_control_socket"
+    -o ServerAliveInterval=30
+    -o ServerAliveCountMax=3
+)
 run_id="chuklov-playwright-$(date +%s)-$$"
 remote_runner="/tmp/${run_id}.mjs"
 remote_auth_module="/tmp/${run_id}-auth.mjs"
@@ -51,12 +61,24 @@ remote_script="/tmp/${run_id}.sh"
 image="mcr.microsoft.com/playwright:v1.62.1-noble"
 
 cleanup_remote() {
-    ssh "${ssh_options[@]}" "$remote" rm -f "$remote_runner" </dev/null >/dev/null 2>&1 || true
-    ssh "${ssh_options[@]}" "$remote" rm -f "$remote_auth_module" </dev/null >/dev/null 2>&1 || true
-    ssh "${ssh_options[@]}" "$remote" rm -f "$remote_script" </dev/null >/dev/null 2>&1 || true
-    ssh "${ssh_options[@]}" "$remote" rm -rf -- "$remote_output" </dev/null >/dev/null 2>&1 || true
+    ssh "${ssh_options[@]}" "$remote" bash -s -- \
+        "$remote_runner" \
+        "$remote_auth_module" \
+        "$remote_script" \
+        "$remote_output" <<'REMOTE_CLEANUP' >/dev/null 2>&1 || true
+set -eu
+rm -f -- "$1" "$2" "$3"
+rm -rf -- "$4"
+REMOTE_CLEANUP
 }
-trap cleanup_remote EXIT
+
+cleanup() {
+    cleanup_remote
+    ssh -S "$ssh_control_socket" -O exit "$remote" </dev/null >/dev/null 2>&1 || true
+    find "$ssh_control_directory" -mindepth 1 -maxdepth 1 -delete 2>/dev/null || true
+    rmdir "$ssh_control_directory" 2>/dev/null || true
+}
+trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
