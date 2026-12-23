@@ -933,34 +933,70 @@ final class ClinicalTestProtocol
     private static function mergeClinicalRowCollection(array $validatedRows, array $rawRows): array
     {
         $rawByKey = [];
-        $rawByIndex = [];
-        foreach ($rawRows as $index => $row) {
+        $rawRowsByPosition = array_values($rawRows);
+        foreach ($rawRowsByPosition as $row) {
             $key = trim((string) ($row['key'] ?? ''));
             if ($key !== '') {
                 $rawByKey[$key] = $row;
             }
-            $rawByIndex[$index] = $row;
         }
 
-        $merged = $validatedRows;
-        $usedKeys = [];
-        foreach ($validatedRows as $index => $row) {
+        $merged = [];
+        $mergedByKey = [];
+        $pendingRows = [];
+        foreach (array_values($validatedRows) as $index => $row) {
             $key = trim((string) ($row['key'] ?? ''));
-            $source = $key !== '' ? ($rawByKey[$key] ?? null) : ($rawByIndex[$index] ?? null);
-            if (! is_array($source)) {
+            $source = $key !== ''
+                ? ($rawByKey[$key] ?? ($rawRowsByPosition[$index] ?? null))
+                : ($rawRowsByPosition[$index] ?? null);
+            if (is_array($source)) {
+                $row = self::mergeMissingStructuredValues($row, $source);
+            }
+
+            if ($key === '') {
+                $pendingRows[] = $row;
+
                 continue;
             }
-            if ($key !== '') {
-                $usedKeys[$key] = true;
+
+            foreach ($pendingRows as $pendingRow) {
+                $row = self::mergeMissingStructuredValues($row, $pendingRow);
             }
-            $merged[$index] = self::mergeMissingStructuredValues($row, $source);
+            $pendingRows = [];
+
+            if (isset($mergedByKey[$key])) {
+                $merged[$mergedByKey[$key]] = self::mergeMissingStructuredValues(
+                    $merged[$mergedByKey[$key]],
+                    $row,
+                );
+
+                continue;
+            }
+
+            $mergedByKey[$key] = count($merged);
+            $merged[] = $row;
         }
 
-        foreach ($rawRows as $row) {
+        if ($pendingRows !== [] && $merged !== []) {
+            foreach ($pendingRows as $pendingRow) {
+                $lastIndex = array_key_last($merged);
+                if ($lastIndex === null) {
+                    break;
+                }
+                $merged[$lastIndex] = self::mergeMissingStructuredValues(
+                    $merged[$lastIndex],
+                    $pendingRow,
+                );
+            }
+        }
+
+        foreach ($rawRowsByPosition as $row) {
             $key = trim((string) ($row['key'] ?? ''));
-            if ($key === '' || isset($usedKeys[$key])) {
+            if ($key === '' || isset($mergedByKey[$key])) {
                 continue;
             }
+
+            $mergedByKey[$key] = count($merged);
             $merged[] = $row;
         }
 
