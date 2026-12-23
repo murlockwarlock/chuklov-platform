@@ -2604,7 +2604,11 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->autosaveInProgress = true;
         try {
             if ($formData === null) {
-                $this->save(false, false);
+                if (is_array($summaryResults)) {
+                    $this->handleRecordUpdate($this->getRecord(), $this->data);
+                } else {
+                    $this->save(false, false);
+                }
             } else {
                 $this->handleRecordUpdate($this->getRecord(), $this->data);
             }
@@ -3537,7 +3541,9 @@ class EditMedicalSession extends LocalizedEditRecord
                 continue;
             }
 
-            if ($field === 'test_results' && ($data['test_results_mode'] ?? null) === 'summary') {
+            if ($field === 'test_results'
+                && (($data['test_results_mode'] ?? null) === 'summary'
+                    || ClinicalTestProtocol::isSummaryState($data['test_results'] ?? null))) {
                 continue;
             }
 
