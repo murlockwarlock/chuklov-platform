@@ -2605,7 +2605,9 @@ class EditMedicalSession extends LocalizedEditRecord
         try {
             if ($formData === null) {
                 if (is_array($summaryResults)) {
-                    $this->handleRecordUpdate($this->getRecord(), $this->data);
+                    $updateData = $this->data;
+                    unset($updateData['test_results']);
+                    $this->handleRecordUpdate($this->getRecord(), $updateData);
                 } else {
                     $this->save(false, false);
                 }
