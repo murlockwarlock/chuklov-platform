@@ -917,13 +917,17 @@ final class ClinicalTestProtocol
             return false;
         }
 
+        $hasClinicalRow = false;
         foreach ($value as $row) {
-            if (! is_array($row) || ! array_key_exists('key', $row) || ! array_key_exists('input_mode', $row)) {
+            if (! is_array($row)) {
                 return false;
+            }
+            if (array_key_exists('key', $row) || array_key_exists('input_mode', $row)) {
+                $hasClinicalRow = true;
             }
         }
 
-        return true;
+        return $hasClinicalRow;
     }
 
     /** @param array<int|string, array<string, mixed>> $validatedRows
