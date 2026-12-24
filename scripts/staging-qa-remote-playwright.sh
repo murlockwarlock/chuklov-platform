@@ -113,8 +113,8 @@ remote_output="$3"
 image="$4"
 playwright_resources=(
     --cpus=2
-    --memory=1536m
-    --memory-swap=1536m
+    --memory=2048m
+    --memory-swap=2048m
     --pids-limit=512
     --shm-size=512m
 )
