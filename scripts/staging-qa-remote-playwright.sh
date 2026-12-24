@@ -59,13 +59,6 @@ remote_auth_module="/tmp/${run_id}-auth.mjs"
 remote_output="/tmp/${run_id}-output"
 remote_script="/tmp/${run_id}.sh"
 image="mcr.microsoft.com/playwright:v1.62.1-noble"
-playwright_resources=(
-    --cpus=2
-    --memory=1536m
-    --memory-swap=1536m
-    --pids-limit=512
-    --shm-size=512m
-)
 
 cleanup_remote() {
     ssh "${ssh_options[@]}" "$remote" bash -s -- \
@@ -118,6 +111,13 @@ remote_runner="$1"
 remote_auth_module="$2"
 remote_output="$3"
 image="$4"
+playwright_resources=(
+    --cpus=2
+    --memory=1536m
+    --memory-swap=1536m
+    --pids-limit=512
+    --shm-size=512m
+)
 
 mounts=(
     --mount "type=bind,src=$remote_runner,dst=/tmp/runner.mjs,readonly" \
