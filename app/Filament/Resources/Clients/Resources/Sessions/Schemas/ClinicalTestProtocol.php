@@ -1712,7 +1712,8 @@ final class ClinicalTestProtocol
 
     private static function subtestsField(MedicalTestDefinition $test, bool $compactRows = false): Repeater
     {
-        $subtests = self::sessionConfiguration($test)['subtests'] ?? [];
+        $configuration = self::sessionConfiguration($test);
+        $subtests = $configuration['subtests'] ?? [];
 
         return Repeater::make('subtests')
             ->label(__('Подтесты'))
@@ -1755,9 +1756,9 @@ final class ClinicalTestProtocol
                     ->visible(fn (Get $get): bool => $get('type') === MedicalTestType::T2->value && (bool) ($get('index_enabled') ?? true) && (int) ($get('index') ?? 0) > 0 && (array) $get('cause_ids') !== []),
                 TextInput::make('energy')->label(__('Энергетический потенциал'))->numeric()->minValue(0)->maxValue(1000)->visible(fn (Get $get): bool => (bool) $get('enabled') && (bool) $get('energy_enabled')),
                 ToggleButtons::make('tor_direction')->label(__('Тор-поле'))->options(['R' => __('Вправо'), 'L' => __('Влево')])->inline()->visible(fn (Get $get): bool => (bool) $get('enabled') && (bool) $get('tor_enabled')),
-                self::subtestRowsField('rows', 'Позиции', (int) $test->getKey(), $subtestConfiguration, $compactRows)->visible(fn (Get $get): bool => (bool) $get('enabled')),
-                self::subtestRowsField('provoking_points', __('Провоцирующие точки'), (int) $test->getKey(), $subtestConfiguration, $compactRows)->visible(fn (Get $get): bool => (bool) $get('enabled') && $get('type') === MedicalTestType::T6->value),
-                Repeater::make('feelings')->label(__('Чувства'))->schema(self::rowSchema($subtestConfiguration, $compactRows))->addable(false)->deletable(false)->reorderable(false)->extraItemActions(self::rowExtraActions((int) $test->getKey(), $compactRows))->itemLabel($compactRows ? self::compactRowItemLabel() : null)->visible(fn (Get $get): bool => (bool) $get('enabled')),
+                self::subtestRowsField('rows', 'Позиции', (int) $test->getKey(), $configuration, $compactRows)->visible(fn (Get $get): bool => (bool) $get('enabled')),
+                self::subtestRowsField('provoking_points', __('Провоцирующие точки'), (int) $test->getKey(), $configuration, $compactRows)->visible(fn (Get $get): bool => (bool) $get('enabled') && $get('type') === MedicalTestType::T6->value),
+                Repeater::make('feelings')->label(__('Чувства'))->schema(self::rowSchema($configuration, $compactRows))->addable(false)->deletable(false)->reorderable(false)->extraItemActions(self::rowExtraActions((int) $test->getKey(), $compactRows))->itemLabel($compactRows ? self::compactRowItemLabel() : null)->visible(fn (Get $get): bool => (bool) $get('enabled')),
                 Select::make('method')
                     ->label(__('Метод'))
                     ->options(fn (Get $get): array => self::simpleOptions($get('method_options')))
