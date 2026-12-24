@@ -44,6 +44,16 @@ ssh_options=(
     -i "$STAGING_SSH_KEY"
 )
 remote="${STAGING_USER}@${STAGING_HOST}"
+ssh_control_directory="$(mktemp -d /tmp/chuklov-staging-ssh.XXXXXX)"
+chmod 700 "$ssh_control_directory"
+ssh_control_socket="$ssh_control_directory/master"
+ssh_options+=(
+    -o ControlMaster=auto
+    -o ControlPersist=300
+    -o ControlPath="$ssh_control_socket"
+    -o ServerAliveInterval=30
+    -o ServerAliveCountMax=3
+)
 compose_arguments=(
     docker compose
     --project-name "$STAGING_PROJECT"
@@ -51,6 +61,13 @@ compose_arguments=(
     -f "$STAGING_ROOT/compose.yml"
     -f "$STAGING_ROOT/current/docker-compose.staging-qa.yml"
 )
+
+cleanup() {
+    ssh -S "$ssh_control_socket" -O exit "$remote" </dev/null >/dev/null 2>&1 || true
+    find "$ssh_control_directory" -mindepth 1 -maxdepth 1 -delete 2>/dev/null || true
+    rmdir "$ssh_control_directory" 2>/dev/null || true
+}
+trap cleanup EXIT
 
 ok() {
     printf '%-30s OK%s\n' "$1" "${2:+ $2}"
@@ -90,6 +107,23 @@ if ! jq -e '.status == "ok" and (.checks | to_entries | all(.value == true))' <<
     fail 'HEALTH' 'health contract is not fully green'
 fi
 ok 'HEALTH'
+
+filament_assets=(
+    /js/filament/filament/app.js
+    /js/filament/schemas/schemas.js
+    /js/filament/support/support.js
+    /js/filament/actions/actions.js
+    /js/filament/notifications/notifications.js
+    /css/filament/filament/app.css
+)
+staging_origin="${STAGING_HEALTH_URL%/health}"
+for asset in "${filament_assets[@]}"; do
+    http_code="$(curl --noproxy '*' --fail --silent --show-error --output /dev/null --write-out '%{http_code}' "$staging_origin$asset")"
+    if [[ "$http_code" != '200' ]]; then
+        fail 'FILAMENT ASSETS' "$asset returned HTTP $http_code"
+    fi
+done
+ok 'FILAMENT ASSETS'
 
 running_services="$(ssh "${ssh_options[@]}" "$remote" "${compose_arguments[@]}" ps --status running --services)"
 for service in app horizon scheduler postgres redis telegram mailpit; do

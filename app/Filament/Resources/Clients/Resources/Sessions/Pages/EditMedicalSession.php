@@ -101,6 +101,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
@@ -108,6 +109,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Throwable;
 
 class EditMedicalSession extends LocalizedEditRecord
@@ -125,10 +127,20 @@ class EditMedicalSession extends LocalizedEditRecord
     #[Locked]
     public bool $autosaveReady = false;
 
-    #[Locked]
-    public bool $clinicalTestRetryReady = false;
-
     protected bool $autosaveInProgress = false;
+
+    private ?bool $canUseClinicalSessionAiCache = null;
+
+    private ?bool $canReviewClinicalSessionAiCache = null;
+
+    private ?Collection $sessionAiRunsCache = null;
+
+    private ?Collection $clinicalDocumentAiRunsCache = null;
+
+    private ?Collection $postureAiRunsCache = null;
+
+    /** @var list<array<string, mixed>>|null */
+    private ?array $clinicalTestSummaryForUi = null;
 
     protected function getHeaderActions(): array
     {
@@ -257,6 +269,7 @@ class EditMedicalSession extends LocalizedEditRecord
                         session: $this->session(),
                         rerun: $latest?->status->isTerminal() ?? false,
                     );
+                    $this->invalidateClinicalAiCaches();
                     Notification::make()
                         ->success()
                         ->title($latest === null ? __('Подготовка с ИИ запущена') : __('Новая версия черновика запущена'))
@@ -470,6 +483,7 @@ class EditMedicalSession extends LocalizedEditRecord
                         attachment: $attachment,
                         rerun: $latest?->status->isTerminal() ?? false,
                     );
+                    $this->invalidateClinicalAiCaches();
                     Notification::make()
                         ->success()
                         ->title($latest === null ? __('Разбор документа запущен') : __('Новая версия разбора запущена'))
@@ -717,6 +731,7 @@ class EditMedicalSession extends LocalizedEditRecord
                         ],
                         rerun: $latest?->status->isTerminal() ?? false,
                     );
+                    $this->invalidateClinicalAiCaches();
                     Notification::make()
                         ->success()
                         ->title(__('Анализ осанки запущен'))
@@ -794,6 +809,7 @@ class EditMedicalSession extends LocalizedEditRecord
                         runId: (int) ($data['run_id'] ?? 0),
                         editedOutput: (string) ($data['edited_output'] ?? ''),
                     );
+                    $this->invalidateClinicalAiCaches();
                     Notification::make()->success()->title(__('Наблюдения приняты и сохранены в истории'))->send();
                 } catch (ValidationException $exception) {
                     FormValidationFeedback::notifyValidation(
@@ -852,6 +868,7 @@ class EditMedicalSession extends LocalizedEditRecord
                         reasonCode: (string) ($data['reason_code'] ?? ''),
                         notes: filled($data['notes'] ?? null) ? (string) $data['notes'] : null,
                     );
+                    $this->invalidateClinicalAiCaches();
                     Notification::make()->danger()->title(__('Черновик отклонён и сохранён в истории'))->send();
                 } catch (ValidationException $exception) {
                     FormValidationFeedback::notifyValidation(
@@ -873,8 +890,7 @@ class EditMedicalSession extends LocalizedEditRecord
             return ['before' => [], 'after' => [], 'confirmed_text' => null, 'test_two' => null];
         }
 
-        $runs = app(ListSessionPostureAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient());
+        $runs = $this->postureAiRuns();
 
         $phaseData = [];
         foreach ([MedicalSessionAttachmentGallery::Before, MedicalSessionAttachmentGallery::After] as $gallery) {
@@ -991,8 +1007,7 @@ class EditMedicalSession extends LocalizedEditRecord
 
     private function latestPostureAiRun(MedicalSessionAttachmentGallery $gallery): ?AiRun
     {
-        return app(ListSessionPostureAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
+        return $this->postureAiRuns()
             ->first(fn (AiRun $run): bool => $this->runGallery($run) === $gallery->value);
     }
 
@@ -1014,8 +1029,7 @@ class EditMedicalSession extends LocalizedEditRecord
             return false;
         }
 
-        return app(ListSessionPostureAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
+        return $this->postureAiRuns()
             ->contains(static fn (AiRun $run): bool => ! $run->status->isTerminal());
     }
 
@@ -1156,7 +1170,10 @@ class EditMedicalSession extends LocalizedEditRecord
         ];
     }
 
-    public function refreshClinicalSessionAiPanel(): void {}
+    public function refreshClinicalSessionAiPanel(): void
+    {
+        $this->invalidateClinicalAiCaches();
+    }
 
     /** @return array<string, mixed> */
     public function clinicalDocumentAiPanelData(): array
@@ -1175,8 +1192,7 @@ class EditMedicalSession extends LocalizedEditRecord
             ];
         }
 
-        $runs = app(ListClinicalSessionDocumentAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient());
+        $runs = $this->clinicalDocumentAiRuns();
         $run = $runs->first();
         $result = null;
         if ($run instanceof AiRun && $run->status === AiRunStatus::Succeeded) {
@@ -1217,47 +1233,79 @@ class EditMedicalSession extends LocalizedEditRecord
 
     private function canUseClinicalSessionAi(): bool
     {
+        if ($this->canUseClinicalSessionAiCache !== null) {
+            return $this->canUseClinicalSessionAiCache;
+        }
+
         $actor = auth()->user();
         if (! $actor instanceof User) {
-            return false;
+            return $this->canUseClinicalSessionAiCache = false;
         }
 
         $organization = app(OrganizationContext::class)->organization();
         $authorizer = app(OrganizationAuthorizer::class);
 
-        return $authorizer->allows($actor, $organization, OrganizationPermission::ViewClients)
+        return $this->canUseClinicalSessionAiCache = $authorizer->allows($actor, $organization, OrganizationPermission::ViewClients)
             && $authorizer->allows($actor, $organization, OrganizationPermission::ViewAiRuns);
     }
 
     private function canReviewClinicalSessionAi(): bool
     {
+        if ($this->canReviewClinicalSessionAiCache !== null) {
+            return $this->canReviewClinicalSessionAiCache;
+        }
+
         if (! $this->canUseClinicalSessionAi()) {
-            return false;
+            return $this->canReviewClinicalSessionAiCache = false;
         }
 
         $actor = auth()->user();
         if (! $actor instanceof User) {
-            return false;
+            return $this->canReviewClinicalSessionAiCache = false;
         }
 
-        return app(OrganizationAuthorizer::class)->allows(
+        return $this->canReviewClinicalSessionAiCache = app(OrganizationAuthorizer::class)->allows(
             $actor,
             app(OrganizationContext::class)->organization(),
             OrganizationPermission::ReviewAiProposals,
         );
     }
 
+    private function sessionAiRuns(): Collection
+    {
+        return $this->sessionAiRunsCache ??= app(ListClinicalSessionAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient());
+    }
+
+    private function clinicalDocumentAiRuns(): Collection
+    {
+        return $this->clinicalDocumentAiRunsCache ??= app(ListClinicalSessionDocumentAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient());
+    }
+
+    private function postureAiRuns(): Collection
+    {
+        return $this->postureAiRunsCache ??= app(ListSessionPostureAiRuns::class)
+            ->handle($this->actor(), $this->session(), $this->parentClient());
+    }
+
+    private function invalidateClinicalAiCaches(): void
+    {
+        $this->canUseClinicalSessionAiCache = null;
+        $this->canReviewClinicalSessionAiCache = null;
+        $this->sessionAiRunsCache = null;
+        $this->clinicalDocumentAiRunsCache = null;
+        $this->postureAiRunsCache = null;
+    }
+
     private function latestSessionAiRun(): ?AiRun
     {
-        return app(ListClinicalSessionAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
-            ->first();
+        return $this->sessionAiRuns()->first();
     }
 
     private function reviewableSessionAiRun(bool $requireView): ?AiRun
     {
-        return app(ListClinicalSessionAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
+        return $this->sessionAiRuns()
             ->first(static fn (AiRun $run): bool => $run->status === AiRunStatus::Succeeded
                 && $run->human_review_status === HumanReviewStatus::PendingReview
                 && (! $requireView || app(MedicalTest18AiSafety::class)->resultViewAllowed($run)));
@@ -1427,9 +1475,7 @@ class EditMedicalSession extends LocalizedEditRecord
 
     private function sessionAiHistory(): string
     {
-        $runs = app(ListClinicalSessionAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
-            ->take(8);
+        $runs = $this->sessionAiRuns()->take(8);
         if ($runs->isEmpty()) {
             return __('История решений пока пуста.');
         }
@@ -1525,15 +1571,13 @@ class EditMedicalSession extends LocalizedEditRecord
 
     private function latestClinicalDocumentAiRun(): ?AiRun
     {
-        return app(ListClinicalSessionDocumentAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
+        return $this->clinicalDocumentAiRuns()
             ->first();
     }
 
     private function latestClinicalDocumentAiRunForAttachment(int $attachmentId): ?AiRun
     {
-        return app(ListClinicalSessionDocumentAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
+        return $this->clinicalDocumentAiRuns()
             ->first(fn (AiRun $run): bool => collect((array) $run->input_references)->contains(
                 static fn (mixed $reference): bool => is_array($reference)
                     && ($reference['type'] ?? null) === 'medical_attachment'
@@ -1560,8 +1604,7 @@ class EditMedicalSession extends LocalizedEditRecord
             return false;
         }
 
-        return app(ListClinicalSessionDocumentAiRuns::class)
-            ->handle($this->actor(), $this->session(), $this->parentClient())
+        return $this->clinicalDocumentAiRuns()
             ->contains(static fn (AiRun $run): bool => ! $run->status->isTerminal());
     }
 
@@ -1721,11 +1764,13 @@ class EditMedicalSession extends LocalizedEditRecord
 
     private function refreshAfterClinicalDocumentAiAction(): void
     {
+        $this->invalidateClinicalAiCaches();
         $this->record = $this->session()->fresh();
     }
 
     private function refreshAfterClinicalSessionAiAction(): void
     {
+        $this->invalidateClinicalAiCaches();
         $this->record = $this->session()->fresh();
         $this->form->model($this->record);
         $this->fillForm();
@@ -1944,6 +1989,7 @@ class EditMedicalSession extends LocalizedEditRecord
             ->operation('edit')
             ->components([
                 Hidden::make('expected_snapshot')->dehydrated()->nullable()->string(),
+                Hidden::make('test_results_mode')->dehydrated()->default('full')->string(),
                 Placeholder::make('autosave_saving')
                     ->hiddenLabel()
                     ->content(__('Сохраняем изменения…'))
@@ -2198,28 +2244,13 @@ class EditMedicalSession extends LocalizedEditRecord
                     ])->columnSpanFull(),
                 Section::make(__('2. Кинезиологические и мануальные тесты'))
                     ->schema([
-                        Placeholder::make('test_catalog_empty')
-                            ->content(__('Каталог клинических тестов пока пуст. Настройте его перед заполнением протокола.'))
-                            ->visible(fn (): bool => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()) === [] && $this->session()->testResults()->doesntExist())
+                        View::make('filament.resources.clients.resources.sessions.medical-session-test-map')
+                            ->viewData(['sessionId' => (int) $this->session()->getKey()])
                             ->columnSpanFull(),
-                        Actions::make([
-                            Action::make('configureClinicalCatalog')
-                                ->label(__('Настроить каталог тестов'))
-                                ->url(MedicalClinicalCatalogConfiguration::getUrl())
-                                ->visible(fn (): bool => app(MedicalClinicalCatalog::class)->testOptions(app(OrganizationContext::class)->id()) === [] && MedicalClinicalCatalogConfiguration::canAccess()),
-                        ])->columnSpanFull(),
-                        ClinicalTestProtocol::counters(),
-                        ClinicalTestProtocol::suggestedTest(fn () => app(SuggestSpecializedTest::class)->suggestions(
-                            actor: $this->actor(),
-                            session: $this->session(),
-                            client: $this->parentClient(),
-                        )),
-                        ClinicalTestProtocol::addTest(),
-                        ClinicalTestProtocol::field(),
                         Hidden::make('causes_manual_override')->default(false)->dehydrated(),
                         Placeholder::make('derived_causes')
                             ->label(__('Причины по результатам тестов'))
-                            ->content(fn (Get $get): string => self::causeNames(self::derivedCauseIds($get)))
+                            ->content(fn (Get $get): string => self::causeNames($this->derivedCauseIds($get)))
                             ->visible(fn (Get $get): bool => $get('causes_manual_override') !== true)
                             ->columnSpanFull(),
                         Actions::make([
@@ -2234,8 +2265,8 @@ class EditMedicalSession extends LocalizedEditRecord
                                 ->label(__('Вернуться к причинам из тестов'))
                                 ->icon('heroicon-o-arrow-uturn-left')
                                 ->color('gray')
-                                ->action(static function (Get $get, Set $set): void {
-                                    $set('cause_ids', self::derivedCauseIds($get));
+                                ->action(function (Get $get, Set $set): void {
+                                    $set('cause_ids', $this->derivedCauseIds($get));
                                     $set('causes_manual_override', false);
                                 })
                                 ->visible(fn (Get $get): bool => $get('causes_manual_override') === true),
@@ -2417,11 +2448,125 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->autosaveReady = true;
     }
 
+    public function dehydrate(): void
+    {
+        $this->compactClinicalTestState();
+    }
+
+    #[On('clinical-test-editor-saved')]
+    public function refreshClinicalTestSummary(int $sessionId = 0): void
+    {
+        if ($sessionId > 0 && $sessionId !== (int) $this->session()->getKey()) {
+            return;
+        }
+
+        $this->clinicalTestSummaryForUi = null;
+    }
+
+    /** @return array<string, mixed> */
+    public function clinicalTestEditorState(int $testId): array
+    {
+        return ClinicalTestProtocol::editorStateFor(
+            $this->actor(),
+            $this->session(),
+            $this->parentClient(),
+            $testId,
+        );
+    }
+
+    public function saveClinicalTestEditor(int $sessionId, int $testId, array $data, array $rawData = []): void
+    {
+        if ($sessionId !== (int) $this->session()->getKey() || $testId < 1) {
+            return;
+        }
+
+        $testResult = $this->clinicalTestEditorState($testId);
+        if ($testResult === []) {
+            Notification::make()
+                ->danger()
+                ->title(__('Тест не сохранён'))
+                ->body(__('Не удалось прочитать тест. Обновите страницу и повторите действие.'))
+                ->send();
+
+            return;
+        }
+
+        $updatedItem = ClinicalTestProtocol::mergeEditorState($testResult, $data, $rawData);
+        if (! $this->persistClinicalTestResult($updatedItem, $testId)) {
+            return;
+        }
+
+        $this->partiallyRenderSchemaComponent('form.clinical-test-results-map');
+        Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
+        $this->unmountAction(cancelParentActions: false);
+    }
+
+    public function persistClinicalTestResult(array $updatedItem, int $testId): bool
+    {
+        if ($testId < 1 || ! $this->autosaveReady || $this->autosaveInProgress) {
+            return false;
+        }
+
+        $formData = $this->clinicalTestFormData();
+        $replaced = false;
+        foreach ($formData['test_results'] as $key => $row) {
+            if (is_array($row) && (int) ($row['test_id'] ?? 0) === $testId) {
+                $formData['test_results'][$key] = $updatedItem;
+                $replaced = true;
+                break;
+            }
+        }
+        if (! $replaced) {
+            $formData['test_results'][] = $updatedItem;
+        }
+        $formData['test_results_mode'] = 'full';
+
+        return $this->persistClinicalTestResults(
+            formData: $formData,
+            retryTestId: $testId,
+        );
+    }
+
+    /** @return array<string, mixed> */
+    private function clinicalTestFormData(): array
+    {
+        $decrypted = app(GetSession::class)->handle($this->actor(), $this->session(), $this->parentClient());
+        if (! $decrypted instanceof MedicalSessionData) {
+            return is_array($this->data) ? $this->data : [];
+        }
+
+        $testResults = ClinicalTestProtocol::stateFor(array_map(static fn ($test): array => [
+            'test_id' => $test->testId,
+            'before_value_id' => $test->beforeValueId,
+            'after_value_id' => $test->afterValueId,
+            'before_abnormal' => $test->beforeAbnormal,
+            'after_abnormal' => $test->afterAbnormal,
+            'cause_ids' => array_map(static fn (array $cause): int => $cause['id'], $test->causes),
+            'structured' => $test->structuredPayload,
+            'before_violation_count' => $test->beforeViolationCount,
+            'after_violation_count' => $test->afterViolationCount,
+            'review_again' => $test->reviewAgain,
+            'priority' => $test->priority,
+            'priority_regions' => $test->priorityRegions,
+            'stabilized' => $test->stabilized,
+            'complex_case' => $test->complexCase,
+            'new_cause_ids' => $test->newCauseIds,
+        ], $decrypted->testResults), app(MedicalSessionTestHistoryReader::class)->previousForClient($this->parentClient(), $this->session()->occurred_at, (int) $this->session()->getKey()));
+        $data = is_array($this->data) ? $this->data : [];
+        $data['test_results'] = $testResults;
+        $data['test_results_mode'] = 'full';
+        $data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($this->session());
+
+        return SessionForm::withStableLineageKeys($data);
+    }
+
     public function updatedData(mixed $value, string $key): void
     {
         if (str_starts_with($key, 'test_results')) {
             return;
         }
+
+        $this->compactClinicalTestState();
 
         if (! $this->autosaveReady || $this->autosaveInProgress || $key === 'expected_snapshot') {
             return;
@@ -2437,42 +2582,50 @@ class EditMedicalSession extends LocalizedEditRecord
             return false;
         }
 
+        $explicitFormData = $formData !== null;
+        $summaryResults = ! $explicitFormData
+            && ClinicalTestProtocol::isSummaryState($this->data['test_results'] ?? null)
+            ? $this->data['test_results']
+            : null;
+        if (! $explicitFormData
+            && $changedKey !== null
+            && str_starts_with($changedKey, 'test_results')
+            && ($this->data['test_results_mode'] ?? null) === 'summary') {
+            $summaryResults = is_array($this->data['test_results'] ?? null) ? $this->data['test_results'] : [];
+            $formData = $this->clinicalTestFormData();
+            $formData['test_results'] = ClinicalTestProtocol::mergeSummaryTestResults(
+                is_array($formData['test_results'] ?? null) ? $formData['test_results'] : [],
+                $summaryResults,
+            );
+        }
+
         $state = $formData ?? $this->data;
         $this->data = SessionForm::withStableLineageKeys(is_array($state) ? $state : []);
-        if ($formData !== null && $this->clinicalTestRetryReady) {
-            $fresh = MedicalSession::query()
-                ->where('organization_id', $this->session()->organization_id)
-                ->whereKey($this->session()->getKey())
-                ->first();
-            if ($fresh === null) {
-                return false;
-            }
-
-            $this->record = $fresh;
-            $this->form->model($fresh);
-            $freshData = SessionForm::withStableLineageKeys($this->mutateFormDataBeforeFill([]));
-            $this->data = $this->mergeModalTestIntoFreshData($freshData, $this->data, $retryTestId);
-            $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
-        }
         $this->autosaveInProgress = true;
         try {
             if ($formData === null) {
-                $this->save(false, false);
+                if (is_array($summaryResults)) {
+                    $updateData = $this->data;
+                    unset($updateData['test_results']);
+                    $this->handleRecordUpdate($this->getRecord(), $updateData);
+                } else {
+                    $this->save(false, false);
+                }
             } else {
                 $this->handleRecordUpdate($this->getRecord(), $this->data);
             }
-            $this->clinicalTestRetryReady = false;
+            $this->compactClinicalTestState();
             Notification::make()->success()->title(__('Изменения сохранены'))->send();
             return true;
         } catch (ValidationException $exception) {
-            $retryResult = $formData === null
+            $retryResult = ! $explicitFormData
                 ? $this->retryAutosaveAfterSnapshotConflict($exception, $changedKey, $changedValue)
                 : null;
             if ($retryResult !== null) {
                 return $retryResult;
             }
 
-            if ($formData !== null && $this->refreshSnapshotForModalRetry($exception, $this->data, $retryTestId)) {
+            if ($explicitFormData && $this->refreshSnapshotForModalRetry($exception, $this->data, $retryTestId)) {
                 Notification::make()
                     ->danger()
                     ->title(__('Изменения не сохранены'))
@@ -2483,9 +2636,14 @@ class EditMedicalSession extends LocalizedEditRecord
                 return false;
             }
 
-            Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($exception->errors())->flatten()->first())->send();
+            $this->compactClinicalTestState();
+            $body = $this->isSnapshotConflict($exception)
+                ? __('Сеанс изменился в другой вкладке, поэтому данные не сохранены. Введённые значения остались в форме. Обновите страницу, сравните актуальные данные и повторите сохранение.')
+                : (string) collect($exception->errors())->flatten()->first();
+            Notification::make()->danger()->title(__('Изменения не сохранены'))->body($body)->send();
             return false;
         } catch (Throwable $exception) {
+            $this->compactClinicalTestState();
             $mapped = $this->unexpectedAutosaveFailure($exception, $this->data, [
                 'organization_id' => app(OrganizationContext::class)->id(),
                 'actor_user_id' => $this->actor()->getKey(),
@@ -2494,8 +2652,23 @@ class EditMedicalSession extends LocalizedEditRecord
             Notification::make()->danger()->title(__('Изменения не сохранены'))->body((string) collect($mapped->errors())->flatten()->first())->send();
             return false;
         } finally {
+            if (is_array($summaryResults)) {
+                $this->data['test_results'] = $summaryResults;
+                $this->data['test_results_mode'] = 'summary';
+            }
             $this->autosaveInProgress = false;
         }
+    }
+
+    private function compactClinicalTestState(): void
+    {
+        if (! is_array($this->data['test_results'] ?? null)
+            || ClinicalTestProtocol::isSummaryState($this->data['test_results'])) {
+            return;
+        }
+
+        $this->data['test_results'] = ClinicalTestProtocol::summaryStateFor($this->data['test_results']);
+        $this->data['test_results_mode'] = 'summary';
     }
 
     private function refreshSnapshotForModalRetry(ValidationException $exception, array $formData, ?int $retryTestId): bool
@@ -2515,36 +2688,10 @@ class EditMedicalSession extends LocalizedEditRecord
         $this->record = $fresh;
         $this->form->model($fresh);
         $freshData = SessionForm::withStableLineageKeys($this->mutateFormDataBeforeFill([]));
-        $freshData = $this->mergeModalTestIntoFreshData($freshData, $formData, $retryTestId);
         $this->data = $freshData;
         $this->form->fill($freshData);
         $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
-        $this->clinicalTestRetryReady = true;
-
         return true;
-    }
-
-    private function mergeModalTestIntoFreshData(array $freshData, array $formData, ?int $retryTestId): array
-    {
-        if ($retryTestId === null || $retryTestId < 1 || ! is_array($formData['test_results'] ?? null)) {
-            return $freshData;
-        }
-
-        $modalRow = collect($formData['test_results'])
-            ->filter(static fn (mixed $row): bool => is_array($row))
-            ->first(static fn (array $row): bool => (int) ($row['test_id'] ?? 0) === $retryTestId);
-        if (! is_array($modalRow) || ! is_array($freshData['test_results'] ?? null)) {
-            return $freshData;
-        }
-
-        foreach ($freshData['test_results'] as $key => $row) {
-            if (is_array($row) && (int) ($row['test_id'] ?? 0) === $retryTestId) {
-                $freshData['test_results'][$key] = $modalRow;
-                break;
-            }
-        }
-
-        return $freshData;
     }
 
     private function retryAutosaveAfterSnapshotConflict(
@@ -2572,7 +2719,7 @@ class EditMedicalSession extends LocalizedEditRecord
         }
         $this->data = $freshData;
         $this->form->fill($freshData);
-        $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
+        $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSessionWithoutTestResults($fresh);
 
         try {
             $this->save(false, false);
@@ -2675,15 +2822,22 @@ class EditMedicalSession extends LocalizedEditRecord
             abort(403);
         }
 
-        $testResults = ClinicalTestProtocol::stateFor(array_map(static fn ($test): array => [
+        $testResults = ClinicalTestProtocol::summaryStateFor(array_map(static fn ($test): array => [
             'test_id' => $test->testId,
             'before_value_id' => $test->beforeValueId,
             'after_value_id' => $test->afterValueId,
+            'before_abnormal' => $test->beforeAbnormal,
+            'after_abnormal' => $test->afterAbnormal,
             'cause_ids' => array_map(static fn (array $cause): int => $cause['id'], $test->causes),
             'structured' => $test->structuredPayload,
+            'before_violation_count' => $test->beforeViolationCount,
+            'after_violation_count' => $test->afterViolationCount,
             'review_again' => $test->reviewAgain,
             'priority' => $test->priority,
             'priority_regions' => $test->priorityRegions,
+            'stabilized' => $test->stabilized,
+            'complex_case' => $test->complexCase,
+            'new_cause_ids' => $test->newCauseIds,
         ], $decrypted->testResults), app(MedicalSessionTestHistoryReader::class)->previousForClient($parent, $record->occurred_at, (int) $record->getKey()));
         $currentTagIds = array_values(array_map(
             static fn (array $item): int => (int) $item['tag_id'],
@@ -2715,6 +2869,7 @@ class EditMedicalSession extends LocalizedEditRecord
                 return $data;
             }, $decrypted->pains),
             'test_results' => $testResults,
+            'test_results_mode' => 'summary',
             'root_causes' => array_map(static fn ($cause): array => [
                 'cause_id' => $cause->causeId,
                 'tag_id' => $cause->tagId,
@@ -2727,7 +2882,7 @@ class EditMedicalSession extends LocalizedEditRecord
             'priority_tag_ids' => $priorityTagIds,
             'cause_ids' => array_map(static fn (array $cause): int => $cause['id'], $decrypted->causes),
             'causes_manual_override' => $decrypted->causesManualOverride,
-            'expected_snapshot' => app(MedicalSessionSnapshotHasher::class)->forSession($record),
+            'expected_snapshot' => app(MedicalSessionSnapshotHasher::class)->forSessionWithoutTestResults($record),
         ];
     }
 
@@ -2757,7 +2912,14 @@ class EditMedicalSession extends LocalizedEditRecord
                 ->where('id', $updated->id)
                 ->firstOrFail();
             $this->record = $fresh;
-            $this->data['expected_snapshot'] = app(MedicalSessionSnapshotHasher::class)->forSession($fresh);
+            $this->data['expected_snapshot'] = $command->testResultsProvided
+                ? app(MedicalSessionSnapshotHasher::class)->forSession($fresh)
+                : app(MedicalSessionSnapshotHasher::class)->forSessionWithoutTestResults($fresh);
+            if (ClinicalTestProtocol::isSummaryState($data['test_results'] ?? null) === false
+                && is_array($data['test_results'] ?? null)) {
+                $this->data['test_results'] = ClinicalTestProtocol::summaryStateFor($data['test_results']);
+                $this->data['test_results_mode'] = 'summary';
+            }
 
             return $fresh;
         } catch (ValidationException $exception) {
@@ -2805,7 +2967,7 @@ class EditMedicalSession extends LocalizedEditRecord
     /** @return array<int, string> */
     private function rootCauseOptions(Get $get): array
     {
-        $testResults = $get('../../test_results');
+        $testResults = $this->clinicalTestResultsForUi($get);
         $summary = app(AggregateMedicalSessionCauses::class)->handle(is_array($testResults) ? $testResults : []);
         $causeIds = array_column($summary, 'cause_id');
         $summaryByCause = collect($summary)->keyBy('cause_id');
@@ -2884,10 +3046,7 @@ class EditMedicalSession extends LocalizedEditRecord
     /** @return array<int, string> */
     private function priorityTagOptions(Get $get, ?int $currentId = null): array
     {
-        $testResults = $get('test_results');
-        if (! is_array($testResults)) {
-            $testResults = $get('../../test_results');
-        }
+        $testResults = $this->clinicalTestResultsForUi($get);
         $summary = app(AggregateMedicalSessionCauses::class)->tags(is_array($testResults) ? $testResults : []);
         $ids = array_values(array_unique(array_map(
             static fn (array $item): int => (int) $item['tag_id'],
@@ -2925,10 +3084,7 @@ class EditMedicalSession extends LocalizedEditRecord
     {
         $roots = $get('root_causes');
         $roots = is_array($roots) ? array_values(array_filter($roots, 'is_array')) : [];
-        $testResults = $get('test_results');
-        if (! is_array($testResults)) {
-            $testResults = $get('../../test_results');
-        }
+        $testResults = $this->clinicalTestResultsForUi($get);
         $currentTagIds = array_values(array_map(
             static fn (array $item): int => (int) $item['tag_id'],
             app(AggregateMedicalSessionCauses::class)->tags(is_array($testResults) ? $testResults : []),
@@ -3278,14 +3434,36 @@ class EditMedicalSession extends LocalizedEditRecord
     }
 
     /** @return list<int> */
-    private static function derivedCauseIds(Get $get): array
+    private function derivedCauseIds(Get $get): array
     {
-        $testResults = $get('test_results');
+        $testResults = $this->clinicalTestResultsForUi($get);
 
         return array_column(
             app(AggregateMedicalSessionCauses::class)->handle(is_array($testResults) ? $testResults : []),
             'cause_id',
         );
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function clinicalTestResultsForUi(Get $get): array
+    {
+        if ($this->clinicalTestSummaryForUi !== null) {
+            return $this->clinicalTestSummaryForUi;
+        }
+
+        $session = $this->session();
+        $source = app(GetSession::class)->handle($this->actor(), $session, $this->parentClient());
+        if ($source instanceof MedicalSessionData) {
+            return $this->clinicalTestSummaryForUi = ClinicalTestProtocol::summaryStateForSession(
+                $source,
+                $session,
+                $this->parentClient(),
+            );
+        }
+
+        $fallback = $get('test_results');
+
+        return $this->clinicalTestSummaryForUi = is_array($fallback) ? $fallback : [];
     }
 
     /** @param list<int> $causeIds */
@@ -3362,6 +3540,12 @@ class EditMedicalSession extends LocalizedEditRecord
 
         foreach ($fields as $field) {
             if (! array_key_exists($field, $data)) {
+                continue;
+            }
+
+            if ($field === 'test_results'
+                && (($data['test_results_mode'] ?? null) === 'summary'
+                    || ClinicalTestProtocol::isSummaryState($data['test_results'] ?? null))) {
                 continue;
             }
 

@@ -36,6 +36,19 @@ set +a
 
 staging_release_retention="${STAGING_RELEASE_RETENTION:-5}"
 failed_release_grace_hours="${STAGING_FAILED_RELEASE_GRACE_HOURS:-48}"
+build_resources=(
+    --cpu-quota=200000
+    --cpu-period=100000
+    --memory=1536m
+    --memory-swap=1536m
+)
+build_container_resources=(
+    --cpus=2
+    --memory=1536m
+    --memory-swap=1536m
+    --pids-limit=512
+    --shm-size=512m
+)
 if [[ ! "$staging_release_retention" =~ ^[0-9]+$ ]]; then
     echo "STAGING_RELEASE_RETENTION must be a non-negative integer." >&2
     exit 1
@@ -89,7 +102,7 @@ fi
 
 temporary_directory="$(mktemp -d)"
 archive="$temporary_directory/chuklov-$revision.tar"
-trap 'rm -rf "$temporary_directory"' EXIT
+trap 'rm -rf -- "$temporary_directory"' EXIT
 git archive --format=tar --output="$archive" "$revision"
 normalizer="$temporary_directory/normalize-fail2ban-elements.awk"
 cp -- "$trusted_normalizer" "$normalizer"
@@ -103,9 +116,27 @@ ssh_options=(
     -i "$STAGING_SSH_KEY"
 )
 remote="${STAGING_USER}@${STAGING_HOST}"
+ssh_control_directory="$(mktemp -d /tmp/chuklov-staging-ssh.XXXXXX)"
+chmod 700 "$ssh_control_directory"
+ssh_control_socket="$ssh_control_directory/master"
+ssh_options+=(
+    -o ControlMaster=auto
+    -o ControlPersist=300
+    -o ControlPath="$ssh_control_socket"
+    -o ServerAliveInterval=30
+    -o ServerAliveCountMax=3
+)
 remote_archive="/tmp/chuklov-$revision.tar"
 remote_normalizer="$STAGING_ROOT/shared/.chuklov-$revision-normalize-fail2ban-elements.awk"
 remote_retention_script="/tmp/chuklov-$revision-staging-release-retention.sh"
+
+cleanup() {
+    ssh -S "$ssh_control_socket" -O exit "$remote" </dev/null >/dev/null 2>&1 || true
+    find "$ssh_control_directory" -mindepth 1 -maxdepth 1 -delete 2>/dev/null || true
+    rmdir "$ssh_control_directory" 2>/dev/null || true
+    rm -rf -- "$temporary_directory"
+}
+trap cleanup EXIT
 
 scp "${ssh_options[@]}" "$archive" "$remote:$remote_archive"
 scp "${ssh_options[@]}" "$normalizer" "$remote:$remote_normalizer"
@@ -677,7 +708,7 @@ prepare_runtime_paths() {
 
 prepare_runtime_paths
 
-docker build -t "chuklov-staging-app:$revision" -f "$release/docker/php/Dockerfile" "$release"
+docker build "${build_resources[@]}" -t "chuklov-staging-app:$revision" -f "$release/docker/php/Dockerfile" "$release"
 candidate_build_cache="$(mktemp -d)"
 if [[ -L "$composer_cache" || ( -e "$composer_cache" && ! -d "$composer_cache" ) ]]; then
     echo "Staging Composer cache path is not a directory: $composer_cache" >&2
@@ -685,7 +716,7 @@ if [[ -L "$composer_cache" || ( -e "$composer_cache" && ! -d "$composer_cache" )
 fi
 install -d -m 0700 "$composer_cache"
 chmod 0700 "$composer_cache"
-docker run --rm --env-file "$environment" \
+docker run --rm "${build_container_resources[@]}" --env-file "$environment" \
     -e COMPOSER_CACHE_DIR=/composer-cache \
     -e HTTP_PROXY= \
     -e HTTPS_PROXY= \
@@ -699,8 +730,35 @@ docker run --rm --env-file "$environment" \
     -v "$composer_cache:/composer-cache" \
     -w /app "chuklov-staging-app:$revision" \
     composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-progress
-docker run --rm -v "$release:/app" -w /app node:24.6.0-alpine npm ci --ignore-scripts
-docker run --rm -v "$release:/app" -w /app node:24.6.0-alpine npm run build
+docker run --rm "${build_container_resources[@]}" --env-file "$environment" \
+    -e HTTP_PROXY= \
+    -e HTTPS_PROXY= \
+    -e ALL_PROXY= \
+    -e http_proxy= \
+    -e https_proxy= \
+    -e all_proxy= \
+    -v "$release:/app" \
+    -v "$root/shared/storage:/app/storage:ro" \
+    -v "$candidate_build_cache:/app/bootstrap/cache" \
+    -w /app "chuklov-staging-app:$revision" \
+    php artisan filament:assets
+required_filament_assets=(
+    public/js/filament/filament/app.js
+    public/js/filament/schemas/schemas.js
+    public/js/filament/support/support.js
+    public/js/filament/actions/actions.js
+    public/js/filament/notifications/notifications.js
+    public/css/filament/filament/app.css
+)
+for asset in "${required_filament_assets[@]}"; do
+    if [[ ! -s "$release/$asset" ]]; then
+        echo "Filament asset is missing after filament:assets: $asset" >&2
+        exit 1
+    fi
+done
+echo "Filament assets generated and verified."
+docker run --rm "${build_container_resources[@]}" -v "$release:/app" -w /app node:24.6.0-alpine npm ci --ignore-scripts
+docker run --rm "${build_container_resources[@]}" -v "$release:/app" -w /app node:24.6.0-alpine npm run build
 
 prepare_release_permissions() {
     chown -R root:33 "$release"

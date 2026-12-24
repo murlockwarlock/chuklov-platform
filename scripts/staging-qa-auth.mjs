@@ -21,7 +21,23 @@ function readJson(filename) {
     return JSON.parse(fs.readFileSync(filename, 'utf8'));
 }
 
-export function loadCrmQaConfig(privateDirectory = defaultPrivateDirectory) {
+export function loadCrmQaConfig(privateDirectory = defaultPrivateDirectory, injectedConfig = null) {
+    if (injectedConfig && typeof injectedConfig === 'object') {
+        const origin = new URL(injectedConfig.origin).origin;
+        const credentials = injectedConfig.credentials;
+        const mfa = injectedConfig.mfa;
+        if (! credentials?.qa_email || ! credentials?.password || ! mfa?.secret) {
+            throw new StagingQaAuthenticationError('configured CRM QA profile is incomplete');
+        }
+
+        return {
+            origin,
+            credentials,
+            mfa,
+            statePath: typeof injectedConfig.statePath === 'string' ? injectedConfig.statePath : null,
+        };
+    }
+
     const profile = readJson(privateFile(privateDirectory, 'profile.json'));
     if (! profile.crm_user_id || ! profile.crm_credentials_file || ! profile.crm_mfa_file || ! profile.crm_browser_state_file) {
         throw new StagingQaAuthenticationError('configured CRM QA profile is incomplete');
@@ -123,6 +139,19 @@ function wait(milliseconds) {
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
+async function waitForOneTimeCodeInputReady(page, timeout) {
+    const input = page.locator('.fi-one-time-code-input-ctn input').first();
+
+    try {
+        await input.waitFor({ state: 'visible', timeout });
+        await page.waitForFunction(() => document.querySelector('[x-data*="filamentOneTimeCodeInput"]')?._x_dataStack?.some((value) => Array.isArray(value?.inputs)), null, { timeout });
+    } catch {
+        throw new StagingQaAuthenticationError('CRM QA MFA input did not initialize');
+    }
+
+    return input;
+}
+
 function targetUrl(origin, target) {
     const resolved = new URL(target, origin);
     if (resolved.origin !== origin) {
@@ -142,7 +171,7 @@ export async function isCrmLoginPage(page) {
         return false;
     }
 
-    return await page.locator('input[type="password"]:visible').count() > 0;
+    return await page.locator('input[type="password"]:visible, input[name="password"]:visible').count() > 0;
 }
 
 export async function saveCrmQaBrowserState(page, statePath) {
@@ -151,19 +180,19 @@ export async function saveCrmQaBrowserState(page, statePath) {
 }
 
 export async function authenticateCrmQa(page, options = {}) {
-    const config = loadCrmQaConfig(options.privateDirectory ?? defaultPrivateDirectory);
+    const config = loadCrmQaConfig(options.privateDirectory ?? defaultPrivateDirectory, options.config ?? null);
     const timeout = options.timeout ?? 30000;
     const loginResponse = await page.goto(`${config.origin}/admin/login`, { waitUntil: 'domcontentloaded', timeout });
     const clockOffsetMs = serverClockOffsetMs(loginResponse);
     await page.locator('input[type="email"]').first().fill(config.credentials.qa_email);
-    await page.locator('input[type="password"]').first().fill(config.credentials.password);
+    await page.locator('input[type="password"], input[name="password"]').first().fill(config.credentials.password);
     await page.locator('form button[type="submit"]').last().click();
 
-    const otp = page.locator('.fi-one-time-code-input-ctn input').first();
+    let otp;
     try {
-        await otp.waitFor({ state: 'visible', timeout: 20000 });
+        otp = await waitForOneTimeCodeInputReady(page, 20000);
     } catch {
-        throw new StagingQaAuthenticationError('CRM QA MFA challenge did not appear');
+        throw new StagingQaAuthenticationError('CRM QA MFA challenge did not appear or initialize');
     }
 
     const serverNow = () => Date.now() + clockOffsetMs;
@@ -183,7 +212,7 @@ export async function authenticateCrmQa(page, options = {}) {
     const authenticationResponse = page.waitForResponse((response) => livewireAuthenticationRequest(response.request()), { timeout });
 
     try {
-        await otp.pressSequentially(freshTotp(config.mfa.secret, serverNow()));
+        await otp.fill(freshTotp(config.mfa.secret, serverNow()));
 
         let response = null;
         const earlyResponse = authenticationResponse.then((value) => value);
@@ -228,12 +257,19 @@ export async function authenticateCrmQa(page, options = {}) {
         throw new StagingQaAuthenticationError('CRM QA re-authentication returned to login');
     }
 
-    await saveCrmQaBrowserState(page, config.statePath);
-    return { reauthenticated: true, origin: config.origin };
+    const state = await page.context().storageState();
+    if (options.saveState !== false) {
+        if (! config.statePath) {
+            throw new StagingQaAuthenticationError('CRM QA browser state path is not configured');
+        }
+        await saveCrmQaBrowserState(page, config.statePath);
+    }
+
+    return { reauthenticated: true, origin: config.origin, state };
 }
 
 export async function ensureCrmQaAuthenticated(page, options = {}) {
-    const config = loadCrmQaConfig(options.privateDirectory ?? defaultPrivateDirectory);
+    const config = loadCrmQaConfig(options.privateDirectory ?? defaultPrivateDirectory, options.config ?? null);
     const target = options.targetUrl === undefined ? undefined : targetUrl(config.origin, options.targetUrl);
 
     if (target && page.url() !== target && !(await isCrmLoginPage(page))) {

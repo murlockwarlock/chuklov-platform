@@ -72,6 +72,7 @@ use App\Modules\MedicalProfiles\Domain\Models\MedicalProfilePain;
 use App\Modules\MedicalProfiles\Infrastructure\Encryption\AppKeyMedicalKeyResolver;
 use App\Modules\MedicalProfiles\Infrastructure\Encryption\MedicalDataEncryptor;
 use App\Modules\Organizations\Application\OrganizationContext;
+use App\Modules\Organizations\Application\OrganizationAuthorizer;
 use App\Modules\Organizations\Domain\Models\OrganizationFeatureFlag;
 use App\Modules\Organizations\Domain\Models\OrganizationSetting;
 use App\Modules\Scenarios\Application\BookingMedicalProfileConditionEvaluator;
@@ -175,6 +176,7 @@ class AppServiceProvider extends ServiceProvider
             );
         });
         $this->app->scoped(OrganizationContext::class);
+        $this->app->scoped(OrganizationAuthorizer::class);
         $this->app->scoped(ClientPortalContext::class);
         $this->app->scoped(GetMedicalProfile::class);
         $this->app->scoped(GetSession::class);

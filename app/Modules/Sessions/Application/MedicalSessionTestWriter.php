@@ -195,6 +195,131 @@ final readonly class MedicalSessionTestWriter
     }
 
     /**
+     * Replace one test result without rebuilding the other result rows.
+     *
+     * @param  array<string, mixed>  $test
+     */
+    public function replaceOne(MedicalSession $session, array $test, int $keyVersion): bool
+    {
+        $organizationId = (int) $session->organization_id;
+        $testId = (int) ($test['test_id'] ?? 0);
+        if ($testId < 1) {
+            throw ValidationException::withMessages(['test_results' => 'Выбранный тест недоступен.']);
+        }
+
+        $existing = $session->testResults()
+            ->where('medical_test_definition_id', $testId)
+            ->with('causes')
+            ->first();
+        $preservedTestIds = $existing === null ? [] : [$testId];
+        $structuredPayload = $existing === null ? null : $this->decryptStructuredPayload($session, $existing);
+        $preservedTagIds = $existing === null ? [] : [$testId => $this->structuredTagIds($structuredPayload)];
+        $preservedTagSelection = $existing === null ? [] : [$testId => $structuredPayload === null
+            ? []
+            : $this->tagSelection->selectionMetadata($structuredPayload)];
+        $preservedPriorityRegions = $existing === null ? [] : [$testId => $this->decryptListPayload(
+            $session,
+            $existing->priority_regions,
+            $existing->priority_regions_key_version === null
+                ? (int) $session->encryption_key_version
+                : (int) $existing->priority_regions_key_version,
+            'regions',
+        )];
+        $preservedNewCauseIds = $existing === null ? [] : [$testId => $this->decryptIntListPayload(
+            $session,
+            $existing->new_cause_ids,
+            $existing->new_cause_ids_key_version === null
+                ? (int) $session->encryption_key_version
+                : (int) $existing->new_cause_ids_key_version,
+            'cause_ids',
+        )];
+        $preservedValueIds = $existing === null ? [] : collect([
+            $existing->before_value_id,
+            $existing->after_value_id,
+        ])
+            ->filter(static fn (mixed $id): bool => $id !== null && (int) $id > 0)
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+        $preservedCauseIds = $existing === null
+            ? []
+            : $existing->causes->pluck('id')->map(static fn (mixed $id): int => (int) $id)->values()->all();
+
+        $definitions = $this->testDefinitions($organizationId, [$testId]);
+        $causeCatalog = $this->causeCatalog($organizationId);
+        $tagCatalog = $this->tagCatalog($organizationId, $preservedTagIds);
+        $normalized = $this->normalizeTests(
+            $organizationId,
+            [$test],
+            $preservedTestIds,
+            $preservedValueIds,
+            $preservedCauseIds,
+            $preservedTagIds,
+            $preservedTagSelection,
+            $definitions,
+            $causeCatalog,
+            $tagCatalog,
+        );
+        $normalized = $this->annotateHistory($normalized, $this->previousTestSnapshots($session));
+        $normalizedTest = $normalized[0] ?? null;
+
+        if (! is_array($normalizedTest)) {
+            if ($existing !== null) {
+                $existing->causes()->detach();
+                $existing->delete();
+
+                return true;
+            }
+
+            return false;
+        }
+
+        $result = $existing ?? new MedicalSessionTestResult;
+        if ($result->exists && $this->testResultMatches(
+            $result,
+            $normalizedTest,
+            $structuredPayload,
+            $preservedPriorityRegions[$testId] ?? [],
+            $preservedNewCauseIds[$testId] ?? [],
+            $keyVersion,
+        )) {
+            return false;
+        }
+
+        $result->forceFill([
+            'organization_id' => $organizationId,
+            'client_id' => $session->client_id,
+            'medical_session_id' => $session->getKey(),
+            'medical_test_definition_id' => $testId,
+            'before_value_id' => $normalizedTest['before_value_id'],
+            'after_value_id' => $normalizedTest['after_value_id'],
+            'structured_payload' => $normalizedTest['structured_payload'] === null
+                ? null
+                : $this->encryptStructuredPayload($organizationId, $normalizedTest['structured_payload'], $keyVersion),
+            'structured_payload_key_version' => $normalizedTest['structured_payload'] === null ? null : $keyVersion,
+            'before_violation_count' => $normalizedTest['before_violation_count'],
+            'after_violation_count' => $normalizedTest['after_violation_count'],
+            'review_again' => $normalizedTest['review_again'],
+            'is_priority' => $normalizedTest['is_priority'],
+            'priority_regions' => $normalizedTest['priority_regions'] === []
+                ? null
+                : $this->encryptor->encryptField($organizationId, json_encode(['regions' => $normalizedTest['priority_regions']], JSON_THROW_ON_ERROR), $keyVersion),
+            'priority_regions_key_version' => $normalizedTest['priority_regions'] === [] ? null : $keyVersion,
+            'is_stabilized' => $normalizedTest['is_stabilized'],
+            'is_complex_case' => $normalizedTest['is_complex_case'],
+            'new_cause_ids' => $normalizedTest['new_cause_ids'] === []
+                ? null
+                : $this->encryptor->encryptField($organizationId, json_encode(['cause_ids' => $normalizedTest['new_cause_ids']], JSON_THROW_ON_ERROR), $keyVersion),
+            'new_cause_ids_key_version' => $normalizedTest['new_cause_ids'] === [] ? null : $keyVersion,
+        ]);
+        $result->save();
+        $result->causes()->syncWithPivotValues($normalizedTest['cause_ids'], ['organization_id' => $organizationId]);
+
+        return true;
+    }
+
+    /**
      * Replace only the root-cause rows while preserving the session test results.
      *
      * @param  array<int, mixed>  $rootCauses

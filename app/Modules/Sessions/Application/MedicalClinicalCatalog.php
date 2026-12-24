@@ -16,6 +16,9 @@ final class MedicalClinicalCatalog
     /** @var array<string, MedicalTestDefinition|null> */
     private array $testDefinitionCache = [];
 
+    /** @var array<string, MedicalTestDefinition|null> */
+    private array $testSummaryDefinitionCache = [];
+
     /** @var array<string, mixed> */
     private array $optionsCache = [];
 
@@ -468,6 +471,14 @@ final class MedicalClinicalCatalog
             ->all();
     }
 
+    public function hasActiveTests(int $organizationId): bool
+    {
+        return MedicalTestDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->where('is_active', true)
+            ->exists();
+    }
+
     /** @return array<string, string> */
     public function testKeyOptions(int $organizationId): array
     {
@@ -513,9 +524,69 @@ final class MedicalClinicalCatalog
 
         foreach ($rows as $row) {
             $this->testDefinitionCache[$this->cacheKey('test-definition', $organizationId, (int) $row->getKey())] = $row;
+            $this->testSummaryDefinitionCache[$this->cacheKey('test-summary-definition', $organizationId, (int) $row->getKey())] = $row;
         }
 
         return $this->testProtocolRowsCache[$cacheKey] = $rows;
+    }
+
+    /**
+     * @param  array<int, int>  $selectedTestIds
+     * @return Collection<int, MedicalTestDefinition>
+     */
+    public function testSummaryRows(int $organizationId, array $selectedTestIds): Collection
+    {
+        $selectedTestIds = $this->positiveIds($selectedTestIds);
+        if ($selectedTestIds === []) {
+            return new Collection;
+        }
+
+        return MedicalTestDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->whereIn('id', $selectedTestIds)
+            ->orderByRaw("case when catalog_set = 'main' and key = 'medical_test_035' then 0 else 1 end")
+            ->orderBy('section')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get([
+                'id',
+                'key',
+                'name',
+                'section',
+                'test_type',
+                'catalog_config',
+                'catalog_set',
+                'default_in_session',
+                'is_active',
+            ])
+            ->keyBy('id');
+    }
+
+    public function testSummaryDefinition(int $organizationId, int $testId): ?MedicalTestDefinition
+    {
+        if ($testId < 1) {
+            return null;
+        }
+
+        $cacheKey = $this->cacheKey('test-summary-definition', $organizationId, $testId);
+        if (array_key_exists($cacheKey, $this->testSummaryDefinitionCache)) {
+            return $this->testSummaryDefinitionCache[$cacheKey];
+        }
+
+        return $this->testSummaryDefinitionCache[$cacheKey] = MedicalTestDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->whereKey($testId)
+            ->first([
+                'id',
+                'key',
+                'name',
+                'section',
+                'test_type',
+                'catalog_config',
+                'catalog_set',
+                'default_in_session',
+                'is_active',
+            ]);
     }
 
     public function testDefinition(int $organizationId, int $testId): ?MedicalTestDefinition
@@ -540,6 +611,7 @@ final class MedicalClinicalCatalog
     {
         $this->testProtocolRowsCache = [];
         $this->testDefinitionCache = [];
+        $this->testSummaryDefinitionCache = [];
         $this->optionsCache = [];
     }
 
@@ -566,6 +638,22 @@ final class MedicalClinicalCatalog
 
         foreach ($results as $result) {
             if (! is_array($result)) {
+                continue;
+            }
+            $summary = is_array($result['summary'] ?? null) ? $result['summary'] : null;
+            if ($summary !== null) {
+                $counts['before'] += (int) ($summary['before'] ?? 0);
+                $counts['after'] += (int) ($summary['after'] ?? 0);
+                $counts['resolved'] += (int) ($summary['resolved'] ?? 0);
+                $counts['new'] += (int) ($summary['new'] ?? 0);
+                $counts['stabilized'] += (int) (($summary['stabilized'] ?? false) === true);
+                $counts['complex'] += (int) (($summary['complex'] ?? false) === true);
+                foreach (is_array($summary['cause_ids'] ?? null) ? $summary['cause_ids'] : [] as $causeId) {
+                    if ((int) $causeId > 0) {
+                        $causeIds[(int) $causeId] = true;
+                    }
+                }
+
                 continue;
             }
             $testId = (int) ($result['test_id'] ?? 0);
