@@ -36,6 +36,19 @@ set +a
 
 staging_release_retention="${STAGING_RELEASE_RETENTION:-5}"
 failed_release_grace_hours="${STAGING_FAILED_RELEASE_GRACE_HOURS:-48}"
+build_resources=(
+    --cpu-quota=200000
+    --cpu-period=100000
+    --memory=1536m
+    --memory-swap=1536m
+)
+build_container_resources=(
+    --cpus=2
+    --memory=1536m
+    --memory-swap=1536m
+    --pids-limit=512
+    --shm-size=512m
+)
 if [[ ! "$staging_release_retention" =~ ^[0-9]+$ ]]; then
     echo "STAGING_RELEASE_RETENTION must be a non-negative integer." >&2
     exit 1
@@ -695,7 +708,7 @@ prepare_runtime_paths() {
 
 prepare_runtime_paths
 
-docker build -t "chuklov-staging-app:$revision" -f "$release/docker/php/Dockerfile" "$release"
+docker build "${build_resources[@]}" -t "chuklov-staging-app:$revision" -f "$release/docker/php/Dockerfile" "$release"
 candidate_build_cache="$(mktemp -d)"
 if [[ -L "$composer_cache" || ( -e "$composer_cache" && ! -d "$composer_cache" ) ]]; then
     echo "Staging Composer cache path is not a directory: $composer_cache" >&2
@@ -703,7 +716,7 @@ if [[ -L "$composer_cache" || ( -e "$composer_cache" && ! -d "$composer_cache" )
 fi
 install -d -m 0700 "$composer_cache"
 chmod 0700 "$composer_cache"
-docker run --rm --env-file "$environment" \
+docker run --rm "${build_container_resources[@]}" --env-file "$environment" \
     -e COMPOSER_CACHE_DIR=/composer-cache \
     -e HTTP_PROXY= \
     -e HTTPS_PROXY= \
@@ -717,7 +730,7 @@ docker run --rm --env-file "$environment" \
     -v "$composer_cache:/composer-cache" \
     -w /app "chuklov-staging-app:$revision" \
     composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-progress
-docker run --rm --env-file "$environment" \
+docker run --rm "${build_container_resources[@]}" --env-file "$environment" \
     -e HTTP_PROXY= \
     -e HTTPS_PROXY= \
     -e ALL_PROXY= \
@@ -744,8 +757,8 @@ for asset in "${required_filament_assets[@]}"; do
     fi
 done
 echo "Filament assets generated and verified."
-docker run --rm -v "$release:/app" -w /app node:24.6.0-alpine npm ci --ignore-scripts
-docker run --rm -v "$release:/app" -w /app node:24.6.0-alpine npm run build
+docker run --rm "${build_container_resources[@]}" -v "$release:/app" -w /app node:24.6.0-alpine npm ci --ignore-scripts
+docker run --rm "${build_container_resources[@]}" -v "$release:/app" -w /app node:24.6.0-alpine npm run build
 
 prepare_release_permissions() {
     chown -R root:33 "$release"

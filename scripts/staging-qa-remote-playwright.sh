@@ -59,6 +59,13 @@ remote_auth_module="/tmp/${run_id}-auth.mjs"
 remote_output="/tmp/${run_id}-output"
 remote_script="/tmp/${run_id}.sh"
 image="mcr.microsoft.com/playwright:v1.62.1-noble"
+playwright_resources=(
+    --cpus=2
+    --memory=1536m
+    --memory-swap=1536m
+    --pids-limit=512
+    --shm-size=512m
+)
 
 cleanup_remote() {
     ssh "${ssh_options[@]}" "$remote" bash -s -- \
@@ -120,7 +127,7 @@ if [[ -n "$remote_auth_module" ]]; then
     mounts+=(--mount "type=bind,src=$remote_auth_module,dst=/tmp/staging-qa-auth.mjs,readonly")
 fi
 
-docker run --rm -i --init --ipc=host "${mounts[@]}" "$image" \
+docker run --rm -i --init "${playwright_resources[@]}" "${mounts[@]}" "$image" \
     bash -lc 'cd /tmp && npm install --no-save --silent playwright-core@1.62.1 </dev/null && node /tmp/runner.mjs'
 SCRIPT
 chmod 700 "$remote_script"
