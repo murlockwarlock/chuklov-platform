@@ -111,6 +111,8 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
                 testId: $this->testId,
                 summary: $summary,
             );
+            $this->data = [];
+            $this->skipRender();
         } catch (ValidationException $exception) {
             logger()->warning('clinical_test_editor.validation_failed', [
                 'organization_id' => app(OrganizationContext::class)->id(),
