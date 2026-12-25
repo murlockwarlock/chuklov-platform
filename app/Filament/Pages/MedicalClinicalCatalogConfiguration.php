@@ -578,6 +578,16 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     CheckboxList::make($path('rules.index_violation'))->label(__('Индексы, считающиеся нарушением'))->options([0 => '0 · норма', 1 => '1', 2 => '2', 3 => '3'])->columns(4),
                     Toggle::make($path('index_enabled'))->label(__('Показывать общий индекс 0–3'))->default(true),
                     TextInput::make($path('rules.energy_threshold'))->label(__('Порог энергетического показателя'))->numeric()->nullable(),
+                    TextInput::make($path('rules.critical_energy_threshold'))
+                        ->label(__('Критический порог энергетического показателя'))
+                        ->numeric()
+                        ->minValue(0)
+                        ->maxValue(1000)
+                        ->nullable(),
+                    TextInput::make($path('rules.critical_energy_warning'))
+                        ->label(__('Текст критического предупреждения'))
+                        ->maxLength(255)
+                        ->nullable(),
                     Select::make($path('rules.normal_tor_direction'))->label(__('Нормальное направление тор-поля'))->options(['R' => 'Правая сторона', 'L' => 'Левая сторона'])->nullable(),
                     Toggle::make($path('rules.chakra_violation'))->label(__('Отмеченная чакра считается нарушением')),
                     Toggle::make($path('rules.broken_transition_count'))->label(__('Считать повторяющиеся переходы')),

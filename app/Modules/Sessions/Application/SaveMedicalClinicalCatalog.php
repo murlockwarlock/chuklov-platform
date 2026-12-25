@@ -939,6 +939,20 @@ final readonly class SaveMedicalClinicalCatalog
      */
     private function normalizeRules(array $rules): array
     {
+        foreach (['energy_threshold', 'critical_energy_threshold'] as $field) {
+            if (! array_key_exists($field, $rules) || $rules[$field] === null || $rules[$field] === '') {
+                continue;
+            }
+            if (! is_numeric($rules[$field]) || (float) $rules[$field] < 0 || (float) $rules[$field] > 1000) {
+                throw ValidationException::withMessages(['tests' => 'Энергетический порог должен быть числом от 0 до 1000.']);
+            }
+        }
+        if (array_key_exists('critical_energy_warning', $rules) && $rules['critical_energy_warning'] !== null) {
+            if (! is_string($rules['critical_energy_warning']) || mb_strlen(trim($rules['critical_energy_warning'])) > 255) {
+                throw ValidationException::withMessages(['tests' => 'Текст критического предупреждения заполнен неверно.']);
+            }
+            $rules['critical_energy_warning'] = trim($rules['critical_energy_warning']);
+        }
         if (array_key_exists('index_violation', $rules) && $rules['index_violation'] !== null) {
             if (! is_array($rules['index_violation'])) {
                 throw ValidationException::withMessages(['tests' => 'Индексы нарушения должны быть списком.']);

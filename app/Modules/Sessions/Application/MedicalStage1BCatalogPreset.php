@@ -229,7 +229,7 @@ final class MedicalStage1BCatalogPreset
                     'Чакра 7',
                     'Тонкие тела',
                 ],
-                'entity_type_options' => ['Демон'],
+                'entity_type_options' => ['Демоны', 'Бесы', 'Лярвы', 'Неприкаянные души'],
                 'entity_tor_options' => ['R' => 'Вправо', 'L' => 'Влево'],
                 'general_index_enabled' => false,
                 'source_cause_slots' => 0,
@@ -413,7 +413,11 @@ final class MedicalStage1BCatalogPreset
         unset($byKey['medical_test_032']);
         $byKey['medical_test_036'] = self::definition(36, 'Энергопотенциал', MedicalTestType::T12, 'main', [
             'range' => ['min' => 0, 'max' => 1000],
-            'rules' => ['energy_threshold' => null],
+            'rules' => [
+                'energy_threshold' => 500,
+                'critical_energy_threshold' => 200,
+                'critical_energy_warning' => 'Критически мало',
+            ],
             'source_cause_slots' => 5,
         ]);
         $byKey['medical_test_037'] = self::definition(37, 'Специализированный тест по точке боли', MedicalTestType::T6, 'specialized', [

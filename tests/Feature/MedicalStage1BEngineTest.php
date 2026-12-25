@@ -41,11 +41,15 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertSame('main', $byKey['medical_test_036']['set']);
         self::assertSame(0, $byKey['medical_test_036']['configuration']['range']['min']);
         self::assertSame(1000, $byKey['medical_test_036']['configuration']['range']['max']);
-        self::assertNull($byKey['medical_test_036']['configuration']['rules']['energy_threshold']);
-        self::assertArrayNotHasKey('critical_energy_threshold', $byKey['medical_test_036']['configuration']['rules']);
+        self::assertSame(500, $byKey['medical_test_036']['configuration']['rules']['energy_threshold']);
+        self::assertSame(200, $byKey['medical_test_036']['configuration']['rules']['critical_energy_threshold']);
+        self::assertSame('Критически мало', $byKey['medical_test_036']['configuration']['rules']['critical_energy_warning']);
         self::assertSame(['normal', 'hypotone', 'hypertone'], array_keys($byKey['medical_test_006']['configuration']['tone_options']));
         self::assertTrue($byKey['medical_test_006']['configuration']['rows'][0]['index_enabled']);
         self::assertSame(['9.1', '9.2'], array_column($byKey['medical_test_009']['configuration']['subtests'], 'key'));
+        self::assertSame(['9.1'], $byKey['medical_test_009']['configuration']['default_subtests']);
+        self::assertArrayNotHasKey('feelings', $byKey['medical_test_009']['configuration']);
+        self::assertCount(16, $byKey['medical_test_029']['configuration']['feelings']);
         self::assertCount(12, $byKey['medical_test_009']['configuration']['subtests'][1]['rows']);
         self::assertCount(14, $byKey['medical_test_009']['configuration']['subtests'][1]['provoking_points']);
         self::assertSame('Специализированный тест по точке боли', $byKey['medical_test_037']['name']);
@@ -57,6 +61,10 @@ final class MedicalStage1BEngineTest extends TestCase
         );
         self::assertCount(12, $byKey['medical_test_037']['configuration']['subtests'][0]['rows']);
         self::assertCount(14, $byKey['medical_test_037']['configuration']['subtests'][0]['provoking_points']);
+        self::assertSame(
+            array_map(static fn (int $number): string => 'region_'.$number, range(0, 11)),
+            array_column($byKey['medical_test_037']['configuration']['subtests'][0]['rows'], 'key'),
+        );
         self::assertSame(
             ['standing', 'bending', 'rising_from_chair', 'walking', 'rest'],
             $byKey['medical_test_037']['configuration']['movement_options'],
@@ -87,7 +95,7 @@ final class MedicalStage1BEngineTest extends TestCase
         )];
 
         self::assertSame(
-            1,
+            2,
             (new MedicalClinicalTypeEngine)->calculatedGeneralIndexFromTone($definition['configuration'], $phase),
         );
     }
@@ -314,6 +322,27 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertTrue($evaluation->failClosed);
         self::assertSame(0, $evaluation->beforeCount);
         self::assertNotEmpty($evaluation->warnings);
+    }
+
+    public function test_t12_uses_the_approved_energy_boundaries_and_critical_warning(): void
+    {
+        $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_036');
+        self::assertIsArray($definition);
+        $configuration = $definition['configuration'];
+        $engine = new MedicalClinicalTypeEngine;
+
+        $atViolationBoundary = $engine->evaluate(MedicalTestType::T12, $configuration, ['energy' => 500], null);
+        $belowViolationBoundary = $engine->evaluate(MedicalTestType::T12, $configuration, ['energy' => 450], null);
+        $atCriticalBoundary = $engine->evaluate(MedicalTestType::T12, $configuration, ['energy' => 200], null);
+        $belowCriticalBoundary = $engine->evaluate(MedicalTestType::T12, $configuration, ['energy' => 150], null);
+
+        self::assertSame(0, $atViolationBoundary->beforeCount);
+        self::assertSame(1, $belowViolationBoundary->beforeCount);
+        self::assertSame([], $belowViolationBoundary->warnings);
+        self::assertSame(1, $atCriticalBoundary->beforeCount);
+        self::assertSame([], $atCriticalBoundary->warnings);
+        self::assertSame(1, $belowCriticalBoundary->beforeCount);
+        self::assertContains('Критически мало', $belowCriticalBoundary->warnings);
     }
 
     public function test_t1_standing_and_lying_share_one_violation_identity(): void
