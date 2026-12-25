@@ -82,6 +82,15 @@ final class MedicalC1TestsRegressionTest extends TestCase
         ]]);
         $test35 = $this->presetDefinition('medical_test_035');
         $specializedSuggestionTargets = $this->specializedSuggestionTargetDefinitions();
+        $problemTags = collect(MedicalStage1BCatalogPreset::firstCervicalTags())
+            ->values()
+            ->map(static fn (string $name, int $index): array => [
+                'name' => $name,
+                'group_name' => 'Первый шейный позвонок',
+                'is_active' => true,
+                'sort_order' => $index + 1,
+            ])
+            ->all();
 
         app(SaveMedicalClinicalCatalog::class)->handle($admin, [
             $test35,
@@ -115,7 +124,7 @@ final class MedicalC1TestsRegressionTest extends TestCase
             ],
             ...$specializedSuggestionTargets,
             ],
-        []);
+        [], $problemTags);
 
         self::assertSame([
             'medical_test_035',
