@@ -81,7 +81,7 @@ final class MedicalC1TestsRegressionTest extends TestCase
             'before_value_id' => $value->getKey(),
         ]]);
         $test35 = $this->presetDefinition('medical_test_035');
-        $this->createSpecializedSuggestionTargets($organization);
+        $specializedSuggestionTargets = $this->specializedSuggestionTargetDefinitions();
 
         app(SaveMedicalClinicalCatalog::class)->handle($admin, [
             $test35,
@@ -113,6 +113,7 @@ final class MedicalC1TestsRegressionTest extends TestCase
                     'sort_order' => 0,
                 ]],
             ],
+            ...$specializedSuggestionTargets,
             ],
         []);
 
@@ -421,7 +422,8 @@ final class MedicalC1TestsRegressionTest extends TestCase
         ]);
     }
 
-    private function createSpecializedSuggestionTargets(Organization $organization): void
+    /** @return list<array<string, mixed>> */
+    private function specializedSuggestionTargetDefinitions(): array
     {
         $targetKeys = collect(MedicalStage1BCatalogPreset::specializedTestSuggestions())
             ->filter(static fn (array $suggestion): bool => ($suggestion['enabled'] ?? false) === true)
@@ -430,21 +432,24 @@ final class MedicalC1TestsRegressionTest extends TestCase
             ->unique()
             ->values();
 
+        $definitions = [];
         foreach ($targetKeys as $index => $targetKey) {
             $definition = $this->presetDefinition((string) $targetKey);
-            MedicalTestDefinition::query()->create([
-                'organization_id' => $organization->getKey(),
+            $definitions[] = [
                 'key' => $definition['key'],
                 'name' => $definition['name'],
                 'section' => 'Специализированные тесты',
-                'test_type' => $definition['type'],
-                'catalog_config' => $definition['configuration'],
-                'catalog_set' => 'specialized',
-                'default_in_session' => false,
-                'is_active' => true,
+                'type' => $definition['type'],
+                'set' => 'specialized',
+                'is_default' => false,
                 'sort_order' => 1000 + (int) $index,
-            ]);
+                'configuration' => $definition['configuration'],
+                'values' => $definition['values'],
+                'is_active' => true,
+            ];
         }
+
+        return $definitions;
     }
 
     /** @return array<string, mixed> */

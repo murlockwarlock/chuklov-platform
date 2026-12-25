@@ -90,7 +90,7 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertIsArray($definition);
 
         $phase = ['rows' => array_map(
-            static fn (int $index): array => ['key' => 'row_'.$index, 'tone' => $index < 4 ? 'hypotone' : 'normal'],
+            static fn (int $index): array => ['key' => 'row_'.$index, 'tone' => $index <= 4 ? 'hypotone' : 'normal'],
             range(1, 12),
         )];
 
