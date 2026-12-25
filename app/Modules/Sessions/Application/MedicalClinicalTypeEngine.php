@@ -27,6 +27,50 @@ final class MedicalClinicalTypeEngine
         };
     }
 
+    /** @param array<string, mixed> $configuration */
+    public function calculatedGeneralIndexFromTone(array $configuration, ?array $phase): ?int
+    {
+        $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
+        if (! ($rules['auto_index_from_tone'] ?? false) || $phase === null) {
+            return null;
+        }
+
+        $ranges = is_array($rules['weakness_index_ranges'] ?? null) ? $rules['weakness_index_ranges'] : [];
+        $toneValues = is_array($rules['tone_violation'] ?? null)
+            ? array_map(static fn (mixed $value): string => mb_strtolower(trim((string) $value), 'UTF-8'), $rules['tone_violation'])
+            : ['weakness', 'слабость'];
+        $count = 0;
+        $walk = static function (mixed $value) use (&$walk, &$count, $toneValues): void {
+            if (! is_array($value)) {
+                return;
+            }
+            if (array_key_exists('tone', $value)
+                && in_array(mb_strtolower(trim((string) $value['tone']), 'UTF-8'), $toneValues, true)) {
+                $count++;
+            }
+            foreach (['rows', 'subtests', 'feelings', 'provoking_points'] as $child) {
+                if (! is_array($value[$child] ?? null)) {
+                    continue;
+                }
+                foreach ($value[$child] as $item) {
+                    $walk($item);
+                }
+            }
+        };
+        $walk($phase);
+
+        foreach ($ranges as $range) {
+            if (! is_array($range) || count($range) < 3 || ! is_numeric($range[0]) || ! is_numeric($range[1]) || ! is_numeric($range[2])) {
+                continue;
+            }
+            if ($count >= (int) $range[0] && $count <= (int) $range[1]) {
+                return (int) $range[2];
+            }
+        }
+
+        return null;
+    }
+
     /**
      * @param  array<string, mixed>  $configuration
      * @param  array<string, mixed>|null  $before

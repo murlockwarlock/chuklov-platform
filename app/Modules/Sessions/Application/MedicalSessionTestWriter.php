@@ -998,44 +998,11 @@ final readonly class MedicalSessionTestWriter
         if (! ($rules['auto_index_from_tone'] ?? false)) {
             return $existing;
         }
-        $ranges = is_array($rules['weakness_index_ranges'] ?? null) ? $rules['weakness_index_ranges'] : [];
-        $indexFor = static function (?array $phase) use ($ranges): ?int {
-            if ($phase === null) {
-                return null;
-            }
-            $count = 0;
-            $walk = static function (mixed $value) use (&$walk, &$count): void {
-                if (! is_array($value)) {
-                    return;
-                }
-                if (array_key_exists('tone', $value)) {
-                    $tone = mb_strtolower(trim((string) $value['tone']), 'UTF-8');
-                    if (in_array($tone, ['weakness', 'слабость'], true)) {
-                        $count++;
-                    }
-                }
-                foreach (['rows', 'subtests', 'feelings', 'provoking_points'] as $child) {
-                    if (is_array($value[$child] ?? null)) {
-                        foreach ($value[$child] as $item) {
-                            $walk($item);
-                        }
-                    }
-                }
-            };
-            $walk($phase);
-            foreach ($ranges as $range) {
-                if (! is_array($range) || count($range) < 3 || ! is_numeric($range[0]) || ! is_numeric($range[1]) || ! is_numeric($range[2])) {
-                    continue;
-                }
-                if ($count >= (int) $range[0] && $count <= (int) $range[1]) {
-                    return (int) $range[2];
-                }
-            }
 
-            return null;
-        };
-
-        return ['before' => $indexFor($before), 'after' => $indexFor($after)];
+        return [
+            'before' => $this->typeEngine->calculatedGeneralIndexFromTone($configuration, $before),
+            'after' => $this->typeEngine->calculatedGeneralIndexFromTone($configuration, $after),
+        ];
     }
 
     private function nullableIndex(mixed $value): ?int

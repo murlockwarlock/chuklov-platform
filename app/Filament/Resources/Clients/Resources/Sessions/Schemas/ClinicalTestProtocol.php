@@ -1152,6 +1152,18 @@ final class ClinicalTestProtocol
                     && (bool) (self::sessionConfiguration($test)['general_index_enabled'] ?? true)
                     && ! self::autoIndexesFromRows($test))
                 ->columnSpanFull(),
+            Section::make(__('Рассчитанный индекс теста'))
+                ->schema([
+                    Placeholder::make('calculated_general_index_before')
+                        ->label(__('До сеанса'))
+                        ->content(fn (Get $get): string => self::calculatedToneIndexLabel($test, $get('structured.before'))),
+                    Placeholder::make('calculated_general_index_after')
+                        ->label(__('После сеанса'))
+                        ->content(fn (Get $get): string => self::calculatedToneIndexLabel($test, $get('structured.after'))),
+                ])
+                ->columns(2)
+                ->visible(fn (): bool => self::autoIndexesFromRows($test))
+                ->columnSpanFull(),
             self::phaseGroup('before', __('До сеанса'), $test, $compactRows),
             self::phaseGroup('after', __('После сеанса'), $test, $compactRows),
             ...self::hypothesisField($test),
@@ -1187,6 +1199,16 @@ final class ClinicalTestProtocol
         $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
 
         return (bool) ($rules['auto_index_from_tone'] ?? false);
+    }
+
+    private static function calculatedToneIndexLabel(MedicalTestDefinition $test, mixed $phase): string
+    {
+        $index = app(MedicalClinicalTypeEngine::class)->calculatedGeneralIndexFromTone(
+            self::sessionConfiguration($test),
+            is_array($phase) ? $phase : null,
+        );
+
+        return $index === null ? __('Не рассчитан') : (string) $index;
     }
 
     private static function inlineTagSelectionFields(): Section

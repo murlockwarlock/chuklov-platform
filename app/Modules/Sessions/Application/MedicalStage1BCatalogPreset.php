@@ -335,24 +335,21 @@ final class MedicalStage1BCatalogPreset
         }
 
         if (isset($byKey['medical_test_006'])) {
+            $toneOptions = ['normal' => 'Норма', 'hypotone' => 'Гипотонус', 'hypertone' => 'Гипертонус'];
             $byKey['medical_test_006']['configuration']['rows'] = self::sideRowsForLabels(
                 ['Основание черепа', 'Плечи', 'Лопатки', 'Диафрагма', 'Таз', 'Тазобедренный сустав'],
                 'push',
-                ['input_mode' => 'tone', 'index_enabled' => false, 'tone_options' => ['normal' => 'Норма', 'weakness' => 'Слабость']],
+                ['input_mode' => 'tone', 'index_enabled' => true, 'tone_options' => $toneOptions],
             );
-            $byKey['medical_test_006']['configuration']['tone_options'] = ['normal' => 'Норма', 'weakness' => 'Слабость'];
+            $byKey['medical_test_006']['configuration']['tone_options'] = $toneOptions;
             $byKey['medical_test_006']['configuration']['rules'] = [
                 'auto_index_from_tone' => true,
-                'tone_violation' => ['weakness', 'слабость'],
+                'tone_violation' => ['hypotone', 'гипотонус', 'hypertone', 'гипертонус'],
                 'weakness_index_ranges' => [[0, 0, 0], [1, 3, 1], [4, 6, 2], [7, 12, 3]],
             ];
             $byKey['medical_test_006']['configuration']['general_index_enabled'] = false;
         }
         if (isset($byKey['medical_test_009'])) {
-            $byKey['medical_test_009']['configuration']['subtests'] = array_values(array_filter(
-                $byKey['medical_test_009']['configuration']['subtests'] ?? [],
-                static fn (mixed $subtest): bool => is_array($subtest) && ($subtest['key'] ?? null) === '9.1',
-            ));
             $byKey['medical_test_009']['configuration']['default_subtests'] = ['9.1'];
         }
         if (isset($byKey['medical_test_018'])) {
@@ -377,6 +374,12 @@ final class MedicalStage1BCatalogPreset
         if (isset($byKey['medical_test_031'])) {
             $byKey['medical_test_031']['configuration']['subtests'] = [
                 [
+                    'key' => '31.1',
+                    'label' => 'Энергетический потенциал',
+                    'type' => MedicalTestType::T12->value,
+                    'range' => ['min' => 0, 'max' => 1000],
+                ],
+                [
                     'key' => '31.2',
                     'label' => 'Чакры',
                     'type' => MedicalTestType::T12->value,
@@ -399,8 +402,9 @@ final class MedicalStage1BCatalogPreset
                     'choices' => ['R', 'L'],
                 ],
             ];
-            $byKey['medical_test_031']['configuration']['default_subtests'] = ['31.2', '31.3'];
+            $byKey['medical_test_031']['configuration']['default_subtests'] = ['31.1'];
             $byKey['medical_test_031']['configuration']['rules'] = [
+                'energy_threshold' => null,
                 'normal_tor_direction' => 'R',
                 'chakra_violation' => true,
             ];
@@ -409,11 +413,7 @@ final class MedicalStage1BCatalogPreset
         unset($byKey['medical_test_032']);
         $byKey['medical_test_036'] = self::definition(36, 'Энергопотенциал', MedicalTestType::T12, 'main', [
             'range' => ['min' => 0, 'max' => 1000],
-            'rules' => [
-                'energy_threshold' => 500,
-                'critical_energy_threshold' => 200,
-                'critical_energy_warning' => 'критически мало',
-            ],
+            'rules' => ['energy_threshold' => null],
             'source_cause_slots' => 5,
         ]);
         $byKey['medical_test_037'] = self::definition(37, 'Специализированный тест по точке боли', MedicalTestType::T6, 'specialized', [
