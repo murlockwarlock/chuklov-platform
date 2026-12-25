@@ -34,8 +34,8 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertSame(MedicalTestType::T1->value, $byKey['medical_test_001']['type']);
         self::assertSame('Энергоструктуры', $byKey['medical_test_031']['name']);
         self::assertSame(MedicalTestType::T12->value, $byKey['medical_test_031']['type']);
-        self::assertSame(['31.1'], $byKey['medical_test_031']['configuration']['default_subtests']);
-        self::assertSame(['31.1', '31.2', '31.3'], array_column($byKey['medical_test_031']['configuration']['subtests'], 'key'));
+        self::assertSame(['31.2', '31.3'], $byKey['medical_test_031']['configuration']['default_subtests']);
+        self::assertSame(['31.2', '31.3'], array_column($byKey['medical_test_031']['configuration']['subtests'], 'key'));
         self::assertSame('Энергопотенциал', $byKey['medical_test_036']['name']);
         self::assertSame(MedicalTestType::T12->value, $byKey['medical_test_036']['type']);
         self::assertSame('main', $byKey['medical_test_036']['set']);
@@ -44,14 +44,13 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertSame(500, $byKey['medical_test_036']['configuration']['rules']['energy_threshold']);
         self::assertSame(200, $byKey['medical_test_036']['configuration']['rules']['critical_energy_threshold']);
         self::assertSame('Критически мало', $byKey['medical_test_036']['configuration']['rules']['critical_energy_warning']);
-        self::assertSame(['normal', 'hypotone', 'hypertone'], array_keys($byKey['medical_test_006']['configuration']['tone_options']));
+        self::assertSame(['normal', 'weakness'], array_keys($byKey['medical_test_006']['configuration']['tone_options']));
+        self::assertSame(['Норма', 'Слабость'], array_values($byKey['medical_test_006']['configuration']['tone_options']));
         self::assertTrue($byKey['medical_test_006']['configuration']['rows'][0]['index_enabled']);
-        self::assertSame(['9.1', '9.2'], array_column($byKey['medical_test_009']['configuration']['subtests'], 'key'));
+        self::assertSame(['9.1'], array_column($byKey['medical_test_009']['configuration']['subtests'], 'key'));
         self::assertSame(['9.1'], $byKey['medical_test_009']['configuration']['default_subtests']);
         self::assertArrayNotHasKey('feelings', $byKey['medical_test_009']['configuration']);
         self::assertCount(16, $byKey['medical_test_029']['configuration']['feelings']);
-        self::assertCount(12, $byKey['medical_test_009']['configuration']['subtests'][1]['rows']);
-        self::assertCount(14, $byKey['medical_test_009']['configuration']['subtests'][1]['provoking_points']);
         self::assertSame('Специализированный тест по точке боли', $byKey['medical_test_037']['name']);
         self::assertSame(MedicalTestType::T6->value, $byKey['medical_test_037']['type']);
         self::assertSame('specialized', $byKey['medical_test_037']['set']);
@@ -62,8 +61,21 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertCount(12, $byKey['medical_test_037']['configuration']['subtests'][0]['rows']);
         self::assertCount(14, $byKey['medical_test_037']['configuration']['subtests'][0]['provoking_points']);
         self::assertSame(
-            array_map(static fn (int $number): string => 'region_'.$number, range(0, 11)),
-            array_column($byKey['medical_test_037']['configuration']['subtests'][0]['rows'], 'key'),
+            [
+                'Поясница',
+                'Грудной отдел',
+                'Шея',
+                'Лопатка R',
+                'Лопатка L',
+                'Плечо R',
+                'Плечо L',
+                'Колено R',
+                'Колено L',
+                'Грудь R',
+                'Грудь L',
+                'Голова',
+            ],
+            array_column($byKey['medical_test_037']['configuration']['subtests'][0]['rows'], 'label'),
         );
         self::assertSame(
             ['standing', 'bending', 'rising_from_chair', 'walking', 'rest'],
@@ -84,13 +96,13 @@ final class MedicalStage1BEngineTest extends TestCase
         }
     }
 
-    public function test_test_6_calculated_index_uses_the_configured_hypo_and_hyper_tones(): void
+    public function test_test_6_calculated_index_uses_the_weakness_count_scale(): void
     {
         $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_006');
         self::assertIsArray($definition);
 
         $phase = ['rows' => array_map(
-            static fn (int $index): array => ['key' => 'row_'.$index, 'tone' => $index <= 4 ? 'hypotone' : 'normal'],
+            static fn (int $index): array => ['key' => 'row_'.$index, 'tone' => $index <= 4 ? 'weakness' : 'normal'],
             range(1, 12),
         )];
 
