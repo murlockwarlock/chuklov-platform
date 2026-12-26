@@ -302,7 +302,10 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
             ->where('key', 'medical_test_006')
             ->sole();
 
-        self::assertSame(['Норма', 'Слабость'], $test->catalogConfiguration()['tone_options'] ?? null);
+        self::assertSame(
+            ['normal' => 'Норма', 'weakness' => 'Слабость'],
+            $test->catalogConfiguration()['tone_options'] ?? null,
+        );
     }
 
     public function test_manager_can_import_tests_causes_and_problem_tags_from_human_labelled_csv(): void

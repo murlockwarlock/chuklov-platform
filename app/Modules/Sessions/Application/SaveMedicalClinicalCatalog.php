@@ -647,6 +647,9 @@ final readonly class SaveMedicalClinicalCatalog
                 $configuration[$field] = $raw[$field];
             }
         }
+        if (is_array($configuration['tone_options'] ?? null)) {
+            $configuration['tone_options'] = $this->preserveToneOptionKeys([], $configuration['tone_options']);
+        }
 
         $defaultRaw = array_key_exists('default_in_session', $raw) ? $raw['default_in_session'] : ($raw['is_default'] ?? false);
         $defaultInSession = $this->normalizeBoolean($defaultRaw, false);
@@ -2103,7 +2106,7 @@ final readonly class SaveMedicalClinicalCatalog
     {
         foreach ($incoming as $key => $value) {
             if ($key === 'tone_options' && is_array($value)) {
-                $existing[$key] = array_values($value);
+                $existing[$key] = $this->preserveToneOptionKeys($existing[$key] ?? [], $value);
 
                 continue;
             }
@@ -2134,6 +2137,77 @@ final readonly class SaveMedicalClinicalCatalog
         }
 
         return $existing;
+    }
+
+    /** @return array<string, string> */
+    private function preserveToneOptionKeys(mixed $existing, array $incoming): array
+    {
+        $existingPairs = [];
+        if (is_array($existing)) {
+            foreach ($existing as $key => $option) {
+                $label = is_array($option)
+                    ? ($option['label'] ?? $option['value'] ?? $option['key'] ?? null)
+                    : $option;
+                if (! is_scalar($label) || trim((string) $label) === '') {
+                    continue;
+                }
+                $existingPairs[] = [
+                    'key' => is_string($key) && ! ctype_digit($key) ? $key : null,
+                    'label' => (string) $label,
+                ];
+            }
+        }
+
+        $result = [];
+        $usedExisting = [];
+        foreach ($incoming as $incomingKey => $option) {
+            $label = is_array($option)
+                ? ($option['label'] ?? $option['value'] ?? $option['key'] ?? null)
+                : $option;
+            if (! is_scalar($label) || trim((string) $label) === '') {
+                continue;
+            }
+            $label = trim((string) $label);
+            $candidate = is_string($incomingKey) && ! ctype_digit($incomingKey) ? $incomingKey : null;
+
+            foreach ($existingPairs as $index => $pair) {
+                if (isset($usedExisting[$index])) {
+                    continue;
+                }
+                if ($pair['label'] === $label || $pair['key'] === $label) {
+                    $candidate ??= $pair['key'];
+                    if ($pair['key'] !== null) {
+                        $usedExisting[$index] = true;
+                    }
+                    if ($pair['key'] === $label) {
+                        $label = $pair['label'];
+                    }
+                    break;
+                }
+            }
+
+            $candidate ??= $this->toneOptionKey($label);
+            $base = $candidate;
+            $suffix = 2;
+            while (array_key_exists($candidate, $result)) {
+                $candidate = $base.'_'.$suffix;
+                $suffix++;
+            }
+            $result[$candidate] = $label;
+        }
+
+        return $result;
+    }
+
+    private function toneOptionKey(string $label): string
+    {
+        return match (mb_strtolower($label, 'UTF-8')) {
+            'normal', 'норма' => 'normal',
+            'weakness', 'слабость' => 'weakness',
+            'hypotone', 'гипотонус' => 'hypotone',
+            'hypertone', 'гипертонус' => 'hypertone',
+            default => 'tone_'.substr(sha1(mb_strtolower($label, 'UTF-8')), 0, 12),
+        };
     }
 
     /**

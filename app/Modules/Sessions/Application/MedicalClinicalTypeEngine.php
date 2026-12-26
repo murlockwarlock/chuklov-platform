@@ -839,20 +839,38 @@ final class MedicalClinicalTypeEngine
         array $configuration,
         ?array $phase,
         string $name,
-        array $legacyToneValues = [],
+        array $legacyToneValuesByPhase = [],
     ): void
     {
         if ($phase === null) {
             return;
         }
 
+        $legacyToneValues = is_array($legacyToneValuesByPhase[$name] ?? null)
+            ? $legacyToneValuesByPhase[$name]
+            : [];
+
         $this->validatePhaseScalarFields($configuration, $phase, $name);
         $this->validateIndex($phase['index'] ?? null, $configuration['index_enabled'] ?? true, $name.'.index');
         if (($configuration['record_mode'] ?? null) === 'entity_records') {
             $this->validateEntityRecords($configuration, $phase['entity_records'] ?? [], $name.'.entity_records');
         }
-        $this->validateRows($type, $configuration, $phase['rows'] ?? [], $configuration['rows'] ?? [], $name.'.rows', $legacyToneValues);
-        $this->validateRows($type, $configuration, $phase['feelings'] ?? [], $configuration['feelings'] ?? [], $name.'.feelings', $legacyToneValues);
+        $this->validateRows(
+            $type,
+            $configuration,
+            $phase['rows'] ?? [],
+            $configuration['rows'] ?? [],
+            $name.'.rows',
+            is_array($legacyToneValues['rows'] ?? null) ? $legacyToneValues['rows'] : [],
+        );
+        $this->validateRows(
+            $type,
+            $configuration,
+            $phase['feelings'] ?? [],
+            $configuration['feelings'] ?? [],
+            $name.'.feelings',
+            is_array($legacyToneValues['feelings'] ?? null) ? $legacyToneValues['feelings'] : [],
+        );
 
         $configuredSubtests = [];
         foreach (is_array($configuration['subtests'] ?? null) ? $configuration['subtests'] : [] as $subtest) {
@@ -882,9 +900,33 @@ final class MedicalClinicalTypeEngine
                 $subtestConfiguration['index_enabled'] ?? true,
                 $name.'.subtests.'.$key.'.index',
             );
-            $this->validateRows($subtestType, $subtestConfiguration, $subtest['rows'] ?? [], $configured['rows'] ?? [], $name.'.subtests.'.$key.'.rows', $legacyToneValues);
-            $this->validateRows($subtestType, $subtestConfiguration, $subtest['provoking_points'] ?? [], $configured['provoking_points'] ?? [], $name.'.subtests.'.$key.'.provoking_points', $legacyToneValues);
-            $this->validateRows($subtestType, $subtestConfiguration, $subtest['feelings'] ?? [], $configured['feelings'] ?? [], $name.'.subtests.'.$key.'.feelings', $legacyToneValues);
+            $legacySubtest = is_array($legacyToneValues['subtests'][$key] ?? null)
+                ? $legacyToneValues['subtests'][$key]
+                : [];
+            $this->validateRows(
+                $subtestType,
+                $subtestConfiguration,
+                $subtest['rows'] ?? [],
+                $configured['rows'] ?? [],
+                $name.'.subtests.'.$key.'.rows',
+                is_array($legacySubtest['rows'] ?? null) ? $legacySubtest['rows'] : [],
+            );
+            $this->validateRows(
+                $subtestType,
+                $subtestConfiguration,
+                $subtest['provoking_points'] ?? [],
+                $configured['provoking_points'] ?? [],
+                $name.'.subtests.'.$key.'.provoking_points',
+                is_array($legacySubtest['provoking_points'] ?? null) ? $legacySubtest['provoking_points'] : [],
+            );
+            $this->validateRows(
+                $subtestType,
+                $subtestConfiguration,
+                $subtest['feelings'] ?? [],
+                $configured['feelings'] ?? [],
+                $name.'.subtests.'.$key.'.feelings',
+                is_array($legacySubtest['feelings'] ?? null) ? $legacySubtest['feelings'] : [],
+            );
         }
     }
 
@@ -1056,7 +1098,7 @@ final class MedicalClinicalTypeEngine
         mixed $rows,
         mixed $configuredRows,
         string $name,
-        array $legacyToneValues = [],
+        array $legacyToneValuesByRow = [],
     ): void
     {
         if ($rows === null || $rows === []) {
@@ -1080,7 +1122,13 @@ final class MedicalClinicalTypeEngine
                 $this->invalid($name.'.'.$index, 'Строка отсутствует в настройке каталога.');
             }
             $rowConfiguration = array_replace($configuration, $definitions[$key]);
-            $this->validateRow($type, $rowConfiguration, $row, $name.'.'.$index, $legacyToneValues);
+            $this->validateRow(
+                $type,
+                $rowConfiguration,
+                $row,
+                $name.'.'.$index,
+                is_array($legacyToneValuesByRow[$key] ?? null) ? $legacyToneValuesByRow[$key] : [],
+            );
         }
     }
 
@@ -1180,30 +1228,65 @@ final class MedicalClinicalTypeEngine
         }
     }
 
-    /** @return list<string> */
+    /** @return array<string, array<string, mixed>> */
     private function preservedToneValues(?array $payload): array
     {
+        $values = [
+            'before' => ['rows' => [], 'feelings' => [], 'subtests' => []],
+            'after' => ['rows' => [], 'feelings' => [], 'subtests' => []],
+        ];
         if ($payload === null) {
+            return $values;
+        }
+
+        foreach (['before', 'after'] as $phaseName) {
+            $phase = $payload[$phaseName] ?? null;
+            if (! is_array($phase)) {
+                continue;
+            }
+            foreach (['rows', 'feelings'] as $collection) {
+                $values[$phaseName][$collection] = $this->preservedToneRows($phase[$collection] ?? null);
+            }
+            foreach (is_array($phase['subtests'] ?? null) ? $phase['subtests'] : [] as $subtest) {
+                if (! is_array($subtest) || trim((string) ($subtest['key'] ?? '')) === '') {
+                    continue;
+                }
+                $subtestKey = trim((string) $subtest['key']);
+                $values[$phaseName]['subtests'][$subtestKey] = [];
+                foreach (['rows', 'provoking_points', 'feelings'] as $collection) {
+                    $values[$phaseName]['subtests'][$subtestKey][$collection] = $this->preservedToneRows($subtest[$collection] ?? null);
+                }
+            }
+        }
+
+        return $values;
+    }
+
+    /** @return array<string, list<string>> */
+    private function preservedToneRows(mixed $rows): array
+    {
+        if (! is_array($rows)) {
             return [];
         }
 
         $values = [];
-        $walk = static function (mixed $value) use (&$walk, &$values): void {
-            if (! is_array($value)) {
-                return;
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
             }
-            if (array_key_exists('tone', $value) && is_scalar($value['tone']) && trim((string) $value['tone']) !== '') {
-                $values[] = (string) $value['tone'];
+            $key = trim((string) ($row['key'] ?? ''));
+            $tone = $row['tone'] ?? null;
+            if ($key === '' || ! is_scalar($tone) || trim((string) $tone) === '') {
+                continue;
             }
-            foreach ($value as $child) {
-                if (is_array($child)) {
-                    $walk($child);
-                }
-            }
-        };
-        $walk($payload);
+            $values[$key][] = (string) $tone;
+        }
 
-        return array_values(array_unique($values));
+        foreach ($values as $key => $rowValues) {
+            $values[$key] = array_values(array_unique($rowValues));
+        }
+
+        return $values;
     }
 
     /** @return list<string> */

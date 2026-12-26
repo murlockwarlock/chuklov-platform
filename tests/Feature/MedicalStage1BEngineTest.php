@@ -112,7 +112,7 @@ final class MedicalStage1BEngineTest extends TestCase
         );
     }
 
-    public function test_historical_tone_values_remain_valid_without_returning_to_active_test_6_options(): void
+    public function test_historical_tone_value_remains_valid_only_for_the_same_phase_and_row(): void
     {
         $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_006');
         self::assertIsArray($definition);
@@ -124,6 +124,40 @@ final class MedicalStage1BEngineTest extends TestCase
             $definition['configuration'],
             ['rows' => [['key' => $rowKey, 'tone' => 'hypotone']]],
             null,
+            null,
+            ['before' => ['rows' => [['key' => $rowKey, 'tone' => 'hypotone']]]],
+        );
+    }
+
+    public function test_historical_tone_value_does_not_authorize_another_row(): void
+    {
+        $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_006');
+        self::assertIsArray($definition);
+        $rowKey = $definition['configuration']['rows'][1]['key'];
+
+        $this->expectException(ValidationException::class);
+        (new MedicalClinicalTypeEngine)->validate(
+            MedicalTestType::T1,
+            $definition['configuration'],
+            ['rows' => [['key' => $rowKey, 'tone' => 'hypotone']]],
+            null,
+            null,
+            ['before' => ['rows' => [['key' => $definition['configuration']['rows'][0]['key'], 'tone' => 'hypotone']]]],
+        );
+    }
+
+    public function test_historical_tone_value_does_not_authorize_the_other_phase(): void
+    {
+        $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_006');
+        self::assertIsArray($definition);
+        $rowKey = $definition['configuration']['rows'][0]['key'];
+
+        $this->expectException(ValidationException::class);
+        (new MedicalClinicalTypeEngine)->validate(
+            MedicalTestType::T1,
+            $definition['configuration'],
+            null,
+            ['rows' => [['key' => $rowKey, 'tone' => 'hypotone']]],
             null,
             ['before' => ['rows' => [['key' => $rowKey, 'tone' => 'hypotone']]]],
         );
