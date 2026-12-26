@@ -599,7 +599,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     TagsInput::make($path('movement_phases'))->label(__('Фазы движения'))->placeholder(__('Добавьте фазу движения')),
                     TagsInput::make($path('priority_options'))->label(__('Варианты приоритета'))->placeholder(__('Добавьте вариант')),
                     TagsInput::make($path('movement_options'))->label(__('Движения провокации'))->placeholder(__('Добавьте вариант движения')),
-                    TagsInput::make($path('tone_options'))->label(__('Варианты тонуса'))->placeholder(__('Добавьте вариант тонуса')),
+                    TagsInput::make($path('tone_options'))->label(__('Варианты тонуса'))->placeholder(__('Добавьте вариант тонуса'))->live(),
                     Select::make($path('rules.hypotonia_criterion'))
                         ->label(__('Отдельное значение гипотонуса'))
                         ->options(fn (Get $get): array => self::toneCriterionOptions(
