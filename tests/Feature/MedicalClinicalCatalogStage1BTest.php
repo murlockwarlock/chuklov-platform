@@ -91,6 +91,8 @@ final class MedicalClinicalCatalogStage1BTest extends TestCase
         self::assertSame(0, $energy->catalogConfiguration()['range']['min']);
         self::assertSame(1000, $energy->catalogConfiguration()['range']['max']);
         self::assertSame(500, $energy->catalogConfiguration()['rules']['energy_threshold']);
+        self::assertSame(200, $energy->catalogConfiguration()['rules']['critical_energy_threshold']);
+        self::assertSame('Критически мало', $energy->catalogConfiguration()['rules']['critical_energy_warning']);
     }
 
     public function test_catalog_rejects_unknown_types(): void

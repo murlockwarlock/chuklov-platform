@@ -41,7 +41,7 @@ final class MedicalStage1BCatalogPreset
             ]),
             self::definition(6, 'Push provocation tests', MedicalTestType::T1, 'main', [
                 'rows' => self::sideRowsForLabels(['Основание черепа', 'Плечи', 'Лопатки', 'Диафрагма', 'Таз', 'Тазобедренный сустав'], 'push'),
-                'tone_options' => ['normal', 'hypotone', 'hypertone'],
+                'tone_options' => ['normal' => 'Норма', 'weakness' => 'Слабость'],
                 'rules' => ['index_violation' => [1, 2, 3], 'zero_is_normal' => true],
                 'source_cause_slots' => 0,
             ]),
@@ -68,7 +68,6 @@ final class MedicalStage1BCatalogPreset
             self::definition(9, 'Global pain-point test', MedicalTestType::T5, 'main', [
                 'subtests' => [
                     ['key' => '9.1', 'label' => 'Позиционные проверки', 'type' => MedicalTestType::T5->value, 'rows' => self::rows(['Стоя, R', 'Стоя, L', 'Сидя', 'Лёжа', 'Лёжа, рот открыт', 'Лёжа, зубы сжаты'], 'position')],
-                    ['key' => '9.2', 'label' => 'Болевые зоны и провокации', 'type' => MedicalTestType::T6->value, 'rows' => self::rows(array_map(static fn (int $n): string => 'Зона '.$n, range(1, 12)), 'region'), 'provoking_points' => self::rows(array_map(static fn (int $n): string => 'Провоцирующая точка '.$n, range(1, 14)), 'point')],
                 ],
                 'movement_options' => ['standing', 'bending', 'rising_from_chair', 'walking', 'rest'],
                 'source_cause_slots' => 0,
@@ -180,9 +179,7 @@ final class MedicalStage1BCatalogPreset
                 'source_cause_slots' => 0,
             ]),
             self::definition(31, 'Energy structures', MedicalTestType::T12, 'main', [
-                'default_subtests' => ['31.1'],
                 'subtests' => [
-                    ['key' => '31.1', 'label' => 'Энергетический потенциал', 'type' => MedicalTestType::T12->value, 'range' => ['min' => 0, 'max' => 1000]],
                     ['key' => '31.2', 'label' => 'Чакры', 'type' => MedicalTestType::T12->value, 'rows' => self::rows(array_map(static fn (int $n): string => 'Чакра '.$n, range(1, 7)), 'chakra')],
                     ['key' => '31.3', 'label' => 'Тор-поле', 'type' => MedicalTestType::T12->value, 'choices' => ['R', 'L']],
                 ],
@@ -229,7 +226,7 @@ final class MedicalStage1BCatalogPreset
                     'Чакра 7',
                     'Тонкие тела',
                 ],
-                'entity_type_options' => ['Демон'],
+                'entity_type_options' => ['Демоны', 'Бесы', 'Лярвы', 'Неприкаянные души'],
                 'entity_tor_options' => ['R' => 'Вправо', 'L' => 'Влево'],
                 'general_index_enabled' => false,
                 'source_cause_slots' => 0,
@@ -335,12 +332,14 @@ final class MedicalStage1BCatalogPreset
         }
 
         if (isset($byKey['medical_test_006'])) {
+            $toneOptions = ['normal' => 'Норма', 'weakness' => 'Слабость'];
             $byKey['medical_test_006']['configuration']['rows'] = self::sideRowsForLabels(
                 ['Основание черепа', 'Плечи', 'Лопатки', 'Диафрагма', 'Таз', 'Тазобедренный сустав'],
                 'push',
-                ['input_mode' => 'tone', 'index_enabled' => false, 'tone_options' => ['normal' => 'Норма', 'weakness' => 'Слабость']],
+                ['input_mode' => 'tone', 'index_enabled' => true, 'tone_options' => $toneOptions],
             );
-            $byKey['medical_test_006']['configuration']['tone_options'] = ['normal' => 'Норма', 'weakness' => 'Слабость'];
+            $byKey['medical_test_006']['configuration']['tone_options'] = $toneOptions;
+            $byKey['medical_test_006']['configuration']['version'] = 2;
             $byKey['medical_test_006']['configuration']['rules'] = [
                 'auto_index_from_tone' => true,
                 'tone_violation' => ['weakness', 'слабость'],
@@ -349,10 +348,10 @@ final class MedicalStage1BCatalogPreset
             $byKey['medical_test_006']['configuration']['general_index_enabled'] = false;
         }
         if (isset($byKey['medical_test_009'])) {
-            $byKey['medical_test_009']['configuration']['subtests'] = array_values(array_filter(
-                $byKey['medical_test_009']['configuration']['subtests'] ?? [],
-                static fn (mixed $subtest): bool => is_array($subtest) && ($subtest['key'] ?? null) === '9.1',
-            ));
+            $byKey['medical_test_009']['configuration']['version'] = 2;
+            $byKey['medical_test_009']['configuration']['subtests'] = [
+                $byKey['medical_test_009']['configuration']['subtests'][0],
+            ];
             $byKey['medical_test_009']['configuration']['default_subtests'] = ['9.1'];
         }
         if (isset($byKey['medical_test_018'])) {
@@ -399,8 +398,10 @@ final class MedicalStage1BCatalogPreset
                     'choices' => ['R', 'L'],
                 ],
             ];
+            $byKey['medical_test_031']['configuration']['version'] = 2;
             $byKey['medical_test_031']['configuration']['default_subtests'] = ['31.2', '31.3'];
             $byKey['medical_test_031']['configuration']['rules'] = [
+                'energy_threshold' => null,
                 'normal_tor_direction' => 'R',
                 'chakra_violation' => true,
             ];
@@ -412,7 +413,7 @@ final class MedicalStage1BCatalogPreset
             'rules' => [
                 'energy_threshold' => 500,
                 'critical_energy_threshold' => 200,
-                'critical_energy_warning' => 'критически мало',
+                'critical_energy_warning' => 'Критически мало',
             ],
             'source_cause_slots' => 5,
         ]);
@@ -421,7 +422,7 @@ final class MedicalStage1BCatalogPreset
                 'key' => '37.1',
                 'label' => 'Регионы и провокации',
                 'type' => MedicalTestType::T6->value,
-                'rows' => self::rows(array_map(static fn (int $n): string => 'Регион '.$n, range(1, 12)), 'region'),
+                'rows' => self::rows(self::painRegions(), 'region'),
                 'provoking_points' => self::rows(array_map(static fn (int $n): string => 'Провоцирующая точка '.$n, range(1, 14)), 'point'),
             ]],
             'default_subtests' => ['37.1'],
@@ -429,6 +430,7 @@ final class MedicalStage1BCatalogPreset
             'rules' => ['tl_reduction_percent' => true],
             'source_cause_slots' => 0,
         ]);
+        $byKey['medical_test_037']['configuration']['version'] = 2;
 
         $order = ['medical_test_035', 'medical_test_001', 'medical_test_005', 'medical_test_006', 'medical_test_002', 'medical_test_003', 'medical_test_004', 'medical_test_007', 'medical_test_009', 'medical_test_036'];
         foreach ($order as $sort => $key) {
@@ -686,6 +688,25 @@ final class MedicalStage1BCatalogPreset
         $rows[0]['index_enabled'] = false;
 
         return $rows;
+    }
+
+    /** @return list<string> */
+    private static function painRegions(): array
+    {
+        return [
+            'Поясница',
+            'Грудной отдел',
+            'Шея',
+            'Лопатка R',
+            'Лопатка L',
+            'Плечо R',
+            'Плечо L',
+            'Колено R',
+            'Колено L',
+            'Грудь R',
+            'Грудь L',
+            'Голова',
+        ];
     }
 
     /** @return list<array<string, mixed>> */

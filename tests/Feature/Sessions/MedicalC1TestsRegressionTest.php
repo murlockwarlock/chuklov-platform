@@ -81,6 +81,16 @@ final class MedicalC1TestsRegressionTest extends TestCase
             'before_value_id' => $value->getKey(),
         ]]);
         $test35 = $this->presetDefinition('medical_test_035');
+        $specializedSuggestionTargets = $this->specializedSuggestionTargetDefinitions();
+        $problemTags = collect(MedicalStage1BCatalogPreset::firstCervicalTags())
+            ->values()
+            ->map(static fn (string $name, int $index): array => [
+                'name' => $name,
+                'group_name' => 'Первый шейный позвонок',
+                'is_active' => true,
+                'sort_order' => $index + 1,
+            ])
+            ->all();
 
         app(SaveMedicalClinicalCatalog::class)->handle($admin, [
             $test35,
@@ -112,8 +122,9 @@ final class MedicalC1TestsRegressionTest extends TestCase
                     'sort_order' => 0,
                 ]],
             ],
+            ...$specializedSuggestionTargets,
             ],
-        []);
+        [], $problemTags);
 
         self::assertSame([
             'medical_test_035',
@@ -186,6 +197,10 @@ final class MedicalC1TestsRegressionTest extends TestCase
     {
         [$organization, $admin, $client, $specialist] = $this->fixture();
         $definition = $this->definition($organization, 'medical_test_033');
+        self::assertSame(
+            ['Демоны', 'Бесы', 'Лярвы', 'Неприкаянные души'],
+            $definition->catalogConfiguration()['entity_type_options'],
+        );
         $cause = MedicalCauseDefinition::query()->create([
             'organization_id' => $organization->getKey(),
             'name' => 'Психические травмы детства',
@@ -207,7 +222,7 @@ final class MedicalC1TestsRegressionTest extends TestCase
             'structured' => [
                 'before' => ['entity_records' => [[
                     'location' => 'Чакра 3',
-                    'entity_type' => 'Демон',
+                    'entity_type' => 'Демоны',
                     'quantity' => 2,
                     'tor_rotation' => 'R',
                     'cause_ids' => [$cause->getKey()],
@@ -215,7 +230,7 @@ final class MedicalC1TestsRegressionTest extends TestCase
                 ]]],
                 'after' => ['entity_records' => [[
                     'location' => 'Тонкие тела',
-                    'entity_type' => 'Демон',
+                    'entity_type' => 'Демоны',
                     'quantity' => 1,
                     'tor_rotation' => 'L',
                 ]]],
@@ -414,6 +429,36 @@ final class MedicalC1TestsRegressionTest extends TestCase
             'is_active' => true,
             'sort_order' => $definition['sort_order'],
         ]);
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function specializedSuggestionTargetDefinitions(): array
+    {
+        $targetKeys = collect(MedicalStage1BCatalogPreset::specializedTestSuggestions())
+            ->filter(static fn (array $suggestion): bool => ($suggestion['enabled'] ?? false) === true)
+            ->pluck('target_test_key')
+            ->filter(static fn (mixed $key): bool => is_string($key) && $key !== '')
+            ->unique()
+            ->values();
+
+        $definitions = [];
+        foreach ($targetKeys as $index => $targetKey) {
+            $definition = $this->presetDefinition((string) $targetKey);
+            $definitions[] = [
+                'key' => $definition['key'],
+                'name' => $definition['name'],
+                'section' => 'Специализированные тесты',
+                'type' => $definition['type'],
+                'set' => 'specialized',
+                'is_default' => false,
+                'sort_order' => 1000 + (int) $index,
+                'configuration' => $definition['configuration'],
+                'values' => $definition['values'],
+                'is_active' => true,
+            ];
+        }
+
+        return $definitions;
     }
 
     /** @return array<string, mixed> */

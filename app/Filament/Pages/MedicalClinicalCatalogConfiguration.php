@@ -578,6 +578,16 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     CheckboxList::make($path('rules.index_violation'))->label(__('Индексы, считающиеся нарушением'))->options([0 => '0 · норма', 1 => '1', 2 => '2', 3 => '3'])->columns(4),
                     Toggle::make($path('index_enabled'))->label(__('Показывать общий индекс 0–3'))->default(true),
                     TextInput::make($path('rules.energy_threshold'))->label(__('Порог энергетического показателя'))->numeric()->nullable(),
+                    TextInput::make($path('rules.critical_energy_threshold'))
+                        ->label(__('Критический порог энергетического показателя'))
+                        ->numeric()
+                        ->minValue(0)
+                        ->maxValue(1000)
+                        ->nullable(),
+                    TextInput::make($path('rules.critical_energy_warning'))
+                        ->label(__('Текст критического предупреждения'))
+                        ->maxLength(255)
+                        ->nullable(),
                     Select::make($path('rules.normal_tor_direction'))->label(__('Нормальное направление тор-поля'))->options(['R' => 'Правая сторона', 'L' => 'Левая сторона'])->nullable(),
                     Toggle::make($path('rules.chakra_violation'))->label(__('Отмеченная чакра считается нарушением')),
                     Toggle::make($path('rules.broken_transition_count'))->label(__('Считать повторяющиеся переходы')),
@@ -589,7 +599,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     TagsInput::make($path('movement_phases'))->label(__('Фазы движения'))->placeholder(__('Добавьте фазу движения')),
                     TagsInput::make($path('priority_options'))->label(__('Варианты приоритета'))->placeholder(__('Добавьте вариант')),
                     TagsInput::make($path('movement_options'))->label(__('Движения провокации'))->placeholder(__('Добавьте вариант движения')),
-                    TagsInput::make($path('tone_options'))->label(__('Варианты тонуса'))->placeholder(__('Добавьте вариант тонуса')),
+                    TagsInput::make($path('tone_options'))->label(__('Варианты тонуса'))->placeholder(__('Добавьте вариант тонуса'))->live(),
                     Select::make($path('rules.hypotonia_criterion'))
                         ->label(__('Отдельное значение гипотонуса'))
                         ->options(fn (Get $get): array => self::toneCriterionOptions(
@@ -888,16 +898,27 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     ])->all();
                 }
             }
-            $byKey[$key] = array_replace_recursive(
-                $storedByKey[$key] ?? [],
-                $test,
-            );
+            $byKey[$key] = $this->mergeTestFormState($storedByKey[$key] ?? [], $test);
         }
         if ($editorKey !== null && $editorKey !== '' && is_array($state['selected_test'] ?? null)) {
-            $byKey[$editorKey] = array_replace_recursive($byKey[$editorKey] ?? [], $state['selected_test']);
+            $byKey[$editorKey] = $this->mergeTestFormState($byKey[$editorKey] ?? [], $state['selected_test']);
         }
 
         return array_values($byKey);
+    }
+
+    /** @param array<string,mixed> $existing
+     * @param array<string,mixed> $incoming
+     * @return array<string,mixed>
+     */
+    private function mergeTestFormState(array $existing, array $incoming): array
+    {
+        $merged = array_replace_recursive($existing, $incoming);
+        if (array_key_exists('tone_options', $incoming) && is_array($incoming['tone_options'])) {
+            $merged['tone_options'] = array_values($incoming['tone_options']);
+        }
+
+        return $merged;
     }
 
     public function content(Schema $schema): Schema
