@@ -118,14 +118,21 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertIsArray($definition);
         self::assertSame(['Норма', 'Слабость'], array_values($definition['configuration']['tone_options']));
         $rowKey = $definition['configuration']['rows'][0]['key'];
+        $row = $definition['configuration']['rows'][0];
+        $historicalRow = ['key' => $rowKey, 'tone' => 'hypotone'];
+        foreach (['side', 'linked_segment', 'input_mode'] as $field) {
+            if (array_key_exists($field, $row)) {
+                $historicalRow[$field] = $row[$field];
+            }
+        }
 
         (new MedicalClinicalTypeEngine)->validate(
             MedicalTestType::T1,
             $definition['configuration'],
-            ['rows' => [['key' => $rowKey, 'tone' => 'hypotone']]],
+            ['rows' => [$historicalRow]],
             null,
             null,
-            ['before' => ['rows' => [['key' => $rowKey, 'tone' => 'hypotone']]]],
+            ['before' => ['rows' => [$historicalRow]]],
         );
     }
 
@@ -134,15 +141,28 @@ final class MedicalStage1BEngineTest extends TestCase
         $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_006');
         self::assertIsArray($definition);
         $rowKey = $definition['configuration']['rows'][1]['key'];
+        $row = $definition['configuration']['rows'][1];
+        $historicalRow = ['key' => $rowKey, 'tone' => 'hypotone'];
+        foreach (['side', 'linked_segment', 'input_mode'] as $field) {
+            if (array_key_exists($field, $row)) {
+                $historicalRow[$field] = $row[$field];
+            }
+        }
+        $preservedRow = ['key' => $definition['configuration']['rows'][0]['key'], 'tone' => 'hypotone'];
+        foreach (['side', 'linked_segment', 'input_mode'] as $field) {
+            if (array_key_exists($field, $definition['configuration']['rows'][0])) {
+                $preservedRow[$field] = $definition['configuration']['rows'][0][$field];
+            }
+        }
 
         $this->expectException(ValidationException::class);
         (new MedicalClinicalTypeEngine)->validate(
             MedicalTestType::T1,
             $definition['configuration'],
-            ['rows' => [['key' => $rowKey, 'tone' => 'hypotone']]],
+            ['rows' => [$historicalRow]],
             null,
             null,
-            ['before' => ['rows' => [['key' => $definition['configuration']['rows'][0]['key'], 'tone' => 'hypotone']]]],
+            ['before' => ['rows' => [$preservedRow]]],
         );
     }
 
@@ -151,15 +171,22 @@ final class MedicalStage1BEngineTest extends TestCase
         $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_006');
         self::assertIsArray($definition);
         $rowKey = $definition['configuration']['rows'][0]['key'];
+        $row = $definition['configuration']['rows'][0];
+        $historicalRow = ['key' => $rowKey, 'tone' => 'hypotone'];
+        foreach (['side', 'linked_segment', 'input_mode'] as $field) {
+            if (array_key_exists($field, $row)) {
+                $historicalRow[$field] = $row[$field];
+            }
+        }
 
         $this->expectException(ValidationException::class);
         (new MedicalClinicalTypeEngine)->validate(
             MedicalTestType::T1,
             $definition['configuration'],
             null,
-            ['rows' => [['key' => $rowKey, 'tone' => 'hypotone']]],
+            ['rows' => [$historicalRow]],
             null,
-            ['before' => ['rows' => [['key' => $rowKey, 'tone' => 'hypotone']]]],
+            ['before' => ['rows' => [$historicalRow]]],
         );
     }
 
