@@ -280,12 +280,22 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
             [],
             $this->c1ProblemTags(),
         );
-        app(SaveMedicalClinicalCatalog::class)->handle(
-            $admin,
-            MedicalStage1BCatalogPreset::definitions(),
-            [],
-            $this->c1ProblemTags(),
-        );
+        $this->resolveFilamentContext($admin, $organization);
+        $component = Livewire::actingAs($admin)->test(MedicalClinicalCatalogConfiguration::class);
+        $state = $component->instance()->data;
+        $tests = array_values(is_array($state['tests'] ?? null) ? $state['tests'] : []);
+        $test = collect($tests)->firstWhere('key', 'medical_test_006');
+        self::assertIsArray($test);
+        $test['tone_options'] = ['Норма', 'Слабость'];
+        $component
+            ->fillForm([
+                'tests' => $tests,
+                'selected_test_key' => 'medical_test_006',
+                'selected_test' => $test,
+                'problem_tags' => $this->c1ProblemTags(),
+            ])
+            ->call('save')
+            ->assertNotified('Каталог сохранён');
 
         $test = MedicalTestDefinition::query()
             ->where('organization_id', $organization->getKey())

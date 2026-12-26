@@ -898,16 +898,27 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     ])->all();
                 }
             }
-            $byKey[$key] = array_replace_recursive(
-                $storedByKey[$key] ?? [],
-                $test,
-            );
+            $byKey[$key] = $this->mergeTestFormState($storedByKey[$key] ?? [], $test);
         }
         if ($editorKey !== null && $editorKey !== '' && is_array($state['selected_test'] ?? null)) {
-            $byKey[$editorKey] = array_replace_recursive($byKey[$editorKey] ?? [], $state['selected_test']);
+            $byKey[$editorKey] = $this->mergeTestFormState($byKey[$editorKey] ?? [], $state['selected_test']);
         }
 
         return array_values($byKey);
+    }
+
+    /** @param array<string,mixed> $existing
+     * @param array<string,mixed> $incoming
+     * @return array<string,mixed>
+     */
+    private function mergeTestFormState(array $existing, array $incoming): array
+    {
+        $merged = array_replace_recursive($existing, $incoming);
+        if (array_key_exists('tone_options', $incoming) && is_array($incoming['tone_options'])) {
+            $merged['tone_options'] = array_values($incoming['tone_options']);
+        }
+
+        return $merged;
     }
 
     public function content(Schema $schema): Schema
