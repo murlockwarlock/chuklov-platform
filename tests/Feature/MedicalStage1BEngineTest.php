@@ -112,6 +112,23 @@ final class MedicalStage1BEngineTest extends TestCase
         );
     }
 
+    public function test_historical_tone_values_remain_valid_without_returning_to_active_test_6_options(): void
+    {
+        $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_006');
+        self::assertIsArray($definition);
+        self::assertSame(['Норма', 'Слабость'], array_values($definition['configuration']['tone_options']));
+        $rowKey = $definition['configuration']['rows'][0]['key'];
+
+        (new MedicalClinicalTypeEngine)->validate(
+            MedicalTestType::T1,
+            $definition['configuration'],
+            ['rows' => [['key' => $rowKey, 'tone' => 'hypotone']]],
+            null,
+            null,
+            ['before' => ['rows' => [['key' => $rowKey, 'tone' => 'hypotone']]]],
+        );
+    }
+
     public function test_typed_rules_count_before_and_after_without_counting_empty_normal_values(): void
     {
         $engine = new MedicalClinicalTypeEngine;

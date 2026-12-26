@@ -101,6 +101,7 @@ final readonly class MedicalSessionTestWriter
             $definitions,
             $causeCatalog,
             $tagCatalog,
+            $preservedStructuredPayloads,
         );
         $normalizedTests = $this->annotateHistory($normalizedTests, $previousSnapshots);
         $currentSessionTagIds = $this->tagIdsFromTestResults($normalizedTests);
@@ -260,6 +261,7 @@ final readonly class MedicalSessionTestWriter
             $definitions,
             $causeCatalog,
             $tagCatalog,
+            [$testId => $structuredPayload],
         );
         $normalized = $this->annotateHistory($normalized, $this->previousTestSnapshots($session));
         $normalizedTest = $normalized[0] ?? null;
@@ -384,6 +386,7 @@ final readonly class MedicalSessionTestWriter
      * @param  Collection<int, MedicalTestDefinition>  $definitions
      * @param  Collection<int, MedicalCauseDefinition>  $causeCatalog
      * @param  array{active_ids:list<int>,global_ids:list<int>,historical_ids:list<int>,ids_by_name:array<string,list<int>>,metadata:array<int,array{id:int,name:string,is_global:bool,is_active:bool,direction_key:?string}>}  $tagCatalog
+     * @param  array<int, array<string, mixed>|null>  $preservedStructuredPayloads
      * @return array<int, array{test_id:int,before_value_id:int|null,after_value_id:int|null,cause_ids:array<int, int>,structured_payload:array<string,mixed>|null,before_violation_count:int,after_violation_count:int,review_again:bool,is_priority:bool,priority_regions:array<int,string>,is_stabilized:bool,is_complex_case:bool,new_cause_ids:array<int,int> }>
      */
     private function normalizeTests(
@@ -397,6 +400,7 @@ final readonly class MedicalSessionTestWriter
         Collection $definitions,
         Collection $causeCatalog,
         array $tagCatalog,
+        array $preservedStructuredPayloads = [],
     ): array
     {
         $normalized = [];
@@ -423,6 +427,7 @@ final readonly class MedicalSessionTestWriter
                 $preservedTagIds[$testId] ?? [],
                 $preservedTagSelection[$testId] ?? [],
                 $tagCatalog,
+                $preservedStructuredPayloads[$testId] ?? null,
             );
             $causeIds = collect(is_array($raw['cause_ids'] ?? null) ? $raw['cause_ids'] : [])
                 ->map(static fn (mixed $id): int => (int) $id)
@@ -823,6 +828,7 @@ final readonly class MedicalSessionTestWriter
         array $preservedTagIds = [],
         array $preservedTagSelection = [],
         ?array $tagCatalog = null,
+        ?array $preservedStructuredPayload = null,
     ): ?array
     {
         $hasPayload = array_key_exists('structured', $raw) || array_key_exists('structured_payload', $raw);
@@ -888,7 +894,14 @@ final readonly class MedicalSessionTestWriter
         } else {
             $validationInput['general_index'] = $generalIndexes;
         }
-        $this->typeEngine->validate($type, $definition->catalogConfiguration(), $before, $after, $validationInput);
+        $this->typeEngine->validate(
+            $type,
+            $definition->catalogConfiguration(),
+            $before,
+            $after,
+            $validationInput,
+            $preservedStructuredPayload,
+        );
         $this->validateCauseLimits($definition, $before, $after);
         $evaluation = $this->typeEngine->evaluate($type, $definition->catalogConfiguration(), $before, $after, $generalIndexes);
         $complexCaseKeys = $this->complexCaseKeys($before, $after);

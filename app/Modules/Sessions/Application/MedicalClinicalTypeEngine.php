@@ -76,6 +76,7 @@ final class MedicalClinicalTypeEngine
      * @param  array<string, mixed>|null  $before
      * @param  array<string, mixed>|null  $after
      * @param  array<string, mixed>|null  $payload
+     * @param  array<string, mixed>|null  $preservedStructuredPayload
      */
     public function validate(
         MedicalTestType $type,
@@ -83,9 +84,11 @@ final class MedicalClinicalTypeEngine
         ?array $before,
         ?array $after,
         ?array $payload = null,
+        ?array $preservedStructuredPayload = null,
     ): void {
-        $this->validatePhase($type, $configuration, $before, 'before');
-        $this->validatePhase($type, $configuration, $after, 'after');
+        $legacyToneValues = $this->preservedToneValues($preservedStructuredPayload);
+        $this->validatePhase($type, $configuration, $before, 'before', $legacyToneValues);
+        $this->validatePhase($type, $configuration, $after, 'after', $legacyToneValues);
 
         if ($payload !== null) {
             $this->validatePayloadMetadata($configuration, $payload);
@@ -831,7 +834,13 @@ final class MedicalClinicalTypeEngine
     /** @param array<string, mixed> $configuration
      * @param  array<string, mixed>|null  $phase
      */
-    private function validatePhase(MedicalTestType $type, array $configuration, ?array $phase, string $name): void
+    private function validatePhase(
+        MedicalTestType $type,
+        array $configuration,
+        ?array $phase,
+        string $name,
+        array $legacyToneValues = [],
+    ): void
     {
         if ($phase === null) {
             return;
@@ -842,8 +851,8 @@ final class MedicalClinicalTypeEngine
         if (($configuration['record_mode'] ?? null) === 'entity_records') {
             $this->validateEntityRecords($configuration, $phase['entity_records'] ?? [], $name.'.entity_records');
         }
-        $this->validateRows($type, $configuration, $phase['rows'] ?? [], $configuration['rows'] ?? [], $name.'.rows');
-        $this->validateRows($type, $configuration, $phase['feelings'] ?? [], $configuration['feelings'] ?? [], $name.'.feelings');
+        $this->validateRows($type, $configuration, $phase['rows'] ?? [], $configuration['rows'] ?? [], $name.'.rows', $legacyToneValues);
+        $this->validateRows($type, $configuration, $phase['feelings'] ?? [], $configuration['feelings'] ?? [], $name.'.feelings', $legacyToneValues);
 
         $configuredSubtests = [];
         foreach (is_array($configuration['subtests'] ?? null) ? $configuration['subtests'] : [] as $subtest) {
@@ -873,9 +882,9 @@ final class MedicalClinicalTypeEngine
                 $subtestConfiguration['index_enabled'] ?? true,
                 $name.'.subtests.'.$key.'.index',
             );
-            $this->validateRows($subtestType, $subtestConfiguration, $subtest['rows'] ?? [], $configured['rows'] ?? [], $name.'.subtests.'.$key.'.rows');
-            $this->validateRows($subtestType, $subtestConfiguration, $subtest['provoking_points'] ?? [], $configured['provoking_points'] ?? [], $name.'.subtests.'.$key.'.provoking_points');
-            $this->validateRows($subtestType, $subtestConfiguration, $subtest['feelings'] ?? [], $configured['feelings'] ?? [], $name.'.subtests.'.$key.'.feelings');
+            $this->validateRows($subtestType, $subtestConfiguration, $subtest['rows'] ?? [], $configured['rows'] ?? [], $name.'.subtests.'.$key.'.rows', $legacyToneValues);
+            $this->validateRows($subtestType, $subtestConfiguration, $subtest['provoking_points'] ?? [], $configured['provoking_points'] ?? [], $name.'.subtests.'.$key.'.provoking_points', $legacyToneValues);
+            $this->validateRows($subtestType, $subtestConfiguration, $subtest['feelings'] ?? [], $configured['feelings'] ?? [], $name.'.subtests.'.$key.'.feelings', $legacyToneValues);
         }
     }
 
@@ -1041,7 +1050,14 @@ final class MedicalClinicalTypeEngine
 
     /** @param array<string, mixed> $configuration
      */
-    private function validateRows(MedicalTestType $type, array $configuration, mixed $rows, mixed $configuredRows, string $name): void
+    private function validateRows(
+        MedicalTestType $type,
+        array $configuration,
+        mixed $rows,
+        mixed $configuredRows,
+        string $name,
+        array $legacyToneValues = [],
+    ): void
     {
         if ($rows === null || $rows === []) {
             return;
@@ -1064,14 +1080,20 @@ final class MedicalClinicalTypeEngine
                 $this->invalid($name.'.'.$index, 'Строка отсутствует в настройке каталога.');
             }
             $rowConfiguration = array_replace($configuration, $definitions[$key]);
-            $this->validateRow($type, $rowConfiguration, $row, $name.'.'.$index);
+            $this->validateRow($type, $rowConfiguration, $row, $name.'.'.$index, $legacyToneValues);
         }
     }
 
     /** @param array<string, mixed> $configuration
      * @param  array<string, mixed>  $row
      */
-    private function validateRow(MedicalTestType $type, array $configuration, array $row, string $name): void
+    private function validateRow(
+        MedicalTestType $type,
+        array $configuration,
+        array $row,
+        string $name,
+        array $legacyToneValues = [],
+    ): void
     {
         if (array_key_exists('input_mode', $row) && $row['input_mode'] !== null && $row['input_mode'] !== ($configuration['input_mode'] ?? $row['input_mode'])) {
             $this->invalid($name.'.input_mode', 'Способ ответа строки изменён вне настройки каталога.');
@@ -1103,7 +1125,11 @@ final class MedicalClinicalTypeEngine
         if ($angle !== null && $angle !== '' && ! (bool) ($configuration['angle_enabled'] ?? true)) {
             $this->invalid($name.'.angle', 'Угол отключён для этой строки в каталоге.');
         }
-        $this->validateChoice($row['tone'] ?? null, $configuration['tone_options'] ?? ['normal', 'hypotone', 'hypertone', 'гипотонус', 'гипертонус'], $name.'.tone');
+        $toneOptions = $configuration['tone_options'] ?? ['normal', 'hypotone', 'hypertone', 'гипотонус', 'гипертонус'];
+        if ($legacyToneValues !== []) {
+            $toneOptions = [...(is_array($toneOptions) ? $toneOptions : []), ...$legacyToneValues];
+        }
+        $this->validateChoice($row['tone'] ?? null, $toneOptions, $name.'.tone');
         $this->validateChoice($row['finding'] ?? null, $configuration['finding_options'] ?? [], $name.'.finding');
         $this->validateChoice($row['answer'] ?? null, $configuration['answer_options'] ?? ['no', 'yes', 'нет', 'да'], $name.'.answer');
         $this->validateChoice($row['deviation'] ?? null, $configuration['deviation_options'] ?? [], $name.'.deviation');
@@ -1152,6 +1178,32 @@ final class MedicalClinicalTypeEngine
         if ($allowed !== [] && ! in_array((string) $value, $allowed, true)) {
             $this->invalid($name, 'Выбранное значение отсутствует в настройке каталога.');
         }
+    }
+
+    /** @return list<string> */
+    private function preservedToneValues(?array $payload): array
+    {
+        if ($payload === null) {
+            return [];
+        }
+
+        $values = [];
+        $walk = static function (mixed $value) use (&$walk, &$values): void {
+            if (! is_array($value)) {
+                return;
+            }
+            if (array_key_exists('tone', $value) && is_scalar($value['tone']) && trim((string) $value['tone']) !== '') {
+                $values[] = (string) $value['tone'];
+            }
+            foreach ($value as $child) {
+                if (is_array($child)) {
+                    $walk($child);
+                }
+            }
+        };
+        $walk($payload);
+
+        return array_values(array_unique($values));
     }
 
     /** @return list<string> */
