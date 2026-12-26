@@ -260,6 +260,41 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertSame([1, 2, 3], $test->catalogConfiguration()['rules']['index_violation'] ?? null);
     }
 
+    public function test_catalog_save_replaces_existing_test_6_tone_options_instead_of_merging_the_old_list(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        $definitions = MedicalStage1BCatalogPreset::definitions();
+        $testIndex = array_search('medical_test_006', array_column($definitions, 'key'), true);
+        if (! is_int($testIndex)) {
+            self::fail('The source test is missing from the catalog preset.');
+        }
+
+        $definitions[$testIndex]['configuration']['tone_options'] = array_map(
+            static fn (int $index): string => $index % 2 === 0 ? 'Норма' : 'Слабость',
+            range(0, 71),
+        );
+
+        app(SaveMedicalClinicalCatalog::class)->handle(
+            $admin,
+            $definitions,
+            [],
+            $this->c1ProblemTags(),
+        );
+        app(SaveMedicalClinicalCatalog::class)->handle(
+            $admin,
+            MedicalStage1BCatalogPreset::definitions(),
+            [],
+            $this->c1ProblemTags(),
+        );
+
+        $test = MedicalTestDefinition::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('key', 'medical_test_006')
+            ->sole();
+
+        self::assertSame(['Норма', 'Слабость'], $test->catalogConfiguration()['tone_options'] ?? null);
+    }
+
     public function test_manager_can_import_tests_causes_and_problem_tags_from_human_labelled_csv(): void
     {
         [$organization, $admin] = $this->fixture();
