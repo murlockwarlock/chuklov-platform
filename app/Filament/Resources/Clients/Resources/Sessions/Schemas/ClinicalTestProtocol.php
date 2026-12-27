@@ -1152,6 +1152,18 @@ final class ClinicalTestProtocol
                     && (bool) (self::sessionConfiguration($test)['general_index_enabled'] ?? true)
                     && ! self::autoIndexesFromRows($test))
                 ->columnSpanFull(),
+            Section::make(__('Рассчитанный индекс теста'))
+                ->schema([
+                    Placeholder::make('calculated_general_index_before')
+                        ->label(__('До сеанса'))
+                        ->content(fn (Get $get): string => self::calculatedToneIndexLabel($test, $get('structured.before'))),
+                    Placeholder::make('calculated_general_index_after')
+                        ->label(__('После сеанса'))
+                        ->content(fn (Get $get): string => self::calculatedToneIndexLabel($test, $get('structured.after'))),
+                ])
+                ->columns(2)
+                ->visible(fn (): bool => self::autoIndexesFromRows($test))
+                ->columnSpanFull(),
             self::phaseGroup('before', __('До сеанса'), $test, $compactRows),
             self::phaseGroup('after', __('После сеанса'), $test, $compactRows),
             ...self::hypothesisField($test),
@@ -1164,9 +1176,9 @@ final class ClinicalTestProtocol
                 ->columnSpanFull(),
             Placeholder::make('critical_energy_warning')
                 ->hiddenLabel()
-                ->content(__('критически мало'))
+                ->content(fn (): string => self::criticalEnergyWarningLabel($test))
                 ->extraAttributes(['class' => 'text-red-700 font-semibold'])
-                ->visible(fn (Get $get): bool => str_contains(mb_strtolower(self::warnings($get), 'UTF-8'), 'критически мало'))
+                ->visible(fn (Get $get): bool => self::hasCriticalEnergyWarning($test, $get))
                 ->columnSpanFull(),
             Textarea::make('structured.correction_point')
                 ->label(__('Точка коррекции'))
@@ -1187,6 +1199,16 @@ final class ClinicalTestProtocol
         $rules = is_array($configuration['rules'] ?? null) ? $configuration['rules'] : [];
 
         return (bool) ($rules['auto_index_from_tone'] ?? false);
+    }
+
+    private static function calculatedToneIndexLabel(MedicalTestDefinition $test, mixed $phase): string
+    {
+        $index = app(MedicalClinicalTypeEngine::class)->calculatedGeneralIndexFromTone(
+            self::sessionConfiguration($test),
+            is_array($phase) ? $phase : null,
+        );
+
+        return $index === null ? __('Не рассчитан') : (string) $index;
     }
 
     private static function inlineTagSelectionFields(): Section
@@ -1758,7 +1780,7 @@ final class ClinicalTestProtocol
                 ToggleButtons::make('tor_direction')->label(__('Тор-поле'))->options(['R' => __('Вправо'), 'L' => __('Влево')])->inline()->visible(fn (Get $get): bool => (bool) $get('enabled') && (bool) $get('tor_enabled')),
                 self::subtestRowsField('rows', 'Позиции', (int) $test->getKey(), $configuration, $compactRows)->visible(fn (Get $get): bool => (bool) $get('enabled')),
                 self::subtestRowsField('provoking_points', __('Провоцирующие точки'), (int) $test->getKey(), $configuration, $compactRows)->visible(fn (Get $get): bool => (bool) $get('enabled') && $get('type') === MedicalTestType::T6->value),
-                Repeater::make('feelings')->label(__('Чувства'))->schema(self::rowSchema($configuration, $compactRows))->addable(false)->deletable(false)->reorderable(false)->extraItemActions(self::rowExtraActions((int) $test->getKey(), $compactRows))->itemLabel($compactRows ? self::compactRowItemLabel() : null)->visible(fn (Get $get): bool => (bool) $get('enabled')),
+                Repeater::make('feelings')->label(__('Чувства'))->schema(self::rowSchema($configuration, $compactRows))->addable(false)->deletable(false)->reorderable(false)->extraItemActions(self::rowExtraActions((int) $test->getKey(), $compactRows))->itemLabel($compactRows ? self::compactRowItemLabel() : null)->visible(fn (Get $get): bool => (bool) $get('enabled') && self::subtestHasFeelings($configuration, (string) $get('key'))),
                 Select::make('method')
                     ->label(__('Метод'))
                     ->options(fn (Get $get): array => self::simpleOptions($get('method_options')))
@@ -1773,6 +1795,21 @@ final class ClinicalTestProtocol
             ->reorderable(false)
             ->visible($subtests !== [])
             ->columnSpanFull();
+    }
+
+    /** @param array<string, mixed> $configuration */
+    private static function subtestHasFeelings(array $configuration, string $key): bool
+    {
+        foreach (is_array($configuration['subtests'] ?? null) ? $configuration['subtests'] : [] as $subtest) {
+            if (is_array($subtest)
+                && (string) ($subtest['key'] ?? '') === $key
+                && is_array($subtest['feelings'] ?? null)
+                && $subtest['feelings'] !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param array<string, mixed>|null $configuration */
@@ -3126,6 +3163,21 @@ final class ClinicalTestProtocol
         }
 
         return implode(' · ', array_values(array_unique($warnings)));
+    }
+
+    private static function criticalEnergyWarningLabel(MedicalTestDefinition $test): string
+    {
+        $rules = self::sessionConfiguration($test)['rules'] ?? [];
+        $warning = is_array($rules) ? trim((string) ($rules['critical_energy_warning'] ?? '')) : '';
+
+        return $warning !== '' ? $warning : __('Критически мало');
+    }
+
+    private static function hasCriticalEnergyWarning(MedicalTestDefinition $test, Get $get): bool
+    {
+        $warning = mb_strtolower(trim(self::criticalEnergyWarningLabel($test)), 'UTF-8');
+
+        return $warning !== '' && str_contains(mb_strtolower(self::warnings($get), 'UTF-8'), $warning);
     }
 
     private static function typeLabel(?MedicalTestType $type): string
