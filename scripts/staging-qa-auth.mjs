@@ -402,25 +402,32 @@ function assertMailpitTransport(transport) {
     }
 }
 
-export async function authenticatePortalQa(page, options = {}) {
-    const config = loadPortalQaConfig(options.privateDirectory ?? defaultPrivateDirectory, options.config ?? null);
+async function completePortalEmailAuthentication(page, options = {}) {
     const timeout = options.timeout ?? 30000;
-    const resolveEmail = options.resolveEmail;
+    const email = options.email;
     const resolveIdentityId = options.resolveIdentityId;
     const mailpit = options.mailpit;
     assertMailpitTransport(mailpit);
 
-    if (typeof resolveEmail !== 'function' || typeof resolveIdentityId !== 'function') {
-        throw new StagingQaAuthenticationError('Portal QA email and identity resolvers are required');
+    if (typeof resolveIdentityId !== 'function') {
+        throw new StagingQaAuthenticationError('Portal QA identity resolver is required');
     }
 
-    const email = await resolveEmail(config.clientId);
     if (typeof email !== 'string' || email.trim() === '') {
         throw new StagingQaAuthenticationError('Portal QA email identity is not configured');
     }
 
+    const existingIdentityId = await resolveIdentityId(email);
+    if (options.allowNewIdentity === true) {
+        if (existingIdentityId !== null && existingIdentityId !== undefined) {
+            throw new StagingQaAuthenticationError('Portal QA provisioning email already has an identity');
+        }
+    } else if (Number(existingIdentityId) !== Number(options.expectedClientId)) {
+        throw new StagingQaAuthenticationError('Portal QA email resolved to an unexpected configured identity');
+    }
+
     const existingIds = new Set(await mailpit.listMessageIds());
-    await page.goto(config.origin, { waitUntil: 'domcontentloaded', timeout });
+    await page.goto(options.origin, { waitUntil: 'domcontentloaded', timeout });
     const emailInput = page.locator('#portal-email:visible').first();
     await emailInput.waitFor({ state: 'visible', timeout });
     await emailInput.fill(email);
@@ -451,22 +458,65 @@ export async function authenticatePortalQa(page, options = {}) {
     await page.locator('#portal-email').waitFor({ state: 'detached', timeout });
     await page.locator('.portal-bottom-nav:visible').waitFor({ state: 'visible', timeout });
     const identityId = await resolveIdentityId(email);
-    if (Number(identityId) !== config.clientId) {
+    if (! Number.isInteger(Number(identityId)) || Number(identityId) < 1) {
+        throw new StagingQaAuthenticationError('Portal QA email verification did not resolve a client identity');
+    }
+    if (options.allowNewIdentity !== true && Number(identityId) !== Number(options.expectedClientId)) {
         throw new StagingQaAuthenticationError('Portal QA email resolved to an unexpected client identity');
     }
 
     if (typeof options.confirmIdentity === 'function') {
-        await options.confirmIdentity({ page, clientId: config.clientId });
+        await options.confirmIdentity({ page, clientId: Number(identityId) });
     }
 
     if (options.saveState !== false) {
-        if (! config.statePath) {
+        if (! options.statePath) {
             throw new StagingQaAuthenticationError('Portal QA browser state path is not configured');
         }
-        await savePortalQaBrowserState(page, config.statePath);
+        await savePortalQaBrowserState(page, options.statePath);
     }
 
-    return { reauthenticated: true, origin: config.origin, clientId: config.clientId };
+    return { reauthenticated: true, origin: options.origin, clientId: Number(identityId) };
+}
+
+export async function authenticatePortalQa(page, options = {}) {
+    const config = loadPortalQaConfig(options.privateDirectory ?? defaultPrivateDirectory, options.config ?? null);
+    const resolveEmail = options.resolveEmail;
+    if (typeof resolveEmail !== 'function') {
+        throw new StagingQaAuthenticationError('Portal QA email resolver is required');
+    }
+
+    const email = await resolveEmail(config.clientId);
+
+    return completePortalEmailAuthentication(page, {
+        ...options,
+        origin: config.origin,
+        email,
+        expectedClientId: config.clientId,
+        statePath: config.statePath,
+    });
+}
+
+export async function provisionPortalQa(page, options = {}) {
+    const config = loadPortalQaConfig(options.privateDirectory ?? defaultPrivateDirectory, options.config ?? null);
+    const email = options.email;
+    if (typeof email !== 'string' || email.trim() === '') {
+        throw new StagingQaAuthenticationError('Portal QA provisioning email is required');
+    }
+    if (typeof options.qaEmailDomain === 'string'
+        && email.toLowerCase().split('@').at(-1) !== options.qaEmailDomain.toLowerCase()) {
+        throw new StagingQaAuthenticationError('Portal QA provisioning email is outside the configured QA domain');
+    }
+
+    const result = await completePortalEmailAuthentication(page, {
+        ...options,
+        origin: config.origin,
+        email,
+        allowNewIdentity: true,
+        statePath: options.statePath ?? config.statePath,
+    });
+
+    return { provisioned: true, ...result };
 }
 
 export async function ensurePortalQaAuthenticated(page, options = {}) {

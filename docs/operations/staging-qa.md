@@ -162,6 +162,15 @@ Portal Mailpit lookup must exclude message ids captured before the request and
 match the configured QA recipient exactly. Keep the email and code in process
 memory only. Do not copy Portal browser state into CRM or Telegram profiles.
 
+If the configured Portal profile has no approved verified email identity, perform
+the one-time provisioning flow through the same helper's `provisionPortalQa`
+entry point. Use one synthetic address from the configured staging QA domain,
+confirm it through the ordinary Portal form and Mailpit, then save only the
+returned client id and the protected Portal state path in the private profile.
+Do not create a CRM client first: the Portal email flow owns creation of the
+email identity. After provisioning, reuse that client id for every re-auth and
+never create another synthetic client on session expiry.
+
 The minimum auth-recovery matrix runs sequentially in both Chromium and WebKit:
 
 1. valid saved session and identity confirmation;
