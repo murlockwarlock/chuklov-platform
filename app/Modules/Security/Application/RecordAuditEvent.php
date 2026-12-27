@@ -171,7 +171,7 @@ class RecordAuditEvent
         'commerce.purchase.paid' => ['gateway', 'source'],
         'commerce.fulfillment.completed' => ['provider_type', 'source'],
         'commerce.fulfillment.failed' => ['provider_type', 'source'],
-        'feedback.configuration.updated' => ['enabled', 'positive_threshold', 'low_score_feedback_required', 'review_url_ru_set', 'review_url_en_set', 'review_destinations_count', 'feedback_theme_count'],
+        'feedback.configuration.updated' => ['enabled', 'positive_threshold', 'low_score_feedback_required', 'review_url_ru_set', 'review_url_en_set', 'positive_review_text_ru_set', 'positive_review_text_en_set', 'review_destinations_count', 'feedback_theme_count'],
         'feedback.submitted' => ['score', 'band', 'source', 'has_internal_feedback', 'theme_count'],
         'feedback.classification.updated' => ['theme_count'],
         'analytics.classification.suggested' => ['taxonomy', 'source_type', 'tag_count'],

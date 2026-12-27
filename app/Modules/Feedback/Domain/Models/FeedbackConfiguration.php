@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property bool $low_score_feedback_required
  * @property string|null $review_url_ru
  * @property string|null $review_url_en
+ * @property string|null $positive_review_text_ru
+ * @property string|null $positive_review_text_en
  */
 #[Fillable([])]
 class FeedbackConfiguration extends Model

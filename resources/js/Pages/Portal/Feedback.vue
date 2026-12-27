@@ -16,6 +16,7 @@ const props = defineProps<{
         enabled: boolean;
         positiveThreshold: number;
         lowScoreFeedbackRequired: boolean;
+        positiveDescription: string;
         reviewLinks: string[];
         reviewDestinations: ReviewDestination[];
         submitUrl: string;
@@ -86,7 +87,7 @@ function submit(): void {
           {{ displayedResult.band === 'positive' ? t('feedback.positiveThanks') : t('feedback.internalThanks') }}
         </h2>
         <p class="portal-copy">
-          {{ displayedResult.band === 'positive' ? t('feedback.positiveDescription') : t('feedback.internalDescription') }}
+          {{ displayedResult.band === 'positive' ? props.feedback.positiveDescription : t('feedback.internalDescription') }}
         </p>
         <div
           v-if="displayedResult.band === 'positive' && resultDestinations.length"
