@@ -72,6 +72,8 @@ final class FeedbackConfiguration extends LocalizedPage
             'low_score_feedback_required' => $settings['lowScoreFeedbackRequired'],
             'review_url_ru' => $settings['reviewLinks']['ru'],
             'review_url_en' => $settings['reviewLinks']['en'],
+            'positive_review_text_ru' => $settings['positiveReviewText']['ru'],
+            'positive_review_text_en' => $settings['positiveReviewText']['en'],
             'review_destinations' => $settings['reviewDestinations'],
             'feedback_themes' => array_values(array_map(static fn (array $theme): array => [
                 'name' => $theme['name'],
@@ -103,11 +105,21 @@ final class FeedbackConfiguration extends LocalizedPage
                     ])
                     ->columns(1),
                 Section::make(__('Внешние площадки'))
-                    ->description(__('Ссылки показываются клиенту после положительной оценки. Текст и отправка сообщения после визита настраиваются в разделах «Шаблоны сообщений» и «Авто-сообщения».'))
+                    ->description(__('Ссылки и фраза показываются клиенту после положительной оценки. Запрос отзыва после завершённого визита настраивается в разделах «Шаблоны сообщений» и «Авто-сообщения».'))
                     ->schema([
+                        TextInput::make('positive_review_text_ru')
+                            ->label(__('Фраза после положительной оценки (RU)'))
+                            ->helperText(__('По умолчанию: «Будем благодарны за ваш положительный отзыв.»'))
+                            ->maxLength(500)
+                            ->columnSpanFull(),
+                        TextInput::make('positive_review_text_en')
+                            ->label(__('Фраза после положительной оценки (EN)'))
+                            ->helperText(__('По умолчанию: «We would be grateful for your positive review.»'))
+                            ->maxLength(500)
+                            ->columnSpanFull(),
                         Placeholder::make('feedback_template_path')
-                            ->label(__('Где изменить сообщение после визита'))
-                            ->content(__('Откройте «Шаблоны сообщений» и найдите сценарий оценки визита. Затем проверьте «Авто-сообщения» для события «После визита».'))
+                            ->label(__('Где управлять отзывом и сообщением'))
+                            ->content(__('Запрос после визита: откройте «Шаблоны сообщений» и найдите «Оценка визита», затем проверьте «Авто-сообщения» для события «После визита». Фраза после высокой оценки редактируется выше отдельно для RU и EN. Ссылки и площадки для отзыва настраиваются ниже.'))
                             ->columnSpanFull(),
                         TextInput::make('review_url_ru')->label(__('Ссылка на отзыв (RU)'))->url()->maxLength(2048),
                         TextInput::make('review_url_en')->label(__('Ссылка на отзыв (EN)'))->url()->maxLength(2048),
@@ -179,6 +191,8 @@ final class FeedbackConfiguration extends LocalizedPage
             reviewUrlEn: is_string($data['review_url_en'] ?? null) ? $data['review_url_en'] : null,
             reviewDestinations: is_array($data['review_destinations'] ?? null) ? $data['review_destinations'] : [],
             feedbackThemes: is_array($data['feedback_themes'] ?? null) ? $data['feedback_themes'] : [],
+            positiveReviewTextRu: is_string($data['positive_review_text_ru'] ?? null) ? $data['positive_review_text_ru'] : null,
+            positiveReviewTextEn: is_string($data['positive_review_text_en'] ?? null) ? $data['positive_review_text_en'] : null,
         );
 
         Notification::make()->success()->title(__('Настройки обратной связи сохранены'))->send();

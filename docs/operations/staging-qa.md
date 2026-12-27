@@ -98,34 +98,91 @@ exercise the requested capability and the owner authorizes the exception.
 
 ### Auth-aware staging runner
 
-Staging browser journeys must use `scripts/staging-qa-auth.mjs` for CRM auth
-preflight and step recovery. The helper reads the existing private profile,
-password, enrolled TOTP secret, and browser state from
+All staging browser journeys must use `scripts/staging-qa-auth.mjs` for auth
+preflight and step recovery. CRM and Portal use separate profile entries,
+browser-state files, identities, and tenant checks. Telegram state is separate
+again and is never accepted as CRM or Portal proof.
+
+The helper reads the existing private profile, password, enrolled TOTP secret,
+Portal client id, and browser states from
 `$HOME/.codex/private/chuklov-staging-qa/`; it never accepts credentials or OTP
 values in command arguments and never prints them. It verifies the normal
 authenticated CRM destination, detects `/admin/login` as an authentication
 failure rather than an empty CRM page, performs the ordinary password plus
 fresh-TOTP login for the QA staff identity referenced by the private profile,
-and saves the refreshed browser state with mode `0600`.
+and saves the refreshed browser state with mode `0600`. Portal recovery uses the
+ordinary email form, requests a fresh code, reads only the new message for the
+configured QA client from staging Mailpit, enters the code through the form,
+checks the resulting identity against `portal_client_id`, and saves the Portal
+state with mode `0600`. The Mailpit transport belongs to the existing staging
+runner; the helper does not contain credentials or a second mail service.
 
 Use the saved state first, then wrap each bounded journey step so an expired
 session is re-authenticated and the interrupted step resumes:
 
 ```js
-import { ensureCrmQaAuthenticated, withCrmQaAuthentication } from './staging-qa-auth.mjs';
+import {
+    ensureCrmQaAuthenticated,
+    ensurePortalQaAuthenticated,
+    withCrmQaAuthentication,
+    withPortalQaAuthentication,
+} from './staging-qa-auth.mjs';
 
 await ensureCrmQaAuthenticated(page, { targetUrl: stagingEditUrl });
 await withCrmQaAuthentication(page, () => performIdempotentStep(), {
     targetUrl: stagingEditUrl,
     resume: () => resumeStepFromVisibleState(),
 });
+
+await ensurePortalQaAuthenticated(portalPage, {
+    targetUrl: '/portal/more',
+    resolveEmail: resolvePortalQaEmail,
+    resolveIdentityId: resolvePortalIdentityId,
+    mailpit,
+});
+await withPortalQaAuthentication(portalPage, () => performPortalStep(), {
+    targetUrl: '/portal/more',
+    resolveEmail: resolvePortalQaEmail,
+    resolveIdentityId: resolvePortalIdentityId,
+    mailpit,
+    resume: () => resumePortalStepFromVisibleState(),
+});
 ```
 
-The `resume` callback must inspect the visible state and continue from the
-last completed action. Do not blindly repeat a payment, message, destructive
-operation, or other non-idempotent side effect after re-authentication. A
-failed MFA challenge remains a blocked access condition and must be reported;
-the runner must not create an account, bypass the login, or weaken MFA.
+Every runner must call the matching `ensure*` function before its first step and
+wrap every bounded step with the matching `with*` function. The `resume`
+callback must inspect the visible state and continue from the last completed
+action. For a mutating step, pass `mutating: true` and an `isCompleted` check;
+the helper checks the result before re-authentication or retry, so a completed
+save, payment, message, or destructive operation is not duplicated. A failed
+MFA or email-code challenge remains a blocked access condition and must be
+reported. The runner must not create an account, bypass login, or weaken MFA.
+
+Portal Mailpit lookup must exclude message ids captured before the request and
+match the configured QA recipient exactly. Keep the email and code in process
+memory only. Do not copy Portal browser state into CRM or Telegram profiles.
+
+If the configured Portal profile has no approved verified email identity, perform
+the one-time provisioning flow through the same helper's `provisionPortalQa`
+entry point. Use one synthetic address from the configured staging QA domain,
+confirm it through the ordinary Portal form and Mailpit, then save only the
+returned client id and the protected Portal state path in the private profile.
+Do not create a CRM client first: the Portal email flow owns creation of the
+email identity. After provisioning, reuse that client id for every re-auth and
+never create another synthetic client on session expiry.
+
+The minimum auth-recovery matrix runs sequentially in both Chromium and WebKit:
+
+1. valid saved session and identity confirmation;
+2. expired or redirected session;
+3. a context without cookies;
+4. expiry during an idempotent scenario step;
+5. successful continuation from the visible interrupted state.
+
+Telegram journeys use only the separately approved QA account and the normal
+Telegram authorization flow. If an external manual confirmation is required,
+mark only Telegram-specific scenarios as blocked and continue CRM and Portal
+work.
 
 Before a browser journey, run the normal QA preflight with an evidence directory
 outside the repository:
@@ -141,12 +198,12 @@ TOTP flow when the saved session is expired, requires an HTTP 200 authenticated
 status plus refreshed state to the private local profile. It does not print
 credentials, cookies, or MFA codes.
 
-For passwordless Portal acceptance, use a separate synthetic Client and the
-configured staging QA email domain. Request a code through the Portal UI, retrieve
-only that recipient's message from staging Mailpit through SSH, and enter the code
-in the same browser. Keep codes in automation memory. Reuse a live session during
-the journey. Telegram checks may use only the separately approved QA identity;
-CRM QA authorization does not authorize other Telegram accounts.
+For passwordless Portal acceptance, use the existing QA Client and its
+configured staging email identity. Request a code through the Portal UI, retrieve
+only that recipient's fresh message from staging Mailpit through SSH, and enter
+the code in the same browser. Keep codes in automation memory and reuse the
+saved Portal session during the journey. CRM QA authorization does not authorize
+Portal or Telegram accounts.
 
 ## Acceptance and cleanup
 

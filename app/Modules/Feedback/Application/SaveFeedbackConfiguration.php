@@ -34,6 +34,8 @@ final class SaveFeedbackConfiguration
         ?string $reviewUrlEn,
         array $reviewDestinations = [],
         ?array $feedbackThemes = null,
+        ?string $positiveReviewTextRu = null,
+        ?string $positiveReviewTextEn = null,
     ): FeedbackConfiguration {
         $organization = $this->context->organization();
         $this->authorizer->authorize($actor, $organization, OrganizationPermission::ManageSettings);
@@ -44,10 +46,14 @@ final class SaveFeedbackConfiguration
 
         $reviewUrlRu = $this->url($reviewUrlRu, 'review_url_ru');
         $reviewUrlEn = $this->url($reviewUrlEn, 'review_url_en');
+        $positiveReviewTextRuProvided = $positiveReviewTextRu !== null;
+        $positiveReviewTextEnProvided = $positiveReviewTextEn !== null;
+        $positiveReviewTextRu = $this->text($positiveReviewTextRu, 'positive_review_text_ru');
+        $positiveReviewTextEn = $this->text($positiveReviewTextEn, 'positive_review_text_en');
         $reviewDestinations = $this->destinations($reviewDestinations);
         $feedbackThemes = $feedbackThemes === null ? null : $this->themes($feedbackThemes);
 
-        return DB::transaction(function () use ($organization, $actor, $enabled, $positiveThreshold, $lowScoreFeedbackRequired, $reviewUrlRu, $reviewUrlEn, $reviewDestinations, $feedbackThemes): FeedbackConfiguration {
+        return DB::transaction(function () use ($organization, $actor, $enabled, $positiveThreshold, $lowScoreFeedbackRequired, $reviewUrlRu, $reviewUrlEn, $positiveReviewTextRuProvided, $positiveReviewTextEnProvided, $positiveReviewTextRu, $positiveReviewTextEn, $reviewDestinations, $feedbackThemes): FeedbackConfiguration {
             $configuration = FeedbackConfiguration::query()
                 ->where('organization_id', $organization->getKey())
                 ->lockForUpdate()
@@ -64,6 +70,8 @@ final class SaveFeedbackConfiguration
                 'low_score_feedback_required' => $lowScoreFeedbackRequired,
                 'review_url_ru' => $reviewUrlRu,
                 'review_url_en' => $reviewUrlEn,
+                'positive_review_text_ru' => $positiveReviewTextRuProvided ? $positiveReviewTextRu : $configuration->positive_review_text_ru,
+                'positive_review_text_en' => $positiveReviewTextEnProvided ? $positiveReviewTextEn : $configuration->positive_review_text_en,
             ])->save();
             FeedbackReviewDestination::query()
                 ->where('organization_id', $organization->getKey())
@@ -116,6 +124,8 @@ final class SaveFeedbackConfiguration
                     'low_score_feedback_required' => $lowScoreFeedbackRequired,
                     'review_url_ru_set' => $reviewUrlRu !== null,
                     'review_url_en_set' => $reviewUrlEn !== null,
+                    'positive_review_text_ru_set' => $positiveReviewTextRuProvided ? $positiveReviewTextRu !== null : $configuration->positive_review_text_ru !== null,
+                    'positive_review_text_en_set' => $positiveReviewTextEnProvided ? $positiveReviewTextEn !== null : $configuration->positive_review_text_en !== null,
                     'review_destinations_count' => count($reviewDestinations),
                     'feedback_theme_count' => $feedbackThemes === null ? null : count($feedbackThemes),
                 ],
@@ -149,6 +159,25 @@ final class SaveFeedbackConfiguration
             || isset($parts['user'])
             || isset($parts['pass'])) {
             throw ValidationException::withMessages([$field => 'Укажите обычную HTTPS-ссылку.']);
+        }
+
+        return $value;
+    }
+
+    private function text(?string $value, string $field): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $value = trim($value);
+
+        if ($value === '') {
+            return null;
+        }
+
+        if (mb_strlen($value) > 500) {
+            throw ValidationException::withMessages([$field => 'Текст слишком длинный.']);
         }
 
         return $value;

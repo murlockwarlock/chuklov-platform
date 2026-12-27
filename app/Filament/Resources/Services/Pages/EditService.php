@@ -194,6 +194,8 @@ class EditService extends LocalizedEditRecord
                 );
             }
 
+            $this->data['expected_snapshot'] = app(ServiceSnapshotHasher::class)->forService($updated);
+
             return $updated;
         } catch (ValidationException $exception) {
             $formState['acknowledge_impact'] = $acknowledgeImpact;

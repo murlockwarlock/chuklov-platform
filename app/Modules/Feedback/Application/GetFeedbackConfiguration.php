@@ -9,9 +9,13 @@ use App\Modules\Organizations\Application\OrganizationContext;
 
 final class GetFeedbackConfiguration
 {
+    public const DEFAULT_POSITIVE_REVIEW_TEXT_RU = 'Будем благодарны за ваш положительный отзыв.';
+
+    public const DEFAULT_POSITIVE_REVIEW_TEXT_EN = 'We would be grateful for your positive review.';
+
     public function __construct(private readonly OrganizationContext $context) {}
 
-    /** @return array{enabled: bool, positiveThreshold: int, lowScoreFeedbackRequired: bool, reviewLinks: array{ru: string|null, en: string|null}, reviewDestinations: list<array{label: string, url: string, isActive: bool, sortOrder: int}>, feedbackThemes: list<array{name: string, groupName: string|null, isActive: bool, sortOrder: int}>} */
+    /** @return array{enabled: bool, positiveThreshold: int, lowScoreFeedbackRequired: bool, reviewLinks: array{ru: string|null, en: string|null}, positiveReviewText: array{ru: string, en: string}, reviewDestinations: list<array{label: string, url: string, isActive: bool, sortOrder: int}>, feedbackThemes: list<array{name: string, groupName: string|null, isActive: bool, sortOrder: int}>} */
     public function handle(): array
     {
         $configuration = FeedbackConfiguration::query()
@@ -54,6 +58,10 @@ final class GetFeedbackConfiguration
                 'ru' => $configuration?->review_url_ru,
                 'en' => $configuration?->review_url_en,
             ],
+            'positiveReviewText' => [
+                'ru' => self::textOrDefault($configuration?->positive_review_text_ru, self::DEFAULT_POSITIVE_REVIEW_TEXT_RU),
+                'en' => self::textOrDefault($configuration?->positive_review_text_en, self::DEFAULT_POSITIVE_REVIEW_TEXT_EN),
+            ],
             'reviewDestinations' => $reviewDestinations,
             'feedbackThemes' => $feedbackThemes,
         ];
@@ -64,5 +72,12 @@ final class GetFeedbackConfiguration
         return FeedbackConfiguration::query()
             ->where('organization_id', $this->context->id())
             ->first();
+    }
+
+    private static function textOrDefault(?string $value, string $default): string
+    {
+        $value = is_string($value) ? trim($value) : '';
+
+        return $value === '' ? $default : $value;
     }
 }

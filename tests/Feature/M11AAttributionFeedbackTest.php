@@ -8,6 +8,8 @@ use App\Modules\Attribution\Domain\Models\ClientAttribution;
 use App\Modules\Channels\Application\NotificationChannelRegistry;
 use App\Modules\Channels\Infrastructure\Database\DatabaseNotificationChannel;
 use App\Modules\Feedback\Application\FeedbackRequestFingerprint;
+use App\Modules\Feedback\Application\GetFeedbackConfiguration;
+use App\Modules\Feedback\Application\GetPortalFeedback;
 use App\Modules\Feedback\Application\ListFeedbackSubmissionsForCrm;
 use App\Modules\Feedback\Application\RecordNpsSubmission;
 use App\Modules\Feedback\Application\SaveFeedbackConfiguration;
@@ -405,6 +407,51 @@ final class M11AAttributionFeedbackTest extends TestCase
         self::assertStringNotContainsString('Слишком долго ждал', (string) DB::table('feedback_submissions')->where('id', $submission->getKey())->value('internal_feedback'));
         self::assertStringNotContainsString('Слишком долго ждал', DB::table('audit_events')->pluck('metadata')->implode('|'));
         self::assertSame(2, FeedbackSubmission::query()->where('client_id', $client->id)->count());
+    }
+
+    public function test_positive_review_text_is_configurable_per_locale_and_is_projected_to_the_portal(): void
+    {
+        $organization = $this->organizationWithClientRecords();
+        $client = Client::factory()->forOrganization($organization)->create(['language' => 'ru']);
+        $admin = User::factory()->forOrganization($organization)->create();
+
+        $defaults = app(GetFeedbackConfiguration::class)->handle()['positiveReviewText'];
+        self::assertSame(GetFeedbackConfiguration::DEFAULT_POSITIVE_REVIEW_TEXT_RU, $defaults['ru']);
+        self::assertSame(GetFeedbackConfiguration::DEFAULT_POSITIVE_REVIEW_TEXT_EN, $defaults['en']);
+
+        app(SaveFeedbackConfiguration::class)->handle(
+            actor: $admin,
+            enabled: true,
+            positiveThreshold: 8,
+            lowScoreFeedbackRequired: false,
+            reviewUrlRu: null,
+            reviewUrlEn: null,
+            positiveReviewTextRu: 'Будем благодарны за ваш отзыв о визите.',
+            positiveReviewTextEn: 'We would be grateful for your visit review.',
+        );
+
+        app(SaveFeedbackConfiguration::class)->handle(
+            actor: $admin,
+            enabled: true,
+            positiveThreshold: 8,
+            lowScoreFeedbackRequired: false,
+            reviewUrlRu: null,
+            reviewUrlEn: null,
+        );
+
+        self::assertSame(
+            'Будем благодарны за ваш отзыв о визите.',
+            app(GetFeedbackConfiguration::class)->handle()['positiveReviewText']['ru'],
+        );
+
+        self::assertSame(
+            'Будем благодарны за ваш отзыв о визите.',
+            app(GetPortalFeedback::class)->handle($client, 'ru')['positiveDescription'],
+        );
+        self::assertSame(
+            'We would be grateful for your visit review.',
+            app(GetPortalFeedback::class)->handle($client, 'en')['positiveDescription'],
+        );
     }
 
     public function test_feedback_text_is_preserved_at_score_boundaries_for_portal_and_crm(): void
