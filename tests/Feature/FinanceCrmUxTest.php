@@ -845,6 +845,9 @@ final class FinanceCrmUxTest extends TestCase
                 ['source_currency' => 'USD', 'target_currency' => 'EUR', 'rate' => '1'],
             ],
         ]);
+        $configuration = OrganizationCurrencyConfiguration::query()
+            ->where('organization_id', $organization->getKey())
+            ->firstOrFail();
         $this->resolveFilamentContext($admin, $organization);
 
         Livewire::actingAs($admin)
@@ -861,9 +864,24 @@ final class FinanceCrmUxTest extends TestCase
             ])
             ->assertNotified('Не удалось сохранить финансовые настройки');
 
-        self::assertDatabaseMissing('organization_currency_configurations', [
+        self::assertDatabaseHas('organization_currency_configurations', [
             'organization_id' => $organization->getKey(),
+            'base_currency' => 'EUR',
+            'display_currency' => 'EUR',
+            'force_single_currency' => false,
+            'version' => $configuration->version,
         ]);
+        self::assertSame(
+            ['EUR', 'USD'],
+            DB::table('organization_allowed_currencies')
+                ->where('organization_id', $organization->getKey())
+                ->orderBy('currency')
+                ->pluck('currency')
+                ->all(),
+        );
+        self::assertSame(2, DB::table('organization_exchange_rates')
+            ->where('organization_id', $organization->getKey())
+            ->count());
     }
 
     public function test_initial_currency_configuration_form_is_seeded_from_the_local_service_currency(): void
