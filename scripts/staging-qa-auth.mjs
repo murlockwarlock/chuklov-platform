@@ -374,6 +374,22 @@ export async function isPortalLoginPage(page) {
     try {
         const pathname = new URL(page.url()).pathname;
         if (pathname.startsWith('/portal/') && pathname !== '/portal/services') {
+            const navigation = page.locator('.portal-bottom-nav:visible').first();
+            const emailInput = page.locator('#portal-email:visible').first();
+            const codeInput = page.locator('#portal-email-code:visible').first();
+
+            try {
+                await Promise.race([
+                    navigation.waitFor({ state: 'visible', timeout: 10000 }),
+                    emailInput.waitFor({ state: 'visible', timeout: 10000 }),
+                    codeInput.waitFor({ state: 'visible', timeout: 10000 }),
+                ]);
+            } catch {}
+
+            if (await emailInput.count() > 0 || await codeInput.count() > 0) {
+                return true;
+            }
+
             return await page.locator('.portal-bottom-nav:visible').count() === 0;
         }
         return pathname === '/' && await page.locator('.portal-bottom-nav:visible').count() === 0;
