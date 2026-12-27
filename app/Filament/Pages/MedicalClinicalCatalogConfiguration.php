@@ -914,6 +914,9 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
     private function mergeTestFormState(array $existing, array $incoming): array
     {
         $merged = array_replace_recursive($existing, $incoming);
+        if (array_key_exists('specialized_test_suggestions', $incoming) && is_array($incoming['specialized_test_suggestions'])) {
+            $merged['specialized_test_suggestions'] = array_values($incoming['specialized_test_suggestions']);
+        }
         if (array_key_exists('tone_options', $incoming) && is_array($incoming['tone_options'])) {
             $merged['tone_options'] = array_values($incoming['tone_options']);
         }

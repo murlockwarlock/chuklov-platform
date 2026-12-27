@@ -2105,6 +2105,11 @@ final readonly class SaveMedicalClinicalCatalog
     private function mergeConfiguration(array $existing, array $incoming): array
     {
         foreach ($incoming as $key => $value) {
+            if ($key === 'specialized_test_suggestions' && is_array($value)) {
+                $existing[$key] = $value;
+
+                continue;
+            }
             if ($key === 'tone_options' && is_array($value)) {
                 $existing[$key] = $this->preserveToneOptionKeys($existing[$key] ?? [], $value);
 

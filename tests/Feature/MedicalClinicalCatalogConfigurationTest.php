@@ -308,6 +308,76 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         );
     }
 
+    public function test_catalog_save_removes_deleted_specialized_suggestion_rows(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        app(SaveMedicalClinicalCatalog::class)->handle(
+            $admin,
+            MedicalStage1BCatalogPreset::definitions(),
+            [],
+            $this->c1ProblemTags(),
+        );
+        $this->resolveFilamentContext($admin, $organization);
+
+        $component = Livewire::actingAs($admin)->test(MedicalClinicalCatalogConfiguration::class);
+        $state = $component->instance()->data;
+        $tests = array_values(is_array($state['tests'] ?? null) ? $state['tests'] : []);
+        $testIndex = array_search('medical_test_035', array_column($tests, 'key'), true);
+        if (! is_int($testIndex)) {
+            self::fail('Test 35 is missing from the catalog form state.');
+        }
+        $test = $tests[$testIndex];
+        $test['specialized_test_suggestions'] = [
+            [
+                'key' => 'suggestion_keep',
+                'enabled' => true,
+                'condition_type' => 'test_35_direction',
+                'source_test_key' => 'medical_test_035',
+                'source_scope_key' => null,
+                'target_test_key' => 'medical_test_038',
+                'direction_key' => 'biochemical',
+                'tag_ids' => [],
+                'violation_type_key' => null,
+            ],
+            [
+                'key' => 'suggestion_delete',
+                'enabled' => true,
+                'condition_type' => 'test_35_direction',
+                'source_test_key' => 'medical_test_035',
+                'source_scope_key' => null,
+                'target_test_key' => 'medical_test_038',
+                'direction_key' => 'energetic',
+                'tag_ids' => [],
+                'violation_type_key' => null,
+            ],
+        ];
+        $tests[$testIndex] = $test;
+        $selectedTest = $test;
+        $selectedTest['specialized_test_suggestions'] = [$test['specialized_test_suggestions'][0]];
+
+        $component
+            ->fillForm([
+                'tests' => $tests,
+                'selected_test_key' => 'medical_test_035',
+                'selected_test' => $selectedTest,
+                'problem_tags' => $this->c1ProblemTags(),
+            ])
+            ->call('save')
+            ->assertNotified('Каталог сохранён');
+
+        $saved = MedicalTestDefinition::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('key', 'medical_test_035')
+            ->sole();
+        self::assertSame(
+            ['suggestion_keep'],
+            collect($saved->catalogConfiguration()['specialized_test_suggestions'] ?? [])
+                ->pluck('key')
+                ->values()
+                ->all(),
+        );
+    }
+
     public function test_manager_can_import_tests_causes_and_problem_tags_from_human_labelled_csv(): void
     {
         [$organization, $admin] = $this->fixture();
