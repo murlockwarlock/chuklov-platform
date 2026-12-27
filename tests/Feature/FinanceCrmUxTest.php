@@ -829,6 +829,10 @@ final class FinanceCrmUxTest extends TestCase
     {
         $organization = Organization::factory()->create(['timezone' => 'Asia/Almaty']);
         $admin = User::factory()->forOrganization($organization)->create();
+        Service::factory()->forOrganization($organization)->create([
+            'price_minor' => 10000,
+            'price_currency' => 'EUR',
+        ]);
         $this->resolveFilamentContext($admin, $organization);
 
         Livewire::actingAs($admin)

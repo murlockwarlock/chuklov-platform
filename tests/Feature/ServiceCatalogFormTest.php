@@ -12,6 +12,7 @@ use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Organizations\Domain\Models\OrganizationFeatureFlag;
 use App\Modules\Services\Domain\Enums\CatalogItemType;
 use App\Modules\Services\Domain\Enums\ServicePaymentRequirement;
+use App\Modules\Services\Application\ServiceSnapshotHasher;
 use App\Modules\Services\Domain\Models\Service;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
@@ -183,6 +184,10 @@ final class ServiceCatalogFormTest extends TestCase
             ->assertHasNoFormErrors();
 
         self::assertSame('Услуга после повторного сохранения', $service->refresh()->name);
+        self::assertSame(
+            app(ServiceSnapshotHasher::class)->forService($service),
+            $sameTab->get('data.expected_snapshot'),
+        );
 
         $firstTab = Testable::create(EditService::class, ['record' => $service->getRouteKey()]);
         $staleTab = Testable::create(EditService::class, ['record' => $service->getRouteKey()]);

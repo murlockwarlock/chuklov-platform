@@ -133,19 +133,6 @@ class EditService extends LocalizedEditRecord
             });
     }
 
-    protected function afterSave(): void
-    {
-        if ($this->record instanceof Service && is_array($this->data)) {
-            $current = Service::query()
-                ->where('organization_id', $this->record->organization_id)
-                ->find($this->record->getKey());
-
-            if ($current instanceof Service) {
-                $this->data['expected_snapshot'] = app(ServiceSnapshotHasher::class)->forService($current);
-            }
-        }
-    }
-
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $record = $this->getRecord();
@@ -206,6 +193,8 @@ class EditService extends LocalizedEditRecord
                     mappings: $mapping['mappings'],
                 );
             }
+
+            $this->data['expected_snapshot'] = app(ServiceSnapshotHasher::class)->forService($updated);
 
             return $updated;
         } catch (ValidationException $exception) {
