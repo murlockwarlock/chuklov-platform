@@ -136,7 +136,13 @@ class EditService extends LocalizedEditRecord
     protected function afterSave(): void
     {
         if ($this->record instanceof Service && is_array($this->data)) {
-            $this->data['expected_snapshot'] = app(ServiceSnapshotHasher::class)->forService($this->record);
+            $current = Service::query()
+                ->where('organization_id', $this->record->organization_id)
+                ->find($this->record->getKey());
+
+            if ($current instanceof Service) {
+                $this->data['expected_snapshot'] = app(ServiceSnapshotHasher::class)->forService($current);
+            }
         }
     }
 
