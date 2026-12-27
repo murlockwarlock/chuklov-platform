@@ -168,6 +168,37 @@ final class ServiceCatalogFormTest extends TestCase
         self::assertSame($service->name, $preview->getAlt());
     }
 
+    public function test_service_edit_refreshes_snapshot_after_save_but_rejects_stale_tab(): void
+    {
+        [$organization] = $this->fixture();
+        $service = Service::factory()->forOrganization($organization)->create();
+
+        $sameTab = Testable::create(EditService::class, ['record' => $service->getRouteKey()]);
+        $sameTab
+            ->set('data.name', 'Услуга после первого сохранения')
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->set('data.name', 'Услуга после повторного сохранения')
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        self::assertSame('Услуга после повторного сохранения', $service->refresh()->name);
+
+        $firstTab = Testable::create(EditService::class, ['record' => $service->getRouteKey()]);
+        $staleTab = Testable::create(EditService::class, ['record' => $service->getRouteKey()]);
+
+        $firstTab
+            ->set('data.name', 'Изменение из первой вкладки')
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $staleTab
+            ->set('data.name', 'Устаревшее изменение из второй вкладки')
+            ->call('save')
+            ->assertHasFormErrors(['name']);
+
+        self::assertSame('Изменение из первой вкладки', $service->refresh()->name);
+    }
+
     public function test_service_medical_profile_requirement_is_created_and_persisted_through_edit_and_reopen(): void
     {
         [$organization, $admin] = $this->fixture();

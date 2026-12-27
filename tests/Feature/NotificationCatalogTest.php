@@ -153,6 +153,34 @@ final class NotificationCatalogTest extends TestCase
         self::assertContains('companion.failure_label', $template->latestVersion()->firstOrFail()->variables);
     }
 
+    public function test_legacy_payment_test_label_is_normalized_without_rewriting_template_history(): void
+    {
+        $organization = Organization::factory()->create();
+        $template = NotificationTemplate::factory()->forOrganization($organization)->create([
+            'template_key' => 'finance-payment-succeeded-survey',
+            'name' => 'Диагностический тест после оплаты',
+            'locale' => 'ru',
+            'purpose' => ScenarioRulePurpose::Transactional->value,
+        ]);
+        $oldVersion = NotificationTemplateVersion::factory()->forTemplate($template)->create([
+            'version' => 1,
+            'subject' => 'Доступен диагностический тест',
+            'body' => 'Оплата получена. Доступен диагностический тест, чтобы зафиксировать исходное состояние.',
+            'variables' => [],
+        ]);
+
+        app(EnsureOperationalNotificationDefaults::class)->handle($organization);
+
+        self::assertSame('Тестирование после оплаты', $template->fresh()->name);
+        self::assertSame(1, $oldVersion->fresh()->version);
+        self::assertSame('Доступен диагностический тест', $oldVersion->fresh()->subject);
+        self::assertSame(
+            'Оплата получена. Доступен диагностический тест, чтобы зафиксировать исходное состояние.',
+            $oldVersion->fresh()->body,
+        );
+        self::assertSame(1, $template->versions()->count());
+    }
+
     public function test_untouched_legacy_companion_attention_defaults_are_upgraded_and_relinked(): void
     {
         $organization = Organization::factory()->create();

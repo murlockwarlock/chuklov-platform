@@ -133,6 +133,13 @@ class EditService extends LocalizedEditRecord
             });
     }
 
+    protected function afterSave(): void
+    {
+        if ($this->record instanceof Service && is_array($this->data)) {
+            $this->data['expected_snapshot'] = app(ServiceSnapshotHasher::class)->forService($this->record);
+        }
+    }
+
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $record = $this->getRecord();
