@@ -373,6 +373,9 @@ export async function isPortalLoginPage(page) {
 
     try {
         const pathname = new URL(page.url()).pathname;
+        if (pathname.startsWith('/portal/') && pathname !== '/portal/services') {
+            return await page.locator('.portal-bottom-nav:visible').count() === 0;
+        }
         return pathname === '/' && await page.locator('.portal-bottom-nav:visible').count() === 0;
     } catch {
         return false;

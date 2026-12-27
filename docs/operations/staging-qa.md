@@ -135,13 +135,13 @@ await withCrmQaAuthentication(page, () => performIdempotentStep(), {
 });
 
 await ensurePortalQaAuthenticated(portalPage, {
-    targetUrl: '/portal/services',
+    targetUrl: '/portal/more',
     resolveEmail: resolvePortalQaEmail,
     resolveIdentityId: resolvePortalIdentityId,
     mailpit,
 });
 await withPortalQaAuthentication(portalPage, () => performPortalStep(), {
-    targetUrl: '/portal/services',
+    targetUrl: '/portal/more',
     resolveEmail: resolvePortalQaEmail,
     resolveIdentityId: resolvePortalIdentityId,
     mailpit,
