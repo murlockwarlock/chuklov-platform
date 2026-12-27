@@ -849,14 +849,12 @@ final class FinanceCrmUxTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(FinanceConfiguration::class)
-            ->fillForm([
-                'base_currency' => 'EUR',
-                'display_currency' => 'EUR',
-                'allowed_currencies' => ['CNY', 'EUR', 'JPY'],
-                'force_single_currency' => false,
-                'rounding_mode' => 'half_up',
-                'rates' => [],
-            ])
+            ->set('data.base_currency', 'EUR')
+            ->set('data.display_currency', 'EUR')
+            ->set('data.allowed_currencies', ['CNY', 'EUR', 'JPY'])
+            ->set('data.force_single_currency', false)
+            ->set('data.rounding_mode', 'half_up')
+            ->set('data.rates', [])
             ->call('save')
             ->assertHasFormErrors([
                 'rates' => 'Укажите курс CNY → EUR для сохранения настроек.',
