@@ -833,6 +833,18 @@ final class FinanceCrmUxTest extends TestCase
             'price_minor' => 10000,
             'price_currency' => 'EUR',
         ]);
+        $this->setOrganization($organization);
+        app(SaveCurrencyConfiguration::class)->handle($admin, [
+            'base_currency' => 'EUR',
+            'display_currency' => 'EUR',
+            'allowed_currencies' => ['EUR', 'USD'],
+            'force_single_currency' => false,
+            'rounding_mode' => 'half_up',
+            'rates' => [
+                ['source_currency' => 'EUR', 'target_currency' => 'USD', 'rate' => '1'],
+                ['source_currency' => 'USD', 'target_currency' => 'EUR', 'rate' => '1'],
+            ],
+        ]);
         $this->resolveFilamentContext($admin, $organization);
 
         Livewire::actingAs($admin)
