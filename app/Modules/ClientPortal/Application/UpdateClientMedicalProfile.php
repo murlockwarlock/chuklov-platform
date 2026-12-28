@@ -2,7 +2,12 @@
 
 namespace App\Modules\ClientPortal\Application;
 
+use App\Modules\Identity\Application\ListPublishedLegalDocuments;
+use App\Modules\Identity\Application\RecordPortalClientConsents;
 use App\Modules\Identity\Application\ResolvePatientClinicalClient;
+use App\Modules\Identity\Domain\Enums\ConsentSubject;
+use App\Modules\Identity\Domain\Models\Client;
+use App\Modules\Identity\Domain\Models\LegalDocument;
 use App\Modules\MedicalProfiles\Application\ClinicalQuestionnaire;
 use App\Modules\MedicalProfiles\Application\DTOs\UpdateMedicalProfileCommand;
 use App\Modules\MedicalProfiles\Application\UpdateMedicalProfile;
@@ -15,6 +20,8 @@ final readonly class UpdateClientMedicalProfile
         private ClientPortalContext $context,
         private UpdateMedicalProfile $update,
         private ClinicalQuestionnaire $questionnaire,
+        private ListPublishedLegalDocuments $legalDocuments,
+        private RecordPortalClientConsents $recordConsents,
         private ResolvePatientClinicalClient $patients,
     ) {}
 
@@ -34,11 +41,15 @@ final readonly class UpdateClientMedicalProfile
             'pains' => ['sometimes', 'array', 'max:50'],
             'history_entries' => ['sometimes', 'array', 'max:100'],
             'history_entries.*' => ['array'],
+            'consents' => ['present', 'array'],
+            'consents.*' => ['required', 'array:legal_document_id,granted'],
+            'consents.*.legal_document_id' => ['required', 'integer', 'min:1'],
+            'consents.*.granted' => ['required', 'boolean'],
         ], [], [
             'complaints' => __('Жалобы'), 'goals' => __('Задачи по здоровью'), 'chronic_conditions' => __('Хронические заболевания'),
             'operations' => __('Операции'), 'injuries' => __('Травмы'), 'medicines' => __('Лекарственные препараты'), 'supplements' => __('Нутрицевтики и БАДы'),
         ])->validate();
-        $answers = $this->questionnaire->validate($fields['answers'], false);
+        $answers = $this->questionnaire->validate($fields['answers'], false, true);
         $hasStructuredComplaint = collect(is_array($fields['pains'] ?? null) ? $fields['pains'] : [])
             ->contains(static fn (mixed $pain): bool => is_array($pain) && (filled($pain['complaint_definition_id'] ?? null) || filled($pain['name'] ?? null)));
         if (trim((string) ($fields['complaints'] ?? '')) === '' && $answers['symptoms'] === [] && ! $hasStructuredComplaint) {
@@ -54,7 +65,9 @@ final readonly class UpdateClientMedicalProfile
             $fields['chronic_conditions'] = null;
         }
         $subject = $this->patients->handle($this->context->client(), $patientId);
+        $consents = $this->requiredConsents($subject, $fields['consents']);
         $historyEntriesProvided = array_key_exists('history_entries', $fields);
+        $this->recordConsents->handle($subject, $consents);
         $this->update->handle($this->context->client(), $subject, new UpdateMedicalProfileCommand(
             expectedSnapshot: $fields['expected_snapshot'],
             complaints: $fields['complaints'] ?? null,
@@ -78,5 +91,45 @@ final readonly class UpdateClientMedicalProfile
             historyEntries: $historyEntriesProvided ? $fields['history_entries'] : null,
             historyEntriesProvided: $historyEntriesProvided,
         ));
+    }
+
+    /** @param array<int, mixed> $submitted */
+    private function requiredConsents(Client $client, array $submitted): array
+    {
+        $documents = $this->legalDocuments->handle($client->language);
+        $requiredDocuments = $documents->filter(static fn (LegalDocument $document): bool =>
+            ConsentSubject::tryFrom($document->document_type)?->isRequired() === true
+        )->values();
+        $requiredTypes = [
+            ConsentSubject::Privacy->value,
+            ConsentSubject::Offer->value,
+            ConsentSubject::MedicalDisclaimer->value,
+        ];
+        $publishedTypes = $requiredDocuments->pluck('document_type')->all();
+        $missingTypes = array_values(array_diff($requiredTypes, $publishedTypes));
+        if ($missingTypes !== []) {
+            throw ValidationException::withMessages([
+                'legal_configuration' => 'CONFIGURATION REQUIRED: publish the required privacy, offer, and medical disclaimer documents before confirmation.',
+            ]);
+        }
+
+        $submittedById = [];
+        foreach ($submitted as $consent) {
+            if (is_array($consent)) {
+                $submittedById[(int) ($consent['legal_document_id'] ?? 0)] = (bool) ($consent['granted'] ?? false);
+            }
+        }
+        $answers = [];
+        foreach ($requiredDocuments as $document) {
+            $documentId = (int) $document->getKey();
+            if (($submittedById[$documentId] ?? false) !== true) {
+                throw ValidationException::withMessages([
+                    'consents' => 'Accept the published privacy policy, offer, and medical disclaimer before confirmation.',
+                ]);
+            }
+            $answers[] = ['legal_document_id' => $documentId, 'granted' => true];
+        }
+
+        return $answers;
     }
 }

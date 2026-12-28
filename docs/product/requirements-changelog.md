@@ -1,5 +1,11 @@
 # Requirements Changelog
 
+## 2026-12-17 - D-18 medical questionnaire acceptance source
+
+- Recorded the seven owner-supplied D-18 items from `Итоги приёмки 17.12 — для Ивана.md` in the existing requirements ledger: the nine approved complaint choices, per-complaint pain scores, optional complaint details, immediate repeatable operation/injury rows, protected analysis uploads inside the questionnaire, two versioned legal-consent marks, and the saved-view complaint projection.
+- Kept the existing medical catalogue, master-only anamnesis, encrypted/history-preserving storage, protected attachment mechanism, and versioned legal-document evidence as the authoritative boundaries. No medical or legal content was inferred.
+- D-18 remains `NOT YET VERIFIED` until the focused PostgreSQL, Chromium, WebKit, and responsive staging checks are recorded in the Draft PR.
+
 ## 2026-12-10 - Integration evidence reconciliation
 
 - Reconciled the existing Stage 1 and implemented Stage 2 status language with evidence already recorded for PRs #80-#91.

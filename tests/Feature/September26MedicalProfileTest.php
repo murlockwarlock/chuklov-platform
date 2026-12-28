@@ -4,7 +4,10 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Models\User;
+use App\Modules\Identity\Application\CreatePlatformLegalDocumentDraft;
+use App\Modules\Identity\Application\PublishLegalDocument;
 use App\Modules\Identity\Domain\Models\Client;
+use App\Modules\Identity\Domain\Models\LegalDocument;
 use App\Modules\MedicalProfiles\Application\DTOs\UpdateMedicalProfileCommand;
 use App\Modules\MedicalProfiles\Application\GetMedicalProfile;
 use App\Modules\MedicalProfiles\Application\MedicalProfileCompletion;
@@ -114,7 +117,7 @@ final class September26MedicalProfileTest extends TestCase
         [$client, $staff] = $this->fixture();
         $page = $this->get(route('portal.medical-profile'))->assertOk();
         $snapshot = $page->viewData('page')['props']['profile']['expectedSnapshot'];
-        $data = $this->answers($snapshot);
+        $data = $this->portalAnswers($snapshot);
         $this->post(route('portal.medical-profile.update'), $data)->assertSessionHasNoErrors()->assertRedirect();
         $profile = MedicalProfile::query()->where('client_id', $client->id)->firstOrFail();
         self::assertNotNull($profile->client_confirmed_at);
@@ -133,11 +136,39 @@ final class September26MedicalProfileTest extends TestCase
         self::assertStringNotContainsString('Synthetic corrected', $audit);
     }
 
+    public function test_portal_questionnaire_uses_per_symptom_scores_optional_details_and_required_consents(): void
+    {
+        [$client] = $this->fixture();
+        $snapshot = $this->get(route('portal.medical-profile'))->viewData('page')['props']['profile']['expectedSnapshot'];
+        $data = $this->portalAnswers($snapshot);
+        $data['complaints'] = '';
+        $data['answers']['symptoms'] = ['neck', 'back'];
+        $data['answers']['symptom_scores'] = ['neck' => 7, 'back' => 2];
+        $data['consents'] = [];
+
+        $this->post(route('portal.medical-profile.update'), $data)->assertSessionHasErrors('consents');
+        self::assertFalse(MedicalProfile::query()->where('client_id', $client->getKey())->exists());
+
+        $data['consents'] = $this->portalAnswers($snapshot)['consents'];
+        unset($data['answers']['symptom_scores']['back']);
+        $this->post(route('portal.medical-profile.update'), $data)->assertSessionHasErrors('answers.symptom_scores.back');
+        self::assertFalse(MedicalProfile::query()->where('client_id', $client->getKey())->exists());
+
+        $data['answers']['symptom_scores']['back'] = 2;
+        $this->post(route('portal.medical-profile.update'), $data)->assertSessionHasNoErrors()->assertRedirect();
+        $this->get(route('portal.medical-profile'))->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('profile.fields.complaints', null)
+            ->where('profile.answers.symptoms', ['neck', 'back'])
+            ->where('profile.answers.symptom_scores.neck', 7)
+            ->where('profile.answers.symptom_scores.back', 2)
+            ->has('profile.legalDocuments', 3));
+    }
+
     public function test_client_can_save_repeatable_operations_and_injuries_without_losing_rows_on_reload(): void
     {
         [$client, $staff] = $this->fixture();
         $response = $this->get(route('portal.medical-profile'));
-        $data = $this->answers($response->viewData('page')['props']['profile']['expectedSnapshot']);
+        $data = $this->portalAnswers($response->viewData('page')['props']['profile']['expectedSnapshot']);
         $data['answers']['had_operations'] = true;
         $data['answers']['had_injuries'] = true;
         $data['history_entries'] = [
@@ -180,7 +211,7 @@ final class September26MedicalProfileTest extends TestCase
     {
         [$client] = $this->fixture();
         $snapshot = $this->get(route('portal.medical-profile'))->viewData('page')['props']['profile']['expectedSnapshot'];
-        $data = $this->answers($snapshot);
+        $data = $this->portalAnswers($snapshot);
         $data['answers']['pain_vas'] = 11;
         $this->post(route('portal.medical-profile.update'), $data)->assertSessionHasErrors('answers.pain_vas');
         self::assertFalse(MedicalProfile::query()->where('client_id', $client->id)->exists());
@@ -196,7 +227,7 @@ final class September26MedicalProfileTest extends TestCase
     {
         [$client, $staff] = $this->fixture();
         $snapshot = $this->get(route('portal.medical-profile'))->viewData('page')['props']['profile']['expectedSnapshot'];
-        $this->post(route('portal.medical-profile.update'), $this->answers($snapshot))->assertSessionHasNoErrors();
+        $this->post(route('portal.medical-profile.update'), $this->portalAnswers($snapshot))->assertSessionHasNoErrors();
         $completion = app(MedicalProfileCompletion::class);
         self::assertTrue($completion->isComplete($client->organization_id, $client->id));
 
@@ -206,7 +237,7 @@ final class September26MedicalProfileTest extends TestCase
         self::assertNull(MedicalProfile::query()->where('client_id', $client->id)->sole()->client_confirmed_at);
         $page = $this->get(route('portal.medical-profile'))->assertOk();
         $snapshot = $page->viewData('page')['props']['profile']['expectedSnapshot'];
-        $this->post(route('portal.medical-profile.update'), $this->answers($snapshot))->assertSessionHasNoErrors();
+        $this->post(route('portal.medical-profile.update'), $this->portalAnswers($snapshot))->assertSessionHasNoErrors();
         self::assertTrue($completion->isComplete($client->organization_id, $client->id));
         self::assertFalse($completion->isComplete(Organization::factory()->create()->id, $client->id));
     }
@@ -235,7 +266,7 @@ final class September26MedicalProfileTest extends TestCase
     {
         [$client] = $this->fixture();
         $snapshot = $this->get(route('portal.medical-profile'))->viewData('page')['props']['profile']['expectedSnapshot'];
-        $data = $this->answers($snapshot);
+        $data = $this->portalAnswers($snapshot);
         foreach ([
             ['symptoms' => [], 'had_operations' => false, 'operation_year' => null, 'field' => 'complaints'],
             ['symptoms' => ['neck'], 'had_operations' => true, 'operation_year' => 2020, 'field' => 'operations'],
@@ -314,7 +345,7 @@ final class September26MedicalProfileTest extends TestCase
             ->where('profile.legacyFields.operationsInjuries', 'Synthetic legacy operations and injuries')
             ->where('profile.fields.complaints', null)->where('profile.fields.operations', null));
         $snapshot = $this->get(route('portal.medical-profile'))->viewData('page')['props']['profile']['expectedSnapshot'];
-        $this->post(route('portal.medical-profile.update'), $this->answers($snapshot))->assertSessionHasNoErrors();
+        $this->post(route('portal.medical-profile.update'), $this->portalAnswers($snapshot))->assertSessionHasNoErrors();
         self::assertSame('Synthetic legacy complaints and goals', app(GetMedicalProfile::class)->handle($staff, $client)->complaintsGoals);
         self::assertStringNotContainsString('Synthetic legacy complaints', MedicalProfile::query()->where('client_id', $client->id)->sole()->getRawOriginal('complaints_goals'));
     }
@@ -325,6 +356,23 @@ final class September26MedicalProfileTest extends TestCase
         app(OrganizationContext::class)->set($organization);
         config(['tenancy.default_organization_id' => $organization->id]);
         $organization->featureFlags()->create(['feature_key' => OrganizationFeature::ClientRecords->value, 'enabled' => true]);
+        foreach ([
+            'offer' => 'offer_consent',
+            'privacy' => 'privacy_consent',
+            'medical_disclaimer' => 'medical_consent',
+        ] as $documentType => $purpose) {
+            app(PublishLegalDocument::class)->handle(
+                app(CreatePlatformLegalDocumentDraft::class)->handle(
+                    organization: $organization,
+                    documentType: $documentType,
+                    purpose: $purpose,
+                    locale: 'ru',
+                    version: '2026-12-28-'.$documentType,
+                    content: 'Synthetic legal fixture.',
+                    isRequired: true,
+                ),
+            );
+        }
         $client = Client::factory()->forOrganization($organization)->create();
         $staff = User::factory()->forOrganization($organization)->create();
         $this->withSession(['client_portal.client_id' => $client->id]);
@@ -339,6 +387,23 @@ final class September26MedicalProfileTest extends TestCase
             'chronic_conditions' => 'Synthetic chronic', 'operations' => '', 'injuries' => '', 'medicines' => '', 'supplements' => '',
             'answers' => ['symptoms' => ['neck'], 'pain_vas' => 0, 'no_chronic_conditions' => false,
                 'had_operations' => false, 'operation_year' => null, 'had_injuries' => false, 'injury_year' => null],
+        ];
+    }
+
+    private function portalAnswers(string $snapshot): array
+    {
+        $answers = $this->answers($snapshot);
+        $answers['answers']['symptom_scores'] = ['neck' => 0];
+
+        return [
+            ...$answers,
+            'consents' => LegalDocument::query()
+                ->where('organization_id', config('tenancy.default_organization_id'))
+                ->get()
+                ->map(static fn (LegalDocument $document): array => [
+                    'legal_document_id' => $document->getKey(),
+                    'granted' => true,
+                ])->all(),
         ];
     }
 }

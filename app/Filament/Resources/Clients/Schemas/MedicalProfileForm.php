@@ -68,7 +68,7 @@ final class MedicalProfileForm
             'injury_history' => array_values(array_filter($historyRows, static fn (array $entry): bool => $entry['type'] === 'injury')),
             'pain_not_measured' => (self::answers($profile)['pain_vas'] ?? null) === null,
             'answers' => self::answers($profile) ?? [
-                'symptoms' => [], 'pain_vas' => null, 'no_chronic_conditions' => false,
+                'symptoms' => [], 'symptom_scores' => [], 'pain_vas' => null, 'no_chronic_conditions' => false,
                 'had_operations' => false, 'operation_year' => null,
                 'had_injuries' => false, 'injury_year' => null,
             ],
@@ -180,7 +180,15 @@ final class MedicalProfileForm
             Textarea::make('goals')->label(__('Задачи по здоровью'))->rows(3)->maxLength(10000),
             Checkbox::make('answers.no_chronic_conditions')->label(__('Хронических заболеваний нет')),
             Textarea::make('chronic_conditions')->label(__('Хронические заболевания'))->rows(3)->maxLength(10000),
-            Checkbox::make('answers.had_operations')->label(__('Были операции'))->live(),
+            Checkbox::make('answers.had_operations')->label(__('Были операции'))->live()
+                ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                    if ($state === true && (! is_array($get('operation_history')) || $get('operation_history') === [])) {
+                        $set('operation_history', [['year' => null, 'description' => '']]);
+                    }
+                    if ($state === false) {
+                        $set('operation_history', []);
+                    }
+                }),
             Hidden::make('answers.operation_year')->dehydrated()->nullable(),
             Hidden::make('operations')->dehydrated(),
             Hidden::make('legacy_operations')->dehydrated(false)->visible(false),
@@ -191,7 +199,15 @@ final class MedicalProfileForm
                 ->columnSpanFull(),
             Hidden::make('history_entries')->dehydrated()->default([]),
             self::historyRepeater('operation_history', __('Операции'), 'operation'),
-            Checkbox::make('answers.had_injuries')->label(__('Были травмы'))->live(),
+            Checkbox::make('answers.had_injuries')->label(__('Были травмы'))->live()
+                ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                    if ($state === true && (! is_array($get('injury_history')) || $get('injury_history') === [])) {
+                        $set('injury_history', [['year' => null, 'description' => '']]);
+                    }
+                    if ($state === false) {
+                        $set('injury_history', []);
+                    }
+                }),
             self::historyRepeater('injury_history', __('Травмы'), 'injury'),
             Hidden::make('answers.injury_year')->dehydrated()->nullable(),
             Hidden::make('injuries')->dehydrated(),
