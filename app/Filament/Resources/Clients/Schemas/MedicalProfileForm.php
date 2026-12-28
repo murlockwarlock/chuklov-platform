@@ -105,6 +105,12 @@ final class MedicalProfileForm
                 static fn (mixed $entry): bool => ! is_array($entry) || ($entry['type'] ?? null) !== $type,
             ));
             foreach (array_values(is_array($data[$field]) ? $data[$field] : []) as $entry) {
+                if (is_array($entry)) {
+                    $legacyField = $type === 'operation' ? 'operations' : 'injuries';
+                    if (blank($entry['description'] ?? null) && filled($data[$legacyField] ?? null)) {
+                        $entry['description'] = $data[$legacyField];
+                    }
+                }
                 $historyEntries[] = is_array($entry)
                     ? [...$entry, 'type' => $type]
                     : $entry;
@@ -237,7 +243,10 @@ final class MedicalProfileForm
             ->schema([
                 Hidden::make('lineage_key')->dehydrated()->nullable(),
                 TextInput::make('year')->label(__('Год'))->helperText(__('Если помните, можно примерно.'))->integer()->minValue(1800)->maxValue(2200)->nullable()->live(),
-                Textarea::make('description')->label(__('Описание'))->rows(2)->maxLength(10000)->required()->live(),
+                Textarea::make('description')->label(__('Описание'))->rows(2)->maxLength(10000)
+                    ->required(fn (Get $get): bool => blank($get($type === 'operation' ? 'operations' : 'injuries'))
+                        && blank($get($type === 'operation' ? 'legacy_operations' : 'legacy_injuries')))
+                    ->live(),
             ])
             ->columns(2)
             ->defaultItems(0)
