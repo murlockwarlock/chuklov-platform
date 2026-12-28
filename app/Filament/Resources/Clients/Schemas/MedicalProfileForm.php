@@ -244,8 +244,8 @@ final class MedicalProfileForm
                 Hidden::make('lineage_key')->dehydrated()->nullable(),
                 TextInput::make('year')->label(__('Год'))->helperText(__('Если помните, можно примерно.'))->integer()->minValue(1800)->maxValue(2200)->nullable()->live(),
                 Textarea::make('description')->label(__('Описание'))->rows(2)->maxLength(10000)
-                    ->required(fn (Get $get): bool => blank($get($type === 'operation' ? 'operations' : 'injuries'))
-                        && blank($get($type === 'operation' ? 'legacy_operations' : 'legacy_injuries')))
+                    ->required(fn (Get $get): bool => blank($get('../../'.($type === 'operation' ? 'operations' : 'injuries')))
+                        && blank($get('../../'.($type === 'operation' ? 'legacy_operations' : 'legacy_injuries'))))
                     ->live(),
             ])
             ->columns(2)
