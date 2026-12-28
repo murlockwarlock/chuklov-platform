@@ -49,7 +49,7 @@ class RecordAuditEvent
         'client.channel_identity.registered' => ['channel', 'verification_status'],
         'client.channel_identity.verified' => ['channel', 'verification_method'],
         'client.portal.logged_out' => ['actor_type', 'actor_client_id', 'source'],
-        'client.consent.recorded' => ['subject', 'version', 'granted', 'evidence'],
+        'client.consent.recorded' => ['subject', 'version', 'granted', 'evidence', 'actor_type', 'actor_client_id', 'subject_client_id'],
         'client.self_booking.blocked' => ['source'],
         'client.self_booking.unblocked' => ['source'],
         'tracker.task_entry.updated' => ['actor_client_id', 'task_id', 'previous_status', 'status', 'period_start'],

@@ -115,11 +115,7 @@ const hasHistory = computed(() => Boolean(
 const visibleLegacyFields = computed(() => Object.fromEntries(
     Object.entries(props.profile.legacyFields).filter(([key]) => key !== 'operationsInjuries' || !hasHistory.value),
 ));
-const legacyPains = computed(() => {
-    const knownNames = new Set(symptoms.map((symptom) => t('medical.' + symptom)));
-
-    return props.profile.pains.filter((pain) => !knownNames.has(pain.name));
-});
+const historicalPains = computed(() => props.profile.pains);
 
 function displayField(field: typeof fields[number]): string {
     if (field === 'chronic_conditions' && props.profile.answers.no_chronic_conditions) {
@@ -175,8 +171,10 @@ function toggleSymptom(symptom: SymptomKey): void {
     clearClientError('complaints');
 }
 
-function symptomScore(symptom: SymptomKey): number {
-    return form.answers.symptom_scores[symptom] ?? 0;
+function symptomScore(symptom: SymptomKey): number | null {
+    const value = form.answers.symptom_scores[symptom];
+
+    return typeof value === 'number' ? value : null;
 }
 
 function setSymptomScore(symptom: SymptomKey, value: string): void {
@@ -451,7 +449,7 @@ function setConsentGroup(key: string, granted: boolean): void {
                     </label>
                     <input
                       :id="`medical-symptom-score-${symptom}`"
-                      :value="symptomScore(symptom)"
+                      :value="symptomScore(symptom) ?? ''"
                       type="range"
                       min="0"
                       max="10"
@@ -459,7 +457,9 @@ function setConsentGroup(key: string, granted: boolean): void {
                       class="w-full"
                       @input="setSymptomScore(symptom, ($event.target as HTMLInputElement).value)"
                     >
-                    <span class="portal-copy">{{ symptomScore(symptom) }} / 10</span>
+                    <span class="portal-copy">
+                      {{ symptomScore(symptom) === null ? t('medical.notSpecified') : `${symptomScore(symptom)} / 10` }}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -733,15 +733,15 @@ function setConsentGroup(key: string, granted: boolean): void {
             </p>
           </section>
           <section
-            v-if="legacyPains.length"
+            v-if="historicalPains.length"
             class="portal-panel portal-panel--compact portal-stack"
           >
             <h2 class="portal-label">
               {{ t('medical.historicalPains') }}
             </h2>
             <div
-              v-for="pain in legacyPains"
-              :key="pain.lineage_key || pain.id"
+              v-for="pain in historicalPains"
+              :key="pain.lineage_key || `pain-${pain.id || pain.complaint_definition_id}`"
               class="flex items-center justify-between gap-3"
             >
               <span class="portal-copy break-words">{{ pain.name }}</span>

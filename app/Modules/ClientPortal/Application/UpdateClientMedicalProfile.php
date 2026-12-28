@@ -11,6 +11,7 @@ use App\Modules\Identity\Domain\Models\LegalDocument;
 use App\Modules\MedicalProfiles\Application\ClinicalQuestionnaire;
 use App\Modules\MedicalProfiles\Application\DTOs\UpdateMedicalProfileCommand;
 use App\Modules\MedicalProfiles\Application\UpdateMedicalProfile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -67,30 +68,32 @@ final readonly class UpdateClientMedicalProfile
         $subject = $this->patients->handle($this->context->client(), $patientId);
         $consents = $this->requiredConsents($subject, $fields['consents']);
         $historyEntriesProvided = array_key_exists('history_entries', $fields);
-        $this->recordConsents->handle($subject, $consents);
-        $this->update->handle($this->context->client(), $subject, new UpdateMedicalProfileCommand(
-            expectedSnapshot: $fields['expected_snapshot'],
-            complaints: $fields['complaints'] ?? null,
-            goals: $fields['goals'],
-            medicines: $fields['medicines'] ?? null,
-            supplements: $fields['supplements'] ?? null,
-            chronicConditions: $fields['chronic_conditions'] ?? null,
-            clinicalAnswers: json_encode($answers, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-            anamnesisProvided: false,
-            complaintsGoalsProvided: false,
-            operationsInjuriesProvided: false,
-            medicinesProvided: true,
-            supplementsProvided: true,
-            complaintsProvided: true,
-            goalsProvided: true,
-            chronicConditionsProvided: true,
-            clinicalAnswersProvided: true,
-            confirmCurrentData: true,
-            pains: array_key_exists('pains', $fields) ? $fields['pains'] : null,
-            painsProvided: array_key_exists('pains', $fields),
-            historyEntries: $historyEntriesProvided ? $fields['history_entries'] : null,
-            historyEntriesProvided: $historyEntriesProvided,
-        ));
+        DB::transaction(function () use ($answers, $consents, $fields, $historyEntriesProvided, $subject): void {
+            $this->recordConsents->handle($subject, $consents, $this->context->client());
+            $this->update->handle($this->context->client(), $subject, new UpdateMedicalProfileCommand(
+                expectedSnapshot: $fields['expected_snapshot'],
+                complaints: $fields['complaints'] ?? null,
+                goals: $fields['goals'],
+                medicines: $fields['medicines'] ?? null,
+                supplements: $fields['supplements'] ?? null,
+                chronicConditions: $fields['chronic_conditions'] ?? null,
+                clinicalAnswers: json_encode($answers, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                anamnesisProvided: false,
+                complaintsGoalsProvided: false,
+                operationsInjuriesProvided: false,
+                medicinesProvided: true,
+                supplementsProvided: true,
+                complaintsProvided: true,
+                goalsProvided: true,
+                chronicConditionsProvided: true,
+                clinicalAnswersProvided: true,
+                confirmCurrentData: true,
+                pains: array_key_exists('pains', $fields) ? $fields['pains'] : null,
+                painsProvided: array_key_exists('pains', $fields),
+                historyEntries: $historyEntriesProvided ? $fields['history_entries'] : null,
+                historyEntriesProvided: $historyEntriesProvided,
+            ));
+        });
     }
 
     /** @param array<int, mixed> $submitted */

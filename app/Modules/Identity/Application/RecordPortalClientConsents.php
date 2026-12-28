@@ -25,24 +25,27 @@ class RecordPortalClientConsents
     ) {}
 
     /** @param list<array{legal_document_id: int, granted: bool}> $consents */
-    public function handle(Client $client, array $consents): void
+    public function handle(Client $client, array $consents, ?Client $actor = null): void
     {
-        $this->record($client, $consents, OrganizationFeature::ClientRecords);
+        $this->record($client, $consents, OrganizationFeature::ClientRecords, $actor ?? $client);
     }
 
     /** @param list<array{legal_document_id: int, granted: bool}> $consents */
     public function handleForBooking(Client $client, array $consents): void
     {
-        $this->record($client, $consents, OrganizationFeature::ServiceCatalog);
+        $this->record($client, $consents, OrganizationFeature::ServiceCatalog, $client);
     }
 
     /** @param list<array{legal_document_id: int, granted: bool}> $consents */
-    private function record(Client $client, array $consents, OrganizationFeature $feature): void
+    private function record(Client $client, array $consents, OrganizationFeature $feature, Client $actor): void
     {
         $organization = $this->context->organization();
 
         if ((int) $client->organization_id !== $organization->getKey()) {
             throw new AuthorizationException('The client is outside the current organization.');
+        }
+        if ((int) $actor->organization_id !== $organization->getKey()) {
+            throw new AuthorizationException('The consent actor is outside the current organization.');
         }
 
         $this->features->authorize($organization, $feature);
@@ -112,12 +115,38 @@ class RecordPortalClientConsents
             }
         }
 
-        DB::transaction(function () use ($organization, $client, $answers): void {
+        DB::transaction(function () use ($organization, $client, $actor, $answers): void {
+            Client::query()
+                ->where('organization_id', $organization->getKey())
+                ->whereKey($client->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
             foreach ($answers as $answer) {
                 /** @var LegalDocument $document */
                 $document = $answer['document'];
                 /** @var ConsentSubject $subject */
                 $subject = $answer['subject'];
+                $alreadyRecorded = ClientConsent::query()
+                    ->where('organization_id', $organization->getKey())
+                    ->where('client_id', $client->getKey())
+                    ->where('legal_document_id', $document->getKey())
+                    ->where('subject', $subject->value)
+                    ->where('version', $document->version)
+                    ->where('is_required', $subject->isRequired())
+                    ->where('granted', $answer['granted'])
+                    ->where('evidence', 'portal')
+                    ->whereNull('recorded_by_user_id')
+                    ->where(function ($query) use ($actor, $client): void {
+                        $query->where('recorded_by_client_id', $actor->getKey());
+                        if ((int) $actor->getKey() === (int) $client->getKey()) {
+                            $query->orWhereNull('recorded_by_client_id');
+                        }
+                    })
+                    ->exists();
+                if ($alreadyRecorded) {
+                    continue;
+                }
                 $consent = new ClientConsent;
                 $consent->forceFill([
                     'organization_id' => $organization->getKey(),
@@ -130,6 +159,7 @@ class RecordPortalClientConsents
                     'evidence' => 'portal',
                     'recorded_at' => now(),
                     'recorded_by_user_id' => null,
+                    'recorded_by_client_id' => $actor->getKey(),
                 ]);
                 $consent->save();
 
@@ -144,6 +174,9 @@ class RecordPortalClientConsents
                         'version' => $document->version,
                         'granted' => $answer['granted'],
                         'evidence' => 'portal',
+                        'actor_type' => 'client',
+                        'actor_client_id' => $actor->getKey(),
+                        'subject_client_id' => $client->getKey(),
                     ],
                 );
             }

@@ -138,7 +138,8 @@ final class MedicalProfileForm
         return [
             Hidden::make('expected_snapshot')->dehydrated()->nullable()->string(),
             CheckboxList::make('answers.symptoms')->label(__('Главные жалобы (симптомы)'))
-                ->options(array_map(static fn (string $label): string => __($label), self::SYMPTOMS))->columns(2),
+                ->options(array_map(static fn (string $label): string => __($label), self::SYMPTOMS))->columns(2)->live(),
+            ...self::symptomScoreComponents(),
             Repeater::make('pains')
                 ->label(__('Боли и оценка клиента'))
                 ->schema([
@@ -257,6 +258,28 @@ final class MedicalProfileForm
             ->visible(fn (Get $get): bool => $get($toggle) === true
                 || is_array($get($name)) && $get($name) !== [])
             ->columnSpanFull();
+    }
+
+    /** @return list<Component> */
+    private static function symptomScoreComponents(): array
+    {
+        $components = [];
+
+        foreach (self::SYMPTOMS as $key => $label) {
+            $components[] = Slider::make("answers.symptom_scores.$key")
+                ->label(__('Оценка: :symptom', ['symptom' => __($label)]))
+                ->range(minValue: 0, maxValue: 10)
+                ->step(1)
+                ->nullable()
+                ->helperText(__('Без оценки не заменяется нулём.'))
+                ->visible(fn (Get $get): bool => in_array($key, (array) $get('answers.symptoms'), true));
+            $components[] = Placeholder::make("symptom_score_display_$key")
+                ->label(__('Текущее значение: :symptom', ['symptom' => __($label)]))
+                ->content(fn (Get $get): string => self::painScoreDisplay($get("answers.symptom_scores.$key")))
+                ->visible(fn (Get $get): bool => in_array($key, (array) $get('answers.symptoms'), true));
+        }
+
+        return $components;
     }
 
     private static function painScoreDisplay(mixed $value): string
