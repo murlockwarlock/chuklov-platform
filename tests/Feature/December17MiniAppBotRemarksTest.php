@@ -64,6 +64,34 @@ final class December17MiniAppBotRemarksTest extends TestCase
         self::assertSame($boundary, $client->refresh()->birth_date?->toDateString());
     }
 
+    public function test_profile_localizes_saved_attribution_without_changing_first_touch_data(): void
+    {
+        $organization = $this->organization();
+        $client = Client::factory()->forOrganization($organization)->create(['language' => 'en']);
+        $attribution = new ClientAttribution;
+        $attribution->forceFill([
+            'organization_id' => $organization->getKey(),
+            'client_id' => $client->getKey(),
+            'source_type' => 'manual',
+            'source' => 'referral',
+            'capture_channel' => 'portal',
+            'capture_context' => 'manual_fallback',
+            'captured_at' => now(),
+            'accepted_at' => now(),
+        ]);
+        $attribution->save();
+        $this->withSession(['client_portal.client_id' => $client->getKey()]);
+
+        $this->get(route('portal.profile'))
+            ->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
+                ->where('profile.locale', 'en')
+                ->where('attribution.source', 'referral')
+                ->where('attribution.sourceLabel', 'Recommendation from someone I know'));
+
+        self::assertSame('referral', $attribution->refresh()->source);
+        self::assertSame('manual', $attribution->source_type);
+    }
+
     public function test_mini_app_remarks_keep_navigation_and_user_facing_labels_in_the_existing_surfaces(): void
     {
         $sources = [
@@ -86,6 +114,12 @@ final class December17MiniAppBotRemarksTest extends TestCase
         $telegram = (string) file_get_contents(app_path('Modules/Channels/Infrastructure/Telegram/SendTelegramWelcome.php'));
         self::assertStringContainsString('config(\'portal.telegram.greeting.\'.$locale)', $telegram);
         self::assertStringNotContainsString('$statusMessages[] = $this->notice($locale, \'video_unavailable\')', $telegram);
+
+        $profile = (string) file_get_contents(resource_path('js/Pages/Portal/Profile.vue'));
+        self::assertStringContainsString("{ key: 'last_name', label: 'profile.lastName', autocomplete: 'family-name', required: true }", $profile);
+        self::assertStringContainsString("{ key: 'middle_name', label: 'profile.middleName', autocomplete: 'additional-name', required: false }", $profile);
+        self::assertStringContainsString("'profile.email'", $profile);
+        self::assertStringContainsString('aria-required="true"', $profile);
     }
 
     private function organization(): Organization

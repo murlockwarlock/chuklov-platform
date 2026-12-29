@@ -28,4 +28,15 @@ final class AttributionSourcePresentationTest extends TestCase
         self::assertSame('Не указан', $presentation->label(null, 'source'));
         self::assertSame('Вебинар партнёра', $presentation->label('Вебинар партнёра'));
     }
+
+    public function test_saved_source_labels_follow_the_requested_portal_locale(): void
+    {
+        $presentation = new AttributionSourcePresentation;
+
+        self::assertSame('Recommendation from someone I know', $presentation->label('referral', null, 'en'));
+        self::assertSame('Telegram channel', $presentation->label('telegram_channel', null, 'en'));
+        self::assertSame('Referral link', $presentation->label(null, 'referral', 'en'));
+        self::assertSame('UTM tags', $presentation->label(null, 'utm', 'en'));
+        self::assertSame('Вебинар партнёра', $presentation->label('Вебинар партнёра', null, 'en'));
+    }
 }

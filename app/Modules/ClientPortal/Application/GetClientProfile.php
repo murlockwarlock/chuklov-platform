@@ -93,7 +93,11 @@ final class GetClientProfile
                 'source' => $attribution?->source,
                 'sourceLabel' => $attribution === null
                     ? null
-                    : AttributionSourcePresentation::label($attribution->source, $attribution->source_type),
+                    : AttributionSourcePresentation::label(
+                        $attribution->source,
+                        $attribution->source_type,
+                        $this->locale($client->language),
+                    ),
                 'sources' => config('attribution.portal_sources', []),
             ],
             'legalDocuments' => $documents->map(function (LegalDocument $document) use ($consents): array {

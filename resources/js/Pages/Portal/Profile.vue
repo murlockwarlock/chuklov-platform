@@ -140,11 +140,11 @@ const attributionLabels: Record<string, string> = {
     other: 'attribution.other',
 };
 const personalFields = [
-    { key: 'last_name', label: 'profile.lastName', autocomplete: 'family-name' },
-    { key: 'first_name', label: 'profile.firstName', autocomplete: 'given-name' },
-    { key: 'middle_name', label: 'profile.middleName', autocomplete: 'additional-name' },
-    { key: 'country', label: 'profile.country', autocomplete: 'country-name' },
-    { key: 'city', label: 'profile.city', autocomplete: 'address-level2' },
+    { key: 'last_name', label: 'profile.lastName', autocomplete: 'family-name', required: true },
+    { key: 'first_name', label: 'profile.firstName', autocomplete: 'given-name', required: true },
+    { key: 'middle_name', label: 'profile.middleName', autocomplete: 'additional-name', required: false },
+    { key: 'country', label: 'profile.country', autocomplete: 'country-name', required: true },
+    { key: 'city', label: 'profile.city', autocomplete: 'address-level2', required: true },
 ] as const;
 type PersonalField = typeof personalFields[number]['key'] | 'gender' | 'birth_date' | 'phone' | 'email' | 'timezone';
 const failedProfileFields = ref<PersonalField[]>([]);
@@ -588,12 +588,13 @@ function saveAttribution(): void {
               <label
                 :for="'profile-' + field.key"
                 class="portal-label"
-              >{{ t(field.label) }}</label>
+              >{{ t(field.label) }}<span v-if="field.required" aria-hidden="true"> *</span></label>
               <TextAutocomplete
                 v-if="field.key === 'country'"
                 :id="'profile-' + field.key"
                 v-model="profileForm.country"
                 :suggestions="countries"
+                :required="field.required"
                 :empty-text="t('profile.countryNoMatch')"
                 @blur="queueProfileField(field.key)"
               />
@@ -605,6 +606,8 @@ function saveAttribution(): void {
                 :autocomplete="field.autocomplete"
                 maxlength="100"
                 class="portal-input"
+                :required="field.required"
+                :aria-required="field.required ? 'true' : undefined"
                 @blur="queueProfileField(field.key)"
               >
               <CityAutocomplete
@@ -613,6 +616,7 @@ function saveAttribution(): void {
                 v-model="profileForm.city"
                 :country="profileForm.country"
                 :cities-url="props.urls.cities"
+                :required="field.required"
                 @blur="queueProfileField(field.key)"
               />
               <p
@@ -625,7 +629,7 @@ function saveAttribution(): void {
 
             <fieldset class="portal-field">
               <legend class="portal-label">
-                {{ t('profile.gender') }}
+                {{ t('profile.gender') }}<span aria-hidden="true"> *</span>
               </legend>
               <div class="portal-segmented portal-profile-gender">
                 <label
@@ -640,6 +644,8 @@ function saveAttribution(): void {
                     name="gender"
                     :value="gender"
                     class="sr-only"
+                    required
+                    aria-required="true"
                     @change="queueProfileField('gender')"
                   >
                   {{ t(gender === 'MALE' ? 'profile.male' : 'profile.female') }}
@@ -656,13 +662,15 @@ function saveAttribution(): void {
               <label
                 for="profile-birth-date"
                 class="portal-label"
-              >{{ t('profile.birthDate') }}</label>
+              >{{ t('profile.birthDate') }}<span aria-hidden="true"> *</span></label>
               <input
                 id="profile-birth-date"
                 v-model="profileForm.birth_date"
                 type="date"
                 :max="maxBirthDate"
                 class="portal-input"
+                required
+                aria-required="true"
                 @blur="queueProfileField('birth_date')"
               >
               <p class="portal-copy portal-copy--small">
@@ -680,13 +688,15 @@ function saveAttribution(): void {
               <label
                 for="profile-phone"
                 class="portal-label"
-              >{{ t('profile.phone') }}</label>
+              >{{ t('profile.phone') }}<span aria-hidden="true"> *</span></label>
               <input
                 id="profile-phone"
                 v-model="profileForm.phone"
                 type="tel"
                 autocomplete="tel"
                 class="portal-input"
+                required
+                aria-required="true"
                 :placeholder="phoneExample(profileForm.country)"
                 maxlength="32"
                 @input="profileForm.phone = formatPhoneInput(profileForm.phone, profileForm.country)"
