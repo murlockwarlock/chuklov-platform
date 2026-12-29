@@ -6,9 +6,12 @@ final class AttributionSourcePresentation
 {
     private const array SourceLabels = [
         'friend' => 'По рекомендации знакомых',
+        'referral' => 'По рекомендации знакомых',
         'social' => 'Социальные сети',
         'search' => 'Поиск в интернете',
         'partner' => 'Партнёр',
+        'telegram_channel' => 'Telegram-канал',
+        'website' => 'Сайт',
         'other' => 'Другое',
     ];
 

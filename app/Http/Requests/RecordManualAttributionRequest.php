@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Modules\ClientPortal\Application\PortalClientMessages;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class RecordManualAttributionRequest extends FormRequest
 {
@@ -23,8 +24,17 @@ class RecordManualAttributionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'source' => ['required', 'string', 'max:120', 'in:friend,social,search,partner,other'],
+            'source' => [
+                'required',
+                'string',
+                'max:120',
+                Rule::in(array_values(array_unique([
+                    ...config('attribution.manual_sources', []),
+                    ...config('attribution.portal_sources', []),
+                ]))),
+            ],
             'source_detail' => ['nullable', 'string', 'max:500'],
+            'return_to' => ['sometimes', 'string', 'in:profile'],
         ];
     }
 }

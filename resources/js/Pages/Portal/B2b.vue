@@ -236,7 +236,11 @@ function requestTime(value: string, timezone: string): string {
     active="more"
   >
     <section class="portal-container portal-container--narrow portal-stack portal-stack--loose">
-      <PortalPageHeader :title="t('b2b.title')" />
+      <PortalPageHeader
+        :title="t('b2b.title')"
+        :back-href="props.portal.urls.more"
+        :back-label="t('common.back')"
+      />
 
       <article
         v-for="item in props.content"
@@ -260,8 +264,11 @@ function requestTime(value: string, timezone: string): string {
             <h2 class="portal-heading portal-heading--card">
               {{ t('b2b.profileTitle') }}
             </h2>
-            <p class="portal-copy portal-copy--small">
-              {{ props.b2bSpecialistAnswer === 'yes' ? t('b2b.answerYesSummary') : t('b2b.answerNoSummary') }}
+            <p
+              v-if="props.b2bSpecialistAnswer === 'yes'"
+              class="portal-copy portal-copy--small"
+            >
+              {{ t('b2b.answerYesSummary') }}
             </p>
           </div>
           <button

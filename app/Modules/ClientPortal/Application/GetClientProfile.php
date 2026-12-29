@@ -3,6 +3,8 @@
 namespace App\Modules\ClientPortal\Application;
 
 use App\Modules\Broadcasts\Domain\Models\BroadcastClientProfile;
+use App\Modules\Attribution\Application\AttributionSourcePresentation;
+use App\Modules\Attribution\Application\GetClientAttribution;
 use App\Modules\Identity\Application\ListPublishedLegalDocuments;
 use App\Modules\Identity\Domain\Enums\ChannelIdentityStatus;
 use App\Modules\Identity\Domain\Enums\ConsentSubject;
@@ -38,6 +40,7 @@ final class GetClientProfile
 
     public function __construct(
         private readonly ClientPortalContext $clientContext,
+        private readonly GetClientAttribution $attribution,
         private readonly ListPublishedLegalDocuments $legalDocuments,
         private readonly GetClientTemporaryAttachmentUrl $attachmentUrls,
     ) {}
@@ -51,6 +54,7 @@ final class GetClientProfile
         $consents = $this->consents($client, $documents);
         $marketingDocument = $documents->first(fn (LegalDocument $document): bool => $document->document_type === ConsentSubject::Marketing->value);
         $marketingConsent = $marketingDocument === null ? null : $consents->get($marketingDocument->getKey());
+        $attribution = $this->attribution->handle($client);
         $b2bProfile = BroadcastClientProfile::query()
             ->where('organization_id', $client->organization_id)
             ->where('client_id', $client->getKey())
@@ -84,6 +88,14 @@ final class GetClientProfile
                 ],
             ],
             'b2bSpecialistAnswer' => $b2bAnswer,
+            'attribution' => [
+                'needsManualSource' => $attribution === null,
+                'source' => $attribution?->source,
+                'sourceLabel' => $attribution === null
+                    ? null
+                    : AttributionSourcePresentation::label($attribution->source, $attribution->source_type),
+                'sources' => config('attribution.portal_sources', []),
+            ],
             'legalDocuments' => $documents->map(function (LegalDocument $document) use ($consents): array {
                 $consent = $consents->get($document->getKey());
                 $subject = ConsentSubject::tryFrom($document->document_type);
@@ -118,6 +130,7 @@ final class GetClientProfile
                 'consents' => route('portal.profile.consents'),
                 'b2bAnswer' => route('portal.profile.b2b-answer'),
                 'avatarUpload' => route('portal.profile.avatar'),
+                'attribution' => route('portal.attribution.update', ['return_to' => 'profile']),
             ],
         ];
     }

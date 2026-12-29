@@ -69,7 +69,6 @@ final readonly class SendTelegramWelcome
                     $stream = $videoPath === null ? null : $this->storage->readStream($organizationId, $videoPath);
                     if (! is_resource($stream)) {
                         $this->recordOutcome($bot, 'telegram.welcome.video', 'welcome_video_unavailable', 'unavailable', 0);
-                        $statusMessages[] = $this->notice($locale, 'video_unavailable');
                     } else {
                         $video = $bot->sendVideoNote(InputFile::make($stream, basename($videoPath)));
                         if ($video === null) {
@@ -80,7 +79,6 @@ final readonly class SendTelegramWelcome
                 } else {
                     if ($videoUrl === null) {
                         $this->recordOutcome($bot, 'telegram.welcome.video', 'welcome_video_unavailable', 'unavailable', 0);
-                        $statusMessages[] = $this->notice($locale, 'video_unavailable');
                     } else {
                         $video = $bot->sendVideo(
                             $videoUrl,
@@ -103,7 +101,6 @@ final readonly class SendTelegramWelcome
             }
         } else {
             $this->recordOutcome($bot, 'telegram.welcome.video', 'welcome_video_unavailable', 'unavailable', 0);
-            $statusMessages[] = $this->notice($locale, 'video_unavailable');
         }
         $greeting = (string) config('portal.telegram.greeting.'.$locale);
         if ($statusMessages !== []) {

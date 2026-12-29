@@ -351,7 +351,11 @@ function setConsentGroup(key: string, granted: boolean): void {
     active="health"
   >
     <section class="portal-container portal-container--narrow portal-stack portal-stack--loose">
-      <PortalPageHeader :title="t('medical.title')" />
+      <PortalPageHeader
+        :title="t('medical.title')"
+        :back-href="props.returnUrl"
+        :back-label="t(props.returnLabelKey)"
+      />
       <p
         v-if="profile.readFailed"
         class="portal-error"

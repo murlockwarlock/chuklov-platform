@@ -40,6 +40,13 @@ type Profile = {
     avatar: { url: string | null; initials: string };
 };
 
+type Attribution = {
+    needsManualSource: boolean;
+    source: string | null;
+    sourceLabel: string | null;
+    sources: string[];
+};
+
 const props = defineProps<{
     portal: PortalShell;
     profile: Profile;
@@ -53,12 +60,15 @@ const props = defineProps<{
         cities: string;
         currency: string;
         avatarUpload: string;
+        attribution: string;
     };
     saved: boolean;
     currencySaved: boolean;
     currencyPreference: { selected: string | null; base: string | null; options: string[] };
     consentsSaved: boolean;
     avatarSaved: boolean;
+    attributionSaved: boolean;
+    attribution: Attribution;
     b2bSpecialistAnswer: 'yes' | 'no' | null;
     marketingConsent: { documentId: number; accepted: boolean } | null;
     timezoneOptions: Array<{ value: string; label: string }>;
@@ -116,6 +126,19 @@ const avatarInput = ref<HTMLInputElement | null>(null);
 const avatarSaveState = ref<'idle' | 'saving' | 'saved' | 'error'>(props.avatarSaved ? 'saved' : 'idle');
 const avatarSaveError = ref<string | null>(null);
 const editingB2bAnswer = ref(false);
+const attributionForm = useForm<{ source: string; source_detail: string }>({ source: '', source_detail: '' });
+const attributionDetailVisible = computed(() => ['friend', 'referral', 'other'].includes(attributionForm.source));
+const attributionLabels: Record<string, string> = {
+    friend: 'attribution.friend',
+    referral: 'attribution.referral',
+    social: 'attribution.social',
+    telegram_channel: 'attribution.telegramChannel',
+    instagram: 'attribution.instagram',
+    search: 'attribution.search',
+    partner: 'attribution.partner',
+    website: 'attribution.website',
+    other: 'attribution.other',
+};
 const personalFields = [
     { key: 'last_name', label: 'profile.lastName', autocomplete: 'family-name' },
     { key: 'first_name', label: 'profile.firstName', autocomplete: 'given-name' },
@@ -130,6 +153,13 @@ let profileSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let profileSaveInFlight = false;
 let lastProfileFields: PersonalField[] = [];
 const countries = computed(() => countryNames(locale.value));
+const maxBirthDate = computed(() => {
+    const date = new Date();
+    date.setHours(12, 0, 0, 0);
+    date.setFullYear(date.getFullYear() - 14);
+
+    return date.toISOString().slice(0, 10);
+});
 const hasRequiredConsentError = computed(() =>
     Object.keys(consentForm.errors).some((key) => key.startsWith('consents')),
 );
@@ -370,6 +400,20 @@ function saveB2bAnswer(): void {
         },
     });
 }
+
+function attributionLabel(source: string): string {
+    return t(attributionLabels[source] ?? 'attribution.other');
+}
+
+function saveAttribution(): void {
+    if (!['friend', 'referral', 'other'].includes(attributionForm.source)) {
+        attributionForm.source_detail = '';
+    }
+
+    attributionForm.post(props.urls.attribution, {
+        preserveScroll: true,
+    });
+}
 </script>
 
 <template>
@@ -379,7 +423,11 @@ function saveB2bAnswer(): void {
     active="more"
   >
     <section class="portal-container portal-container--narrow portal-stack portal-stack--loose">
-      <PortalPageHeader :title="t('profile.title')" />
+      <PortalPageHeader
+        :title="t('profile.title')"
+        :back-href="props.portal.urls.more"
+        :back-label="t('common.back')"
+      />
 
       <section class="portal-content-section portal-stack">
         <div class="portal-section-heading">
@@ -613,9 +661,13 @@ function saveB2bAnswer(): void {
                 id="profile-birth-date"
                 v-model="profileForm.birth_date"
                 type="date"
+                :max="maxBirthDate"
                 class="portal-input"
                 @blur="queueProfileField('birth_date')"
               >
+              <p class="portal-copy portal-copy--small">
+                {{ t('profile.birthDateAgeHint') }}
+              </p>
               <p
                 v-if="profileFieldErrors.birth_date"
                 class="portal-error"
@@ -732,6 +784,102 @@ function saveB2bAnswer(): void {
             </button>
           </div>
         </div>
+      </section>
+
+      <section class="portal-content-section portal-stack">
+        <div class="portal-stack portal-stack--tight">
+          <h2 class="portal-heading portal-heading--card">
+            {{ t('profile.attribution') }}
+          </h2>
+          <p class="portal-copy portal-copy--small">
+            {{ t('profile.attributionDescription') }}
+          </p>
+        </div>
+
+        <div
+          v-if="!props.attribution.needsManualSource"
+          class="portal-stack portal-stack--tight"
+        >
+          <p class="portal-copy">
+            {{ props.attribution.sourceLabel ?? t('profile.notSpecified') }}
+          </p>
+          <p
+            v-if="props.attributionSaved"
+            class="portal-notice"
+            role="status"
+          >
+            {{ t('profile.saved') }}
+          </p>
+        </div>
+        <form
+          v-else
+          class="portal-stack portal-stack--tight"
+          @submit.prevent="saveAttribution"
+        >
+          <div class="portal-field">
+            <label
+              for="profile-attribution-source"
+              class="portal-label"
+            >{{ t('attribution.source') }} *</label>
+            <select
+              id="profile-attribution-source"
+              v-model="attributionForm.source"
+              class="portal-input"
+              required
+              aria-required="true"
+              :disabled="attributionForm.processing"
+              @change="attributionForm.clearErrors('source', 'source_detail')"
+            >
+              <option value="">
+                {{ t('attribution.choose') }}
+              </option>
+              <option
+                v-for="source in props.attribution.sources"
+                :key="source"
+                :value="source"
+              >
+                {{ attributionLabel(source) }}
+              </option>
+            </select>
+            <p
+              v-if="attributionForm.errors.source"
+              class="portal-error"
+            >
+              {{ attributionForm.errors.source }}
+            </p>
+          </div>
+          <div
+            v-if="attributionDetailVisible"
+            class="portal-field"
+          >
+            <label
+              for="profile-attribution-detail"
+              class="portal-label"
+            >{{ t(attributionForm.source === 'referral' ? 'attribution.referralDetail' : 'attribution.detail') }}</label>
+            <textarea
+              id="profile-attribution-detail"
+              v-model="attributionForm.source_detail"
+              class="portal-input"
+              rows="3"
+              maxlength="500"
+              :placeholder="t('attribution.detailHint')"
+              :disabled="attributionForm.processing"
+            />
+            <p
+              v-if="attributionForm.errors.source_detail"
+              class="portal-error"
+            >
+              {{ attributionForm.errors.source_detail }}
+            </p>
+          </div>
+          <button
+            type="submit"
+            class="portal-button portal-button--secondary self-start"
+            :disabled="attributionForm.processing || attributionForm.source === ''"
+          >
+            {{ attributionForm.processing ? t('attribution.saving') : t('attribution.save') }}
+          </button>
+        </form>
       </section>
 
       <section class="portal-content-section portal-stack">
