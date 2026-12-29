@@ -80,6 +80,9 @@ final readonly class UpdateMedicalProfile
                     medicines: null,
                     supplements: null,
                 );
+            $previousPains = $existing instanceof MedicalProfile
+                ? $this->painReader->forProfile($existing)
+                : [];
             $previousHistoryEntries = $existing instanceof MedicalProfile
                 ? $this->historyReader->forProfile($existing)
                 : [];
@@ -100,6 +103,7 @@ final readonly class UpdateMedicalProfile
                 injuries: $command->shouldUpdateInjuries() ? $command->injuries : $previous->injuries,
                 chronicConditions: $command->chronicConditionsProvided ? $command->chronicConditions : $previous->chronicConditions,
                 clinicalAnswers: $command->clinicalAnswersProvided ? $command->clinicalAnswers : $previous->clinicalAnswers,
+                pains: $command->painsProvided ? array_values($command->pains ?? []) : $previousPains,
             );
             if ($command->confirmCurrentData) {
                 $this->questionnaire->validateCompletedProfile($plainData, $historyEntriesForValidation);
@@ -139,7 +143,7 @@ final readonly class UpdateMedicalProfile
 
             $pains = $command->painsProvided
                 ? $this->painWriter->replace($profile, array_values($command->pains ?? []), $keyVersion)
-                : ($existing instanceof MedicalProfile ? $this->painReader->forProfile($profile) : []);
+                : $previousPains;
             $historyEntries = $command->historyEntriesProvided
                 ? $this->historyWriter->replace($profile, $command->historyEntries ?? [], $keyVersion)
                 : ($existing instanceof MedicalProfile ? $previousHistoryEntries : []);

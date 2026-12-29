@@ -127,24 +127,19 @@ class RecordPortalClientConsents
                 $document = $answer['document'];
                 /** @var ConsentSubject $subject */
                 $subject = $answer['subject'];
-                $alreadyRecorded = ClientConsent::query()
+                $latestConsent = ClientConsent::query()
                     ->where('organization_id', $organization->getKey())
                     ->where('client_id', $client->getKey())
                     ->where('legal_document_id', $document->getKey())
                     ->where('subject', $subject->value)
                     ->where('version', $document->version)
                     ->where('is_required', $subject->isRequired())
-                    ->where('granted', $answer['granted'])
                     ->where('evidence', 'portal')
                     ->whereNull('recorded_by_user_id')
-                    ->where(function ($query) use ($actor, $client): void {
-                        $query->where('recorded_by_client_id', $actor->getKey());
-                        if ((int) $actor->getKey() === (int) $client->getKey()) {
-                            $query->orWhereNull('recorded_by_client_id');
-                        }
-                    })
-                    ->exists();
-                if ($alreadyRecorded) {
+                    ->latest('id')
+                    ->first();
+                if ($latestConsent instanceof ClientConsent
+                    && $latestConsent->granted === (bool) $answer['granted']) {
                     continue;
                 }
                 $consent = new ClientConsent;

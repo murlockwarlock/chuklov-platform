@@ -10,6 +10,7 @@ use App\Modules\Identity\Application\CreatePlatformLegalDocumentDraft;
 use App\Modules\Identity\Application\CreatePatientProfile;
 use App\Modules\Identity\Application\IssuePatientInvitation;
 use App\Modules\Identity\Application\PublishLegalDocument;
+use App\Modules\Identity\Application\RecordPortalClientConsents;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Identity\Domain\Models\ClientConsent;
 use App\Modules\Identity\Domain\Models\LegalDocument;
@@ -19,6 +20,7 @@ use App\Modules\MedicalProfiles\Application\GetMedicalProfile;
 use App\Modules\MedicalProfiles\Application\MedicalProfileSnapshotHasher;
 use App\Modules\MedicalProfiles\Application\UpdateMedicalProfile;
 use App\Modules\MedicalProfiles\Domain\Models\MedicalProfile;
+use App\Modules\MedicalProfiles\Domain\Models\MedicalProfilePain;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Domain\Enums\OrganizationFeature;
 use App\Modules\Organizations\Domain\Models\Organization;
@@ -91,6 +93,41 @@ final class PR105ReviewTest extends TestCase
             ->where('profile.pains.0.score', 6)
             ->where('profile.pains.1.lineage_key', '22222222-2222-4222-8222-222222222222')
             ->where('profile.pains.1.score', null));
+    }
+
+    public function test_portal_keeps_historical_pains_without_requiring_complaint_reentry(): void
+    {
+        [$client, $staff] = $this->fixture();
+        app(UpdateMedicalProfile::class)->handle($staff, $client, new UpdateMedicalProfileCommand(
+            complaints: null,
+            goals: 'Existing health goals',
+            complaintsProvided: true,
+            goalsProvided: true,
+            clinicalAnswersProvided: true,
+            clinicalAnswers: json_encode([
+                'symptoms' => [], 'symptom_scores' => [], 'pain_vas' => null,
+                'no_chronic_conditions' => true, 'had_operations' => false, 'operation_year' => null,
+                'had_injuries' => false, 'injury_year' => null,
+            ], JSON_THROW_ON_ERROR),
+            pains: [['lineage_key' => '33333333-3333-4333-8333-333333333333', 'name' => 'Историческая боль', 'score' => 5]],
+            painsProvided: true,
+        ));
+
+        $initial = $this->get(route('portal.medical-profile'))->viewData('page')['props']['profile'];
+        $data = $this->portalData($initial['expectedSnapshot']);
+        $data['complaints'] = '';
+        $data['answers']['symptoms'] = [];
+        $data['answers']['symptom_scores'] = [];
+
+        $this->post(route('portal.medical-profile.update'), $data)
+            ->assertSessionHasNoErrors()
+            ->assertRedirect();
+
+        self::assertSame(1, MedicalProfilePain::query()->where('client_id', $client->getKey())->count());
+        $this->get(route('portal.medical-profile'))->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('profile.fields.complaints', null)
+            ->where('profile.pains.0.lineage_key', '33333333-3333-4333-8333-333333333333')
+            ->where('profile.pains.0.score', 5));
     }
 
     public function test_family_profile_records_actual_consent_actor_and_rolls_back_replays(): void
@@ -170,6 +207,47 @@ final class PR105ReviewTest extends TestCase
         self::assertSame($consentCount, ClientConsent::query()->where('client_id', $subjectId)->count());
         self::assertSame(0, ClientConsent::query()->where('client_id', $subjectId)->where('version', '2026-12-28-offer-2')->count());
         self::assertSame($auditCount, AuditEvent::query()->where('action', 'client.consent.recorded')->count());
+    }
+
+    public function test_portal_consent_replay_compares_with_latest_state_only(): void
+    {
+        [$client] = $this->fixture();
+        $marketing = app(CreatePlatformLegalDocumentDraft::class)->handle(
+            organization: $client->organization,
+            documentType: 'marketing',
+            purpose: 'marketing_consent',
+            locale: 'ru',
+            version: '2026-12-28-marketing',
+            content: 'Synthetic marketing fixture.',
+            isRequired: false,
+        );
+        app(PublishLegalDocument::class)->handle($marketing);
+        $documents = LegalDocument::query()
+            ->where('organization_id', $client->organization_id)
+            ->where('status', LegalDocumentStatus::Published)
+            ->get();
+        $answers = $documents->map(static fn (LegalDocument $document): array => [
+            'legal_document_id' => $document->getKey(), 'granted' => true,
+        ])->all();
+        $marketingIndex = array_search($marketing->getKey(), array_column($answers, 'legal_document_id'), true);
+        self::assertIsInt($marketingIndex);
+
+        $record = app(RecordPortalClientConsents::class);
+        $record->handle($client, $answers);
+        $answers[$marketingIndex]['granted'] = false;
+        $record->handle($client, $answers);
+        $answers[$marketingIndex]['granted'] = true;
+        $record->handle($client, $answers);
+        $record->handle($client, $answers);
+
+        $history = ClientConsent::query()
+            ->where('client_id', $client->getKey())
+            ->where('legal_document_id', $marketing->getKey())
+            ->orderBy('id')
+            ->pluck('granted')
+            ->map(static fn (mixed $granted): bool => (bool) $granted)
+            ->all();
+        self::assertSame([true, false, true], $history);
     }
 
     /** @return array{0: Client, 1: User} */

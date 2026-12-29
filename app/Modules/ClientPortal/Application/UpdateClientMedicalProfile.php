@@ -11,6 +11,7 @@ use App\Modules\Identity\Domain\Models\LegalDocument;
 use App\Modules\MedicalProfiles\Application\ClinicalQuestionnaire;
 use App\Modules\MedicalProfiles\Application\DTOs\UpdateMedicalProfileCommand;
 use App\Modules\MedicalProfiles\Application\UpdateMedicalProfile;
+use App\Modules\MedicalProfiles\Domain\Models\MedicalProfilePain;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -51,9 +52,15 @@ final readonly class UpdateClientMedicalProfile
             'operations' => __('Операции'), 'injuries' => __('Травмы'), 'medicines' => __('Лекарственные препараты'), 'supplements' => __('Нутрицевтики и БАДы'),
         ])->validate();
         $answers = $this->questionnaire->validate($fields['answers'], false, true);
+        $subject = $this->patients->handle($this->context->client(), $patientId);
         $hasStructuredComplaint = collect(is_array($fields['pains'] ?? null) ? $fields['pains'] : [])
             ->contains(static fn (mixed $pain): bool => is_array($pain) && (filled($pain['complaint_definition_id'] ?? null) || filled($pain['name'] ?? null)));
-        if (trim((string) ($fields['complaints'] ?? '')) === '' && $answers['symptoms'] === [] && ! $hasStructuredComplaint) {
+        $hasPersistedStructuredComplaint = MedicalProfilePain::query()
+            ->where('organization_id', $subject->organization_id)
+            ->where('client_id', $subject->getKey())
+            ->exists();
+        if (trim((string) ($fields['complaints'] ?? '')) === '' && $answers['symptoms'] === []
+            && ! $hasStructuredComplaint && ! $hasPersistedStructuredComplaint) {
             throw ValidationException::withMessages(['complaints' => 'Выберите симптомы или опишите жалобы.']);
         }
         if (! $answers['had_operations']) {
@@ -65,7 +72,6 @@ final readonly class UpdateClientMedicalProfile
         if ($answers['no_chronic_conditions']) {
             $fields['chronic_conditions'] = null;
         }
-        $subject = $this->patients->handle($this->context->client(), $patientId);
         $consents = $this->requiredConsents($subject, $fields['consents']);
         $historyEntriesProvided = array_key_exists('history_entries', $fields);
         DB::transaction(function () use ($answers, $consents, $fields, $historyEntriesProvided, $subject): void {
