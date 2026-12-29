@@ -49,7 +49,7 @@ final class December17MiniAppBotRemarksTest extends TestCase
     public function test_profile_rejects_under_fourteen_and_accepts_the_boundary(): void
     {
         $organization = $this->organization();
-        $client = Client::factory()->forOrganization($organization)->create();
+        $client = Client::factory()->forOrganization($organization)->create(['language' => 'ru']);
         $this->withSession(['client_portal.client_id' => $client->getKey()]);
 
         $tooYoung = now()->subYears(14)->addDay()->toDateString();
@@ -84,7 +84,7 @@ final class December17MiniAppBotRemarksTest extends TestCase
         }
 
         $telegram = (string) file_get_contents(app_path('Modules/Channels/Infrastructure/Telegram/SendTelegramWelcome.php'));
-        self::assertStringContainsString("config('portal.telegram.greeting.'.$locale)", $telegram);
+        self::assertStringContainsString('config(\'portal.telegram.greeting.\'.$locale)', $telegram);
         self::assertStringNotContainsString('$statusMessages[] = $this->notice($locale, \'video_unavailable\')', $telegram);
     }
 
