@@ -18,7 +18,10 @@ final class December17MiniAppBotRemarksTest extends TestCase
     public function test_profile_exposes_acquisition_source_and_persists_referral_detail(): void
     {
         $organization = $this->organization();
-        $client = Client::factory()->forOrganization($organization)->create(['lead_source' => null]);
+        $client = Client::factory()->forOrganization($organization)->create([
+            'lead_source' => null,
+            'language' => 'ru',
+        ]);
         $this->withSession(['client_portal.client_id' => $client->getKey()]);
 
         $this->get(route('portal.profile'))
