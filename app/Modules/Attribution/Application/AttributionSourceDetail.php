@@ -28,7 +28,7 @@ final readonly class AttributionSourceDetail
 
     public function supports(?string $source): bool
     {
-        return in_array(strtolower(trim($source ?? '')), ['friend', 'other'], true);
+        return in_array(strtolower(trim($source ?? '')), ['friend', 'referral', 'other'], true);
     }
 
     /** @return array{encrypted_source_detail: ?string, source_detail_key_version: ?int} */
@@ -36,7 +36,7 @@ final readonly class AttributionSourceDetail
     {
         $detail = $this->normalize($detail);
         if ($detail !== null && ! $this->supports($source)) {
-            throw ValidationException::withMessages(['source_detail' => 'Уточнение доступно для рекомендации знакомых или другого источника.']);
+            throw ValidationException::withMessages(['source_detail' => 'Уточнение доступно для рекомендации или другого источника.']);
         }
         $version = $detail === null ? null : $this->keyResolver->getCurrentKeyVersion($organizationId);
 

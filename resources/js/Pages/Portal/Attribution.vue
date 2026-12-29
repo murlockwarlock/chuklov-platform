@@ -16,14 +16,18 @@ const form = useForm<{ source: string; source_detail: string }>({ source: '', so
 
 const labels: Record<string, string> = {
     friend: 'attribution.friend',
+    referral: 'attribution.referral',
     social: 'attribution.social',
+    telegram_channel: 'attribution.telegramChannel',
+    instagram: 'attribution.instagram',
     search: 'attribution.search',
     partner: 'attribution.partner',
+    website: 'attribution.website',
     other: 'attribution.other',
 };
 
 function submit(): void {
-    if (! ['friend', 'other'].includes(form.source)) form.source_detail = '';
+    if (! ['friend', 'referral', 'other'].includes(form.source)) form.source_detail = '';
     form.post(props.portal.urls.attribution, { preserveScroll: true });
 }
 </script>
@@ -74,10 +78,10 @@ function submit(): void {
             >{{ form.errors.source }}</span>
           </label>
           <label
-            v-if="['friend', 'other'].includes(form.source)"
+            v-if="['friend', 'referral', 'other'].includes(form.source)"
             class="portal-field"
           >
-            <span class="portal-label">{{ t('attribution.detail') }}</span>
+            <span class="portal-label">{{ t(form.source === 'referral' ? 'attribution.referralDetail' : 'attribution.detail') }}</span>
             <textarea
               v-model="form.source_detail"
               class="portal-input"

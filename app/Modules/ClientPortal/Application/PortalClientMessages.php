@@ -209,6 +209,10 @@ final class PortalClientMessages
             'ru' => 'Часовой пояс указан слишком длинно.',
             'en' => 'The time zone is too long.',
         ],
+        'profile_birth_date_too_young' => [
+            'ru' => 'Клиенту должно быть не менее 14 лет.',
+            'en' => 'The client must be at least 14 years old.',
+        ],
         'consents_invalid' => [
             'ru' => 'Проверьте согласия с документами.',
             'en' => 'Check your document consents.',
@@ -336,6 +340,7 @@ final class PortalClientMessages
                 'email.max' => $this->message('profile_email_too_long'),
                 'phone.max' => $this->message('profile_phone_too_long'),
                 'timezone.max' => $this->message('profile_timezone_too_long'),
+                'birth_date.before_or_equal' => $this->message('profile_birth_date_too_young'),
             ],
             'onboarding' => [
                 'full_name.max' => $this->message('profile_name_too_long'),

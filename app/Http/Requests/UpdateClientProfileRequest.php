@@ -16,13 +16,15 @@ class UpdateClientProfileRequest extends FormRequest
     /** @return array<string, ValidationRule|array<mixed>|string> */
     public function rules(): array
     {
+        $maximumBirthDate = now()->subYears(14)->toDateString();
+
         return [
             'full_name' => ['sometimes', 'nullable', 'string', 'max:160'],
             'first_name' => ['sometimes', 'nullable', 'string', 'max:100'],
             'last_name' => ['sometimes', 'nullable', 'string', 'max:100'],
             'middle_name' => ['sometimes', 'nullable', 'string', 'max:100'],
             'gender' => ['sometimes', 'nullable', 'in:MALE,FEMALE'],
-            'birth_date' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'birth_date' => ['sometimes', 'nullable', 'date_format:Y-m-d', "before_or_equal:$maximumBirthDate"],
             'country' => ['sometimes', 'nullable', 'string', 'max:100'],
             'city' => ['sometimes', 'nullable', 'string', 'max:100'],
             'email' => ['sometimes', 'nullable', 'email', 'max:320'],

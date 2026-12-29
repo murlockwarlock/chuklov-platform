@@ -23,7 +23,10 @@ final class AcceptManualAttribution
         abort_unless((int) $client->organization_id === (int) $organization->getKey(), 404);
         $source = trim($source);
         $canonicalSource = strtolower($source);
-        $allowedSources = array_map('strtolower', config('attribution.manual_sources', []));
+        $allowedSources = array_map('strtolower', array_unique([
+            ...config('attribution.manual_sources', []),
+            ...config('attribution.portal_sources', []),
+        ]));
 
         if (! in_array($canonicalSource, $allowedSources, true)) {
             throw ValidationException::withMessages(['source' => 'Выберите источник из списка.']);

@@ -358,6 +358,8 @@ function cancelPayout(payout: Payout): void {
         :description="props.referrals.isPartner
           ? (canManagePartner ? null : t('referrals.partnerInactiveDescription'))
           : t('referrals.ordinaryDescription')"
+        :back-href="props.portal.urls.more"
+        :back-label="t('common.back')"
       />
 
       <template v-if="!props.referrals.isPartner">

@@ -33,6 +33,7 @@ final readonly class SaveBookingPersonalData
     /** @param array<string, mixed>|null $data */
     public function handle(Client $client, ?array $data): void
     {
+        $maximumBirthDate = now()->subYears(14)->toDateString();
         $current = $client->only(self::FIELDS);
         $current['birth_date'] = $client->birth_date?->toDateString();
         $data = array_intersect_key($data ?? [], array_flip(self::FIELDS));
@@ -49,7 +50,7 @@ final readonly class SaveBookingPersonalData
             'personal_data.last_name' => ['nullable', 'string', 'max:100'],
             'personal_data.middle_name' => ['nullable', 'string', 'max:100'],
             'personal_data.gender' => ['nullable', 'in:MALE,FEMALE'],
-            'personal_data.birth_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'personal_data.birth_date' => ['nullable', 'date_format:Y-m-d', "before_or_equal:$maximumBirthDate"],
             'personal_data.country' => ['nullable', 'string', 'max:100'],
             'personal_data.city' => ['nullable', 'string', 'max:100'],
             'personal_data.phone' => ['nullable', 'string', 'max:32'],
@@ -59,7 +60,7 @@ final readonly class SaveBookingPersonalData
             'string' => __('Проверьте поле «:attribute».'),
             'in' => __('Проверьте поле «:attribute».'),
             'date_format' => __('Проверьте поле «:attribute».'),
-            'before_or_equal' => __('Проверьте поле «:attribute».'),
+            'before_or_equal' => __('Клиенту должно быть не менее 14 лет.'),
             'email' => __('Проверьте поле «:attribute».'),
             'max' => __('Проверьте поле «:attribute».'),
         ], [

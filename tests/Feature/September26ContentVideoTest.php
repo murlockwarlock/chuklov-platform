@@ -128,7 +128,7 @@ final class September26ContentVideoTest extends TestCase
         app(AttachContentVideo::class)->handle($actor, $section, UploadedFile::fake()->createWithContent('fake.mp4', 'not video'));
     }
 
-    public function test_missing_welcome_video_shows_recovery_copy_and_logs_safe_diagnostics(): void
+    public function test_missing_welcome_video_sends_greeting_and_logs_safe_diagnostics(): void
     {
         $organization = Organization::factory()->create();
         app(OrganizationContext::class)->set($organization);
@@ -137,10 +137,7 @@ final class September26ContentVideoTest extends TestCase
         $bot->expects($this->never())->method('sendVideo');
         $bot->expects($this->once())->method('updateId')->willReturn(915205);
         $bot->expects($this->once())->method('sendMessage')->willReturnCallback(function (string $text, mixed ...$parameters): ?Message {
-            self::assertSame(
-                config('portal.telegram.greeting.ru')."\n\nВидео приветствия пока недоступно. Откройте приложение кнопкой ниже.",
-                $text,
-            );
+            self::assertSame(config('portal.telegram.greeting.ru'), $text);
             self::assertInstanceOf(InlineKeyboardMarkup::class, $parameters[11]);
             $keyboard = json_decode(json_encode($parameters[11], JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
             self::assertCount(1, $keyboard['inline_keyboard']);
