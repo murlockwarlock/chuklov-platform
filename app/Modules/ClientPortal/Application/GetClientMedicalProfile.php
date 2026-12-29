@@ -2,14 +2,20 @@
 
 namespace App\Modules\ClientPortal\Application;
 
+use App\Modules\Identity\Application\ListPublishedLegalDocuments;
 use App\Modules\Identity\Application\ResolvePatientClinicalClient;
-use App\Modules\MedicalProfiles\Application\MedicalComplaintCatalog;
+use App\Modules\Identity\Domain\Enums\ConsentSubject;
+use App\Modules\Identity\Domain\Models\Client;
+use App\Modules\Identity\Domain\Models\ClientConsent;
+use App\Modules\Identity\Domain\Models\LegalDocument;
 use App\Modules\MedicalProfiles\Application\MedicalProfileHistoryReader;
 use App\Modules\MedicalProfiles\Application\MedicalProfilePainReader;
 use App\Modules\MedicalProfiles\Application\MedicalProfileSnapshotHasher;
 use App\Modules\MedicalProfiles\Domain\Contracts\MedicalEncryptorInterface;
 use App\Modules\MedicalProfiles\Domain\Models\MedicalProfile;
 use App\Modules\MedicalProfiles\Domain\ValueObjects\EncryptedMedicalPayload;
+use App\Support\RichText\RichTextDocument;
+use Illuminate\Support\Collection;
 
 final readonly class GetClientMedicalProfile
 {
@@ -19,7 +25,7 @@ final readonly class GetClientMedicalProfile
         private MedicalProfileSnapshotHasher $snapshots,
         private MedicalProfilePainReader $painReader,
         private MedicalProfileHistoryReader $historyReader,
-        private MedicalComplaintCatalog $complaints,
+        private ListPublishedLegalDocuments $legalDocuments,
         private ResolvePatientClinicalClient $patients,
     ) {}
 
@@ -31,7 +37,26 @@ final readonly class GetClientMedicalProfile
             ->where('organization_id', $client->organization_id)
             ->where('client_id', $client->getKey())
             ->first();
-        $complaintOptions = $this->complaints->items((int) $client->organization_id);
+        $documents = $this->legalDocuments->handle($client->language);
+        $consents = $this->consents($client, $documents);
+        $legalDocuments = $documents->map(function (LegalDocument $document) use ($client, $consents): array {
+            $consent = $consents->get($document->getKey());
+            $subject = ConsentSubject::tryFrom($document->document_type);
+
+            return [
+                'id' => (int) $document->getKey(),
+                'documentType' => $document->document_type,
+                'title' => $subject?->label($this->locale($client->language)) ?? $document->purpose,
+                'content' => $document->content,
+                'contentHtml' => RichTextDocument::canonicalHtml($document->content),
+                'version' => $document->version,
+                'isRequired' => $subject?->isRequired() ?? false,
+                'accepted' => $consent instanceof ClientConsent
+                    && $consent->version === $document->version
+                    && $consent->granted,
+            ];
+        })->values()->all();
+        $missingLegalDocuments = $this->missingLegalDocuments($documents);
 
         if ($profile === null) {
             return [
@@ -49,7 +74,8 @@ final readonly class GetClientMedicalProfile
                 'legacyFields' => [],
                 'pains' => [],
                 'historyEntries' => [],
-                'complaintOptions' => $complaintOptions,
+                'legalDocuments' => $legalDocuments,
+                'legalConfigurationRequired' => $missingLegalDocuments,
             ];
         }
 
@@ -92,7 +118,8 @@ final readonly class GetClientMedicalProfile
                 'legacyFields' => [],
                 'pains' => [],
                 'historyEntries' => [],
-                'complaintOptions' => $complaintOptions,
+                'legalDocuments' => $legalDocuments,
+                'legalConfigurationRequired' => $missingLegalDocuments,
             ];
         }
 
@@ -122,7 +149,50 @@ final readonly class GetClientMedicalProfile
             ], fn (?string $value): bool => filled($value)),
             'pains' => array_map(static fn ($pain): array => $pain->toArray(), $this->painReader->forProfile($profile)),
             'historyEntries' => array_map(static fn ($entry): array => $entry->toArray(), $this->historyReader->forProfile($profile)),
-            'complaintOptions' => $complaintOptions,
+            'legalDocuments' => $legalDocuments,
+            'legalConfigurationRequired' => $missingLegalDocuments,
         ];
+    }
+
+    private function locale(?string $language): string
+    {
+        return str_starts_with(strtolower((string) $language), 'ru') ? 'ru' : 'en';
+    }
+
+    /** @param Collection<int, LegalDocument> $documents */
+    private function missingLegalDocuments(Collection $documents): array
+    {
+        $required = collect([
+            ConsentSubject::Privacy->value,
+            ConsentSubject::Offer->value,
+            ConsentSubject::MedicalDisclaimer->value,
+        ]);
+        $published = $documents
+            ->filter(static fn (LegalDocument $document): bool => ConsentSubject::tryFrom($document->document_type)?->isRequired() === true)
+            ->pluck('document_type');
+
+        return $required->diff($published)->values()->all();
+    }
+
+    /**
+     * @param  Collection<int, LegalDocument>  $documents
+     * @return Collection<int, ClientConsent>
+     */
+    private function consents(Client $client, Collection $documents): Collection
+    {
+        $documentIds = $documents->pluck('id')->all();
+
+        if ($documentIds === []) {
+            return collect();
+        }
+
+        return ClientConsent::query()
+            ->where('organization_id', $client->organization_id)
+            ->where('client_id', $client->getKey())
+            ->whereIn('legal_document_id', $documentIds)
+            ->latest('id')
+            ->get()
+            ->unique('legal_document_id')
+            ->keyBy('legal_document_id');
     }
 }

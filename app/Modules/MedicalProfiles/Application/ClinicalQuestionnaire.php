@@ -48,7 +48,7 @@ final class ClinicalQuestionnaire
      * @param  array<string, mixed>  $answers
      * @return array<string, mixed>
      */
-    public function validate(array $answers, bool $requireLegacyYears = true): array
+    public function validate(array $answers, bool $requireLegacyYears = true, bool $requireSymptomScores = false): array
     {
         $operationYearRules = ['nullable', 'integer', 'between:1900,'.now()->year];
         $injuryYearRules = ['nullable', 'integer', 'between:1900,'.now()->year];
@@ -58,9 +58,11 @@ final class ClinicalQuestionnaire
         }
 
         $validated = Validator::make(['answers' => $answers], [
-            'answers' => ['required', 'array:symptoms,pain_vas,no_chronic_conditions,had_operations,operation_year,had_injuries,injury_year'],
+            'answers' => ['required', 'array:symptoms,symptom_scores,pain_vas,no_chronic_conditions,had_operations,operation_year,had_injuries,injury_year'],
             'answers.symptoms' => ['present', 'array', 'max:9'],
             'answers.symptoms.*' => ['string', Rule::in(self::SYMPTOMS), 'distinct'],
+            'answers.symptom_scores' => ['sometimes', 'array:'.implode(',', self::SYMPTOMS)],
+            'answers.symptom_scores.*' => ['nullable', 'integer', 'between:0,10'],
             'answers.pain_vas' => ['present', 'nullable', 'integer', 'between:0,10'],
             'answers.no_chronic_conditions' => ['required', 'boolean'],
             'answers.had_operations' => ['required', 'boolean'],
@@ -76,6 +78,22 @@ final class ClinicalQuestionnaire
             $validated[$field] = isset($validated[$field]) ? (int) $validated[$field] : null;
         }
         $validated['symptoms'] = array_values($validated['symptoms']);
+        $scores = is_array($validated['symptom_scores'] ?? null) ? $validated['symptom_scores'] : [];
+        if ($requireSymptomScores) {
+            foreach ($validated['symptoms'] as $symptom) {
+                if (! array_key_exists($symptom, $scores) || $scores[$symptom] === null) {
+                    throw ValidationException::withMessages([
+                        'answers.symptom_scores.'.$symptom => 'Укажите оценку выбранной жалобы от 0 до 10.',
+                    ]);
+                }
+            }
+        }
+        $validated['symptom_scores'] = [];
+        foreach ($validated['symptoms'] as $symptom) {
+            if (array_key_exists($symptom, $scores)) {
+                $validated['symptom_scores'][$symptom] = $scores[$symptom] === null ? null : (int) $scores[$symptom];
+            }
+        }
 
         return $validated;
     }

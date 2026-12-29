@@ -581,11 +581,13 @@ final class ClientWorkspaceInfolist
                         TextEntry::make('operations')
                             ->label(__('Операции'))
                             ->state(fn (Client $record): ?string => self::medicalProfileField($record, 'operations'))
+                            ->visible(fn (Client $record): bool => ! self::hasStructuredHistory($record, 'operation'))
                             ->placeholder(__('Не указаны'))
                             ->wrap(),
                         TextEntry::make('injuries')
                             ->label(__('Травмы'))
                             ->state(fn (Client $record): ?string => self::medicalProfileField($record, 'injuries'))
+                            ->visible(fn (Client $record): bool => ! self::hasStructuredHistory($record, 'injury'))
                             ->placeholder(__('Не указаны'))
                             ->wrap(),
                         RepeatableEntry::make('structured_history_entries')
@@ -609,7 +611,8 @@ final class ClientWorkspaceInfolist
                         TextEntry::make('legacy_operations_injuries')
                             ->label(__('Историческая запись: операции и травмы'))
                             ->state(fn (Client $record): ?string => self::medicalProfileField($record, 'operationsInjuries'))
-                            ->visible(fn (Client $record): bool => self::medicalProfile($record)?->operationsInjuries !== null)
+                            ->visible(fn (Client $record): bool => self::medicalProfile($record)?->operationsInjuries !== null
+                                && ! self::hasAnyStructuredHistory($record))
                             ->placeholder(__('Нет исторической записи'))
                             ->columnSpanFull()
                             ->wrap(),
@@ -719,5 +722,16 @@ final class ClientWorkspaceInfolist
             'year' => (int) $entry->year,
             'description' => $entry->description,
         ], $profile->historyEntries);
+    }
+
+    private static function hasStructuredHistory(Client $record, string $type): bool
+    {
+        return collect(self::medicalProfile($record)?->historyEntries ?? [])
+            ->contains(static fn ($entry): bool => $entry->type === $type);
+    }
+
+    private static function hasAnyStructuredHistory(Client $record): bool
+    {
+        return self::hasStructuredHistory($record, 'operation') || self::hasStructuredHistory($record, 'injury');
     }
 }

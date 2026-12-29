@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
  * @property-read Client $client
  * @property-read Organization $organization
  * @property-read LegalDocument|null $legalDocument
+ * @property-read Client|null $recordedByClient
  * @property ConsentSubject $subject
  * @property bool $is_required
  * @property bool $granted
@@ -49,6 +50,12 @@ class ClientConsent extends Model
     public function recordedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'recorded_by_user_id');
+    }
+
+    /** @return BelongsTo<Client, $this> */
+    public function recordedByClient(): BelongsTo
+    {
+        return $this->belongsTo(Client::class, 'recorded_by_client_id');
     }
 
     protected static function newFactory(): ClientConsentFactory

@@ -13,6 +13,11 @@ type LegalDocument = {
     version: string;
     isRequired: boolean;
 };
+type RequiredConsentGroup = {
+    key: string;
+    documentTypes: string[];
+    label: string;
+};
 
 const props = defineProps<{
     documents: LegalDocument[];
@@ -20,18 +25,26 @@ const props = defineProps<{
     marketingValue: boolean;
     showMarketing: boolean;
     groupRequiredAcceptance?: boolean;
+    requiredGroups?: RequiredConsentGroup[];
     requiredAcceptanceError?: string;
 }>();
 
 const emit = defineEmits<{
     change: [id: number, granted: boolean];
     'required-change': [granted: boolean];
+    'required-group-change': [key: string, granted: boolean];
     'update:marketingValue': [granted: boolean];
 }>();
 
 const { t } = usePortalLocale();
 const openDocumentId = ref<number | null>(null);
 const requiredDocuments = computed(() => props.documents.filter((item) => item.isRequired));
+const requiredGroups = computed(() => (props.requiredGroups ?? []).map((group) => ({
+    ...group,
+    documents: requiredDocuments.value.filter((document) => group.documentTypes.includes(document.documentType)),
+})).filter((group) => group.documents.length > 0));
+const groupedRequiredDocumentIds = computed(() => new Set(requiredGroups.value.flatMap((group) => group.documents.map((document) => document.id))));
+const ungroupedRequiredDocuments = computed(() => requiredDocuments.value.filter((document) => !groupedRequiredDocumentIds.value.has(document.id)));
 const marketingDocument = computed(() => props.documents.find((item) => item.documentType === 'marketing') ?? null);
 const openDocument = computed(() => props.documents.find((item) => item.id === openDocumentId.value) ?? null);
 
@@ -64,7 +77,54 @@ function closeDocument(): void {
       role="list"
       :aria-label="t('profile.legal')"
     >
-      <template v-if="props.groupRequiredAcceptance && requiredDocuments.length > 0">
+      <template v-if="props.groupRequiredAcceptance && requiredGroups.length > 0">
+        <article
+          v-for="group in requiredGroups"
+          :key="group.key"
+          class="portal-legal-document-row"
+          role="listitem"
+        >
+          <div class="portal-legal-document-links">
+            <button
+              v-for="document in group.documents"
+              :key="document.id"
+              type="button"
+              class="portal-link portal-link--button"
+              @click.prevent.stop="openDocumentLink(document)"
+            >
+              {{ document.title }}
+            </button>
+          </div>
+          <label class="portal-confirm">
+            <input
+              type="checkbox"
+              class="portal-checkbox"
+              :checked="group.documents.every((document) => props.values[document.id] === true)"
+              :aria-invalid="props.requiredAcceptanceError ? 'true' : undefined"
+              @change="emit('required-group-change', group.key, ($event.target as HTMLInputElement).checked)"
+            >
+            <span>{{ group.label }}</span>
+          </label>
+        </article>
+        <article
+          v-for="document in ungroupedRequiredDocuments"
+          :key="document.id"
+          class="portal-legal-document-row"
+          role="listitem"
+        >
+          <label class="portal-confirm">
+            <input
+              type="checkbox"
+              class="portal-checkbox"
+              :checked="props.values[document.id] === true"
+              :aria-invalid="props.requiredAcceptanceError ? 'true' : undefined"
+              @change="emit('change', document.id, ($event.target as HTMLInputElement).checked)"
+            >
+            <span>{{ document.title }}</span>
+          </label>
+        </article>
+      </template>
+      <template v-else-if="props.groupRequiredAcceptance && requiredDocuments.length > 0">
         <div
           class="portal-legal-document-links"
           role="listitem"
