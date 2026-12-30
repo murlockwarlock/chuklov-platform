@@ -347,7 +347,7 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
                 'condition_type' => 'test_35_direction',
                 'source_test_key' => 'medical_test_035',
                 'source_scope_key' => null,
-                'target_test_key' => 'medical_test_038',
+                'target_test_key' => 'medical_test_031',
                 'direction_key' => 'energetic',
                 'tag_ids' => [],
                 'violation_type_key' => null,
