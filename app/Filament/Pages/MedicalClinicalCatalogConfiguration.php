@@ -40,6 +40,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -94,6 +95,12 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
 
     public function mount(): void
     {
+        $this->refreshCatalog();
+    }
+
+    /** @param array<string, mixed>|null $draftState */
+    private function refreshCatalog(?array $draftState = null): void
+    {
         $organizationId = app(OrganizationContext::class)->id();
         $catalog = app(MedicalClinicalCatalog::class);
         $this->causeOptions = $catalog->allCauseOptions($organizationId);
@@ -147,15 +154,152 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             ])->all();
         $selected = collect($tests)->first(fn (array $test): bool => ($test['key'] ?? null) === $this->selectedTestKey);
         $selected ??= $tests[0] ?? null;
-        $this->selectedTestKey = is_array($selected) ? (string) ($selected['key'] ?? '') : null;
-        $this->form->fill([
+        $catalogState = $this->applyCatalogDraft([
             'tests' => $tests,
-            'selected_test_key' => $this->selectedTestKey,
+            'selected_test_key' => is_array($selected) ? (string) ($selected['key'] ?? '') : null,
             'selected_test' => $selected,
             'causes' => $causes,
             'problem_tags' => $problemTags,
             'complaints' => $complaints,
-        ]);
+        ], $draftState);
+        $this->selectedTestKey = filled($catalogState['selected_test_key'] ?? null)
+            ? (string) $catalogState['selected_test_key']
+            : null;
+        $this->form->fill($catalogState);
+    }
+
+    public function toggleArchivedCauses(): void
+    {
+        abort_unless(self::canAccess(), 403);
+        $draftState = $this->formStateForRefresh();
+        $this->showArchivedCauses = ! $this->showArchivedCauses;
+        $this->refreshCatalog($draftState);
+    }
+
+    public function toggleArchivedProblemTags(): void
+    {
+        abort_unless(self::canAccess(), 403);
+        $draftState = $this->formStateForRefresh();
+        $this->showArchivedProblemTags = ! $this->showArchivedProblemTags;
+        $this->refreshCatalog($draftState);
+    }
+
+    /** @param array<string, mixed> $catalogState
+     *  @param array<string, mixed>|null $draftState
+     *  @return array<string, mixed>
+     */
+    private function applyCatalogDraft(array $catalogState, ?array $draftState): array
+    {
+        if ($draftState === null) {
+            return $catalogState;
+        }
+
+        foreach (['tests', 'selected_test_key', 'selected_test', 'complaints'] as $key) {
+            if (array_key_exists($key, $draftState)) {
+                $catalogState[$key] = $draftState[$key];
+            }
+        }
+
+        $catalogState['causes'] = self::mergeDirectoryRows(
+            is_array($draftState['causes'] ?? null) ? $draftState['causes'] : [],
+            is_array($catalogState['causes'] ?? null) ? $catalogState['causes'] : [],
+            $this->showArchivedCauses,
+        );
+        $catalogState['problem_tags'] = self::mergeDirectoryRows(
+            is_array($draftState['problem_tags'] ?? null) ? $draftState['problem_tags'] : [],
+            is_array($catalogState['problem_tags'] ?? null) ? $catalogState['problem_tags'] : [],
+            $this->showArchivedProblemTags,
+        );
+
+        return $catalogState;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function formStateForRefresh(): ?array
+    {
+        $rawState = $this->form->getRawState();
+        $state = $rawState instanceof Arrayable ? $rawState->toArray() : $rawState;
+        return is_array($state) ? $state : null;
+    }
+
+    /** @param array<int|string, mixed> $draftRows
+     *  @param array<int|string, mixed> $currentRows
+     *  @return list<array<string, mixed>>
+     */
+    private static function mergeDirectoryRows(array $draftRows, array $currentRows, bool $includeInactive): array
+    {
+        $draftById = [];
+        $draftNewRows = [];
+        $draftNewByKey = [];
+        $draftNewByFingerprint = [];
+
+        foreach ($draftRows as $key => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            if (filled($row['id'] ?? null)) {
+                $draftById[(string) $row['id']] = $row;
+                continue;
+            }
+
+            $draftIndex = count($draftNewRows);
+            $draftNewRows[] = $row;
+            $draftNewByKey[(string) $key] = $draftIndex;
+            $draftNewByFingerprint[self::directoryRowFingerprint($row)] ??= $draftIndex;
+        }
+
+        $result = [];
+        $seenIds = [];
+        $matchedNewRows = [];
+        $currentNewIndex = 0;
+
+        foreach ($currentRows as $key => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            if (filled($row['id'] ?? null)) {
+                $id = (string) $row['id'];
+                $result[] = array_replace($row, $draftById[$id] ?? []);
+                $seenIds[$id] = true;
+                continue;
+            }
+
+            $fingerprint = self::directoryRowFingerprint($row);
+            $draftIndex = $draftNewByKey[(string) $key]
+                ?? $draftNewByFingerprint[$fingerprint]
+                ?? (isset($draftNewRows[$currentNewIndex]) ? $currentNewIndex : null);
+            $currentNewIndex++;
+            if (is_int($draftIndex) && isset($draftNewRows[$draftIndex])) {
+                $result[] = array_replace($row, $draftNewRows[$draftIndex]);
+                $matchedNewRows[$draftIndex] = true;
+            } else {
+                $result[] = $row;
+            }
+        }
+
+        foreach ($draftById as $id => $row) {
+            if (isset($seenIds[$id])) {
+                continue;
+            }
+            if ($includeInactive || (bool) ($row['is_active'] ?? true)) {
+                $result[] = $row;
+            }
+        }
+
+        foreach ($draftNewRows as $index => $row) {
+            if (! isset($matchedNewRows[$index])) {
+                $result[] = $row;
+            }
+        }
+
+        return array_values($result);
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function directoryRowFingerprint(array $row): string
+    {
+        return json_encode($row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: serialize($row);
     }
 
     public function form(Schema $schema): Schema
@@ -949,19 +1093,13 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 ->icon(fn (): string => $this->showArchivedCauses ? 'heroicon-o-eye-slash' : 'heroicon-o-archive-box')
                 ->color('gray')
                 ->authorize(fn (): bool => self::canAccess())
-                ->action(function (): void {
-                    $this->showArchivedCauses = ! $this->showArchivedCauses;
-                    $this->mount();
-                }),
+                ->action('toggleArchivedCauses'),
             Action::make('toggleArchivedProblemTags')
                 ->label(fn (): string => $this->showArchivedProblemTags ? __('Скрыть отключённые категории') : __('Показать отключённые категории'))
                 ->icon(fn (): string => $this->showArchivedProblemTags ? 'heroicon-o-eye-slash' : 'heroicon-o-archive-box')
                 ->color('gray')
                 ->authorize(fn (): bool => self::canAccess())
-                ->action(function (): void {
-                    $this->showArchivedProblemTags = ! $this->showArchivedProblemTags;
-                    $this->mount();
-                }),
+                ->action('toggleArchivedProblemTags'),
             Action::make('downloadProblemTagsTemplate')
                 ->label(__('Скачать шаблон категорий'))
                 ->icon('heroicon-o-arrow-down-tray')

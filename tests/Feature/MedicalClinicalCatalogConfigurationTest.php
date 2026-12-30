@@ -13,6 +13,7 @@ use App\Modules\Sessions\Application\ImportMedicalClinicalCatalogCsv;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalStage1BCatalogPreset;
 use App\Modules\Sessions\Application\SaveMedicalClinicalCatalog;
+use App\Modules\Sessions\Domain\Enums\MedicalTestType;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalTestCauseLink;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
@@ -24,6 +25,7 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 final class MedicalClinicalCatalogConfigurationTest extends TestCase
@@ -792,8 +794,11 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         $component = Livewire::actingAs($admin)->test(MedicalClinicalCatalogConfiguration::class);
         self::assertFalse(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для восстановления'));
 
-        $component->callAction('toggleArchivedCauses');
+        $component->call('toggleArchivedCauses');
         self::assertTrue(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для восстановления'));
+
+        $component->call('toggleArchivedCauses');
+        self::assertFalse(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для восстановления'));
 
         $component->fillForm([
             'causes' => [[
@@ -805,6 +810,90 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         ])->call('save')->assertNotified('Каталог сохранён');
 
         self::assertTrue(MedicalCauseDefinition::query()->where('organization_id', $organization->getKey())->where('name', 'Архивная причина для восстановления')->value('is_active'));
+    }
+
+    public function test_archived_directory_toggles_preserve_unsaved_rows_until_save(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        MedicalCauseDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Архивная причина для черновика',
+            'is_active' => false,
+            'sort_order' => 1,
+        ]);
+        MedicalProblemTag::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Архивная категория для черновика',
+            'is_active' => false,
+            'sort_order' => 1,
+        ]);
+        $this->resolveFilamentContext($admin, $organization);
+
+        $component = Livewire::actingAs($admin)->test(MedicalClinicalCatalogConfiguration::class)
+            ->fillForm([
+                'causes' => [[
+                    'id' => null,
+                    'name' => 'Несохранённая причина',
+                    'group_name' => 'QA',
+                    'synonyms' => null,
+                    'tooltip' => null,
+                    'moderation_status' => MedicalCauseDefinition::MODERATION_ACTIVE,
+                    'is_active' => true,
+                    'sort_order' => 99,
+                ]],
+                'problem_tags' => [[
+                    'id' => null,
+                    'name' => 'Несохранённая категория',
+                    'group_name' => 'QA',
+                    'is_global' => false,
+                    'direction_key' => null,
+                    'is_active' => true,
+                    'sort_order' => 99,
+                ]],
+            ]);
+
+        $component->call('toggleArchivedCauses');
+        self::assertTrue(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Несохранённая причина'));
+        self::assertTrue(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для черновика'));
+
+        $component->call('toggleArchivedProblemTags');
+        self::assertTrue(collect($component->instance()->data['problem_tags'] ?? [])->contains('name', 'Несохранённая категория'));
+        self::assertTrue(collect($component->instance()->data['problem_tags'] ?? [])->contains('name', 'Архивная категория для черновика'));
+
+        $component->call('toggleArchivedCauses');
+        self::assertTrue(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Несохранённая причина'));
+        self::assertFalse(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для черновика'));
+
+        $component->call('save')->assertNotified('Каталог сохранён');
+
+        self::assertTrue(MedicalCauseDefinition::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('name', 'Несохранённая причина')
+            ->where('is_active', true)
+            ->exists());
+        self::assertTrue(MedicalProblemTag::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('name', 'Несохранённая категория')
+            ->where('is_active', true)
+            ->exists());
+    }
+
+    public function test_staff_cannot_invoke_archived_directory_toggles(): void
+    {
+        [$organization] = $this->fixture();
+        $staff = User::factory()->forOrganization($organization, OrganizationRole::Staff)->create();
+        $this->resolveFilamentContext($staff, $organization);
+        self::assertSame(OrganizationRole::Staff, $staff->membershipFor($organization)?->role);
+        self::assertFalse(MedicalClinicalCatalogConfiguration::canAccess());
+
+        foreach (['toggleArchivedCauses', 'toggleArchivedProblemTags'] as $method) {
+            try {
+                (new MedicalClinicalCatalogConfiguration)->{$method}();
+                self::fail('Staff must not invoke '.$method.'.');
+            } catch (HttpException $exception) {
+                self::assertSame(403, $exception->getStatusCode());
+            }
+        }
     }
 
     public function test_manager_can_import_the_same_catalog_contract_from_xlsx(): void
@@ -873,6 +962,7 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
             'organization_id' => $organization->getKey(),
             'key' => 'medical_test_099',
             'name' => 'Проверка диапазона',
+            'test_type' => MedicalTestType::T1->value,
             'catalog_config' => ['rows' => [['key' => 'range_row', 'label' => 'Диапазон']]],
             'is_active' => true,
             'sort_order' => 1,
@@ -899,7 +989,7 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
             );
             self::fail('An invalid late binding must fail the complete import.');
         } catch (ValidationException $exception) {
-            $message = implode(' ', $exception->errors()['file'] ?? []);
+            $message = collect($exception->errors())->flatten()->implode(' ');
             self::assertStringContainsString('Строка 3', $message);
             self::assertStringContainsString('missing_row', $message);
         }

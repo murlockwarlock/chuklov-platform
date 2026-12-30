@@ -11,11 +11,14 @@ use App\Filament\Resources\Specialists\Tables\SpecialistsTable;
 use App\Filament\Support\CrmEntityLinks;
 use App\Filament\Support\LocalizedResource;
 use App\Filament\Support\TimezoneOptions;
+use App\Models\User;
 use App\Modules\Identity\Application\ProfileReferenceData;
 use App\Modules\Identity\Application\VerifiedChannelIdentity;
 use App\Modules\Identity\Domain\Enums\ChannelIdentityStatus;
 use App\Modules\Identity\Domain\Models\OrganizationChannelIdentity;
+use App\Modules\Organizations\Application\OrganizationAuthorizer;
 use App\Modules\Organizations\Application\OrganizationContext;
+use App\Modules\Organizations\Domain\Enums\OrganizationPermission;
 use App\Modules\Specialists\Application\SpecialistImageUrlResolver;
 use App\Modules\Specialists\Domain\Models\Specialist;
 use App\Modules\Specialists\Domain\ValueObjects\SpecialistExperience;
@@ -27,6 +30,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use LogicException;
 
 class SpecialistResource extends LocalizedResource
 {
@@ -93,22 +97,27 @@ class SpecialistResource extends LocalizedResource
                             ->placeholder(__('Не указан')),
                         TextEntry::make('phone')
                             ->label(__('Телефон'))
-                            ->placeholder(__('Не указан')),
+                            ->placeholder(__('Не указан'))
+                            ->visible(fn (): bool => self::canManageInternalContacts()),
                         TextEntry::make('email')
                             ->label(__('Email'))
-                            ->placeholder(__('Не указан')),
+                            ->placeholder(__('Не указан'))
+                            ->visible(fn (): bool => self::canManageInternalContacts()),
                         TextEntry::make('telegram')
                             ->label(__('Telegram'))
-                            ->placeholder(__('Не указан')),
+                            ->placeholder(__('Не указан'))
+                            ->visible(fn (): bool => self::canManageInternalContacts()),
                         TextEntry::make('instagram')
                             ->label(__('Instagram'))
-                            ->placeholder(__('Не указан')),
+                            ->placeholder(__('Не указан'))
+                            ->visible(fn (): bool => self::canManageInternalContacts()),
                         TextEntry::make('id')
                             ->label(__('Служебный Telegram'))
                             ->formatStateUsing(fn (Specialist $record): string => self::telegramStatusLabel($record))
                             ->url(fn (Specialist $record): ?string => ($username = self::verifiedTelegramUsername($record)) === null
                                 ? null
-                                : 'https://t.me/'.$username),
+                                : 'https://t.me/'.$username)
+                            ->visible(fn (): bool => self::canManageInternalContacts()),
                         TextEntry::make('timezone')
                             ->label(__('Часовой пояс специалиста'))
                             ->formatStateUsing(fn (?string $state): string => self::timezoneLabel($state)),
@@ -135,7 +144,8 @@ class SpecialistResource extends LocalizedResource
                                 : (CrmEntityLinks::specialistUrl($record) === null ? null : 'primary')),
                         TextEntry::make('staffUser.email')
                             ->label(__('Email сотрудника'))
-                            ->placeholder(__('Не указан')),
+                            ->placeholder(__('Не указан'))
+                            ->visible(fn (): bool => self::canManageInternalContacts()),
                         TextEntry::make('notifications_enabled')
                             ->label(__('Уведомления специалисту'))
                             ->formatStateUsing(fn (bool $state): string => $state ? __('Включены') : __('Выключены')),
@@ -166,6 +176,24 @@ class SpecialistResource extends LocalizedResource
             ->where('organization_id', app(OrganizationContext::class)->id())
             ->with(['staffUser', 'telegramNotificationIdentity'])
             ->withCount(['workingHours', 'specialistServiceAssignments', 'bookings']);
+    }
+
+    private static function canManageInternalContacts(): bool
+    {
+        $actor = auth()->user();
+        if (! $actor instanceof User) {
+            return false;
+        }
+
+        try {
+            return app(OrganizationAuthorizer::class)->allows(
+                $actor,
+                app(OrganizationContext::class)->organization(),
+                OrganizationPermission::ManageSpecialists,
+            );
+        } catch (LogicException) {
+            return false;
+        }
     }
 
     private static function timezoneLabel(?string $timezone, string $fallback = 'Часовой пояс организации'): string
