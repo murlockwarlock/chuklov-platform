@@ -28,7 +28,7 @@ class AttributionController extends Controller
 
         return Inertia::render('Portal/Attribution', [
             'needsManualSource' => true,
-            'sources' => config('attribution.manual_sources', []),
+            'sources' => config('attribution.portal_sources', config('attribution.manual_sources', [])),
         ]);
     }
 
@@ -45,6 +45,7 @@ class AttributionController extends Controller
 
         $accept->handle($client, (string) $request->validated('source'), $request->validated('source_detail'));
 
-        return to_route('portal.home');
+        return to_route($request->validated('return_to') === 'profile' ? 'portal.profile' : 'portal.home')
+            ->with('attribution_saved', true);
     }
 }

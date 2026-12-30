@@ -292,6 +292,10 @@ export async function ensureCrmQaAuthenticated(page, options = {}) {
 
 export async function withCrmQaAuthentication(page, action, options = {}) {
     const retries = options.retries ?? 1;
+    if (options.mutating === true && typeof options.isCompleted !== 'function') {
+        throw new StagingQaAuthenticationError('CRM QA mutating steps require an idempotent completion check');
+    }
+
     await ensureCrmQaAuthenticated(page, options);
     try {
         const result = await action();
@@ -308,7 +312,285 @@ export async function withCrmQaAuthentication(page, action, options = {}) {
         if (retries < 1) {
             throw error;
         }
+
+        if (typeof options.isCompleted === 'function' && await options.isCompleted()) {
+            return typeof options.resultAfterCompletion === 'function'
+                ? options.resultAfterCompletion()
+                : { completed: true };
+        }
+
         await ensureCrmQaAuthenticated(page, options);
+        const resume = options.resume ?? action;
+        return resume();
+    }
+}
+
+export function loadPortalQaConfig(privateDirectory = defaultPrivateDirectory, injectedConfig = null) {
+    if (injectedConfig && typeof injectedConfig === 'object') {
+        const origin = new URL(injectedConfig.origin).origin;
+        const clientId = Number(injectedConfig.clientId);
+        if (! Number.isInteger(clientId) || clientId < 1) {
+            throw new StagingQaAuthenticationError('configured Portal QA client is invalid');
+        }
+
+        return {
+            origin,
+            clientId,
+            statePath: typeof injectedConfig.statePath === 'string' ? injectedConfig.statePath : null,
+        };
+    }
+
+    const profile = readJson(privateFile(privateDirectory, 'profile.json'));
+    if (! profile.portal_client_id || ! profile.portal_browser_state_file) {
+        throw new StagingQaAuthenticationError('configured Portal QA profile is incomplete');
+    }
+
+    const clientId = Number(profile.portal_client_id);
+    if (! Number.isInteger(clientId) || clientId < 1) {
+        throw new StagingQaAuthenticationError('configured Portal QA client is invalid');
+    }
+
+    return {
+        origin: new URL(profile.origin).origin,
+        clientId,
+        statePath: privateFile(privateDirectory, profile.portal_browser_state_file),
+    };
+}
+
+function portalTargetUrl(origin, target) {
+    const resolved = new URL(target, origin);
+    if (resolved.origin !== origin) {
+        throw new StagingQaAuthenticationError('Portal QA target must stay on the configured staging origin');
+    }
+
+    return resolved.toString();
+}
+
+export async function isPortalLoginPage(page) {
+    if (await page.locator('#portal-email:visible').count() > 0) {
+        return true;
+    }
+
+    try {
+        const pathname = new URL(page.url()).pathname;
+        if (pathname.startsWith('/portal/') && pathname !== '/portal/services') {
+            const navigation = page.locator('.portal-bottom-nav:visible').first();
+            const emailInput = page.locator('#portal-email:visible').first();
+            const codeInput = page.locator('#portal-email-code:visible').first();
+
+            try {
+                await Promise.race([
+                    navigation.waitFor({ state: 'visible', timeout: 10000 }),
+                    emailInput.waitFor({ state: 'visible', timeout: 10000 }),
+                    codeInput.waitFor({ state: 'visible', timeout: 10000 }),
+                ]);
+            } catch {}
+
+            if (await emailInput.count() > 0 || await codeInput.count() > 0) {
+                return true;
+            }
+
+            return await page.locator('.portal-bottom-nav:visible').count() === 0;
+        }
+        return pathname === '/' && await page.locator('.portal-bottom-nav:visible').count() === 0;
+    } catch {
+        return false;
+    }
+}
+
+export async function savePortalQaBrowserState(page, statePath) {
+    await page.context().storageState({ path: statePath });
+    fs.chmodSync(statePath, 0o600);
+}
+
+async function portalCodeInput(page, timeout) {
+    const input = page.locator('#portal-email-code:visible').first();
+
+    try {
+        await input.waitFor({ state: 'visible', timeout });
+    } catch {
+        throw new StagingQaAuthenticationError('Portal QA email code input did not appear');
+    }
+
+    return input;
+}
+
+function assertMailpitTransport(transport) {
+    if (! transport || typeof transport.listMessageIds !== 'function' || typeof transport.readCode !== 'function') {
+        throw new StagingQaAuthenticationError('Portal QA Mailpit transport is not configured');
+    }
+}
+
+async function completePortalEmailAuthentication(page, options = {}) {
+    const timeout = options.timeout ?? 30000;
+    const email = options.email;
+    const resolveIdentityId = options.resolveIdentityId;
+    const mailpit = options.mailpit;
+    assertMailpitTransport(mailpit);
+
+    if (typeof resolveIdentityId !== 'function') {
+        throw new StagingQaAuthenticationError('Portal QA identity resolver is required');
+    }
+
+    if (typeof email !== 'string' || email.trim() === '') {
+        throw new StagingQaAuthenticationError('Portal QA email identity is not configured');
+    }
+
+    const existingIdentityId = await resolveIdentityId(email);
+    if (options.allowNewIdentity === true) {
+        if (existingIdentityId !== null && existingIdentityId !== undefined) {
+            throw new StagingQaAuthenticationError('Portal QA provisioning email already has an identity');
+        }
+    } else if (Number(existingIdentityId) !== Number(options.expectedClientId)) {
+        throw new StagingQaAuthenticationError('Portal QA email resolved to an unexpected configured identity');
+    }
+
+    const existingIds = new Set(await mailpit.listMessageIds());
+    await page.goto(options.origin, { waitUntil: 'domcontentloaded', timeout });
+    const emailInput = page.locator('#portal-email:visible').first();
+    await emailInput.waitFor({ state: 'visible', timeout });
+    await emailInput.fill(email);
+
+    const requestResponse = page.waitForResponse((response) => response.request().method() === 'POST'
+        && new URL(response.url()).pathname === '/portal/auth/email/request', { timeout });
+    await page.locator('form').filter({ has: page.locator('#portal-email') }).locator('button[type="submit"]').click();
+    const requested = await requestResponse;
+    if (requested.status() >= 400) {
+        throw new StagingQaAuthenticationError(`Portal QA email code request failed: HTTP ${requested.status()}`);
+    }
+
+    const codeInput = await portalCodeInput(page, timeout);
+    const message = await mailpit.readCode({ email, excludedIds: existingIds });
+    if (! message || typeof message.code !== 'string' || ! /^\d{6}$/.test(message.code)) {
+        throw new StagingQaAuthenticationError('Portal QA Mailpit returned an invalid verification code');
+    }
+
+    await codeInput.fill(message.code);
+    const verifyResponse = page.waitForResponse((response) => response.request().method() === 'POST'
+        && new URL(response.url()).pathname === '/portal/auth/email/verify', { timeout });
+    await page.locator('form').filter({ has: page.locator('#portal-email-code') }).locator('button[type="submit"]').click();
+    const verified = await verifyResponse;
+    if (verified.status() >= 400) {
+        throw new StagingQaAuthenticationError(`Portal QA email verification failed: HTTP ${verified.status()}`);
+    }
+
+    await page.locator('#portal-email').waitFor({ state: 'detached', timeout });
+    await page.locator('.portal-bottom-nav:visible').waitFor({ state: 'visible', timeout });
+    const identityId = await resolveIdentityId(email);
+    if (! Number.isInteger(Number(identityId)) || Number(identityId) < 1) {
+        throw new StagingQaAuthenticationError('Portal QA email verification did not resolve a client identity');
+    }
+    if (options.allowNewIdentity !== true && Number(identityId) !== Number(options.expectedClientId)) {
+        throw new StagingQaAuthenticationError('Portal QA email resolved to an unexpected client identity');
+    }
+
+    if (typeof options.confirmIdentity === 'function') {
+        await options.confirmIdentity({ page, clientId: Number(identityId) });
+    }
+
+    if (options.saveState !== false) {
+        if (! options.statePath) {
+            throw new StagingQaAuthenticationError('Portal QA browser state path is not configured');
+        }
+        await savePortalQaBrowserState(page, options.statePath);
+    }
+
+    return { reauthenticated: true, origin: options.origin, clientId: Number(identityId) };
+}
+
+export async function authenticatePortalQa(page, options = {}) {
+    const config = loadPortalQaConfig(options.privateDirectory ?? defaultPrivateDirectory, options.config ?? null);
+    const resolveEmail = options.resolveEmail;
+    if (typeof resolveEmail !== 'function') {
+        throw new StagingQaAuthenticationError('Portal QA email resolver is required');
+    }
+
+    const email = await resolveEmail(config.clientId);
+
+    return completePortalEmailAuthentication(page, {
+        ...options,
+        origin: config.origin,
+        email,
+        expectedClientId: config.clientId,
+        statePath: config.statePath,
+    });
+}
+
+export async function provisionPortalQa(page, options = {}) {
+    const config = loadPortalQaConfig(options.privateDirectory ?? defaultPrivateDirectory, options.config ?? null);
+    const email = options.email;
+    if (typeof email !== 'string' || email.trim() === '') {
+        throw new StagingQaAuthenticationError('Portal QA provisioning email is required');
+    }
+    if (typeof options.qaEmailDomain === 'string'
+        && email.toLowerCase().split('@').at(-1) !== options.qaEmailDomain.toLowerCase()) {
+        throw new StagingQaAuthenticationError('Portal QA provisioning email is outside the configured QA domain');
+    }
+
+    const result = await completePortalEmailAuthentication(page, {
+        ...options,
+        origin: config.origin,
+        email,
+        allowNewIdentity: true,
+        statePath: options.statePath ?? config.statePath,
+    });
+
+    return { provisioned: true, ...result };
+}
+
+export async function ensurePortalQaAuthenticated(page, options = {}) {
+    const config = loadPortalQaConfig(options.privateDirectory ?? defaultPrivateDirectory, options.config ?? null);
+    const target = options.targetUrl === undefined ? undefined : portalTargetUrl(config.origin, options.targetUrl);
+
+    if (target && page.url() !== target && !(await isPortalLoginPage(page))) {
+        await page.goto(target, { waitUntil: 'commit', timeout: options.timeout ?? 30000 });
+    }
+
+    if (! (await isPortalLoginPage(page))) {
+        return { reauthenticated: false, origin: config.origin, clientId: config.clientId };
+    }
+
+    const result = await authenticatePortalQa(page, options);
+    if (target) {
+        await page.goto(target, { waitUntil: 'commit', timeout: options.timeout ?? 30000 });
+        if (await isPortalLoginPage(page)) {
+            throw new StagingQaAuthenticationError('Portal QA target still requires authentication after re-authentication');
+        }
+    }
+
+    return result;
+}
+
+export async function withPortalQaAuthentication(page, action, options = {}) {
+    const retries = options.retries ?? 1;
+    if (options.mutating === true && typeof options.isCompleted !== 'function') {
+        throw new StagingQaAuthenticationError('Portal QA mutating steps require an idempotent completion check');
+    }
+
+    await ensurePortalQaAuthenticated(page, options);
+    try {
+        const result = await action();
+        if (await isPortalLoginPage(page)) {
+            throw new StagingQaAuthenticationError('Portal QA session expired during the step');
+        }
+
+        return result;
+    } catch (error) {
+        const loginPage = await isPortalLoginPage(page);
+        if (!(error instanceof StagingQaAuthenticationError) && !loginPage) {
+            throw error;
+        }
+        if (retries < 1) {
+            throw error;
+        }
+
+        if (typeof options.isCompleted === 'function' && await options.isCompleted()) {
+            return typeof options.resultAfterCompletion === 'function'
+                ? options.resultAfterCompletion()
+                : { completed: true };
+        }
+
+        await ensurePortalQaAuthenticated(page, options);
         const resume = options.resume ?? action;
         return resume();
     }

@@ -12,6 +12,7 @@ use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Organizations\Domain\Models\OrganizationFeatureFlag;
 use App\Modules\Services\Domain\Enums\CatalogItemType;
 use App\Modules\Services\Domain\Enums\ServicePaymentRequirement;
+use App\Modules\Services\Application\ServiceSnapshotHasher;
 use App\Modules\Services\Domain\Models\Service;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
@@ -166,6 +167,41 @@ final class ServiceCatalogFormTest extends TestCase
         self::assertInstanceOf(SchemaImage::class, $preview);
         self::assertSame($image, $preview->getUrl());
         self::assertSame($service->name, $preview->getAlt());
+    }
+
+    public function test_service_edit_refreshes_snapshot_after_save_but_rejects_stale_tab(): void
+    {
+        [$organization] = $this->fixture();
+        $service = Service::factory()->forOrganization($organization)->create();
+
+        $sameTab = Testable::create(EditService::class, ['record' => $service->getRouteKey()]);
+        $sameTab
+            ->set('data.name', 'Услуга после первого сохранения')
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->set('data.name', 'Услуга после повторного сохранения')
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        self::assertSame('Услуга после повторного сохранения', $service->refresh()->name);
+        self::assertSame(
+            app(ServiceSnapshotHasher::class)->forService($service),
+            $sameTab->get('data.expected_snapshot'),
+        );
+
+        $firstTab = Testable::create(EditService::class, ['record' => $service->getRouteKey()]);
+        $staleTab = Testable::create(EditService::class, ['record' => $service->getRouteKey()]);
+
+        $firstTab
+            ->set('data.name', 'Изменение из первой вкладки')
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $staleTab
+            ->set('data.name', 'Устаревшее изменение из второй вкладки')
+            ->call('save')
+            ->assertHasFormErrors(['name']);
+
+        self::assertSame('Изменение из первой вкладки', $service->refresh()->name);
     }
 
     public function test_service_medical_profile_requirement_is_created_and_persisted_through_edit_and_reopen(): void

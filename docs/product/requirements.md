@@ -146,14 +146,53 @@ the existing PR evidence; unresolved owner data remains explicit.
 | D-10 | `REQ-SERVICE-002`, `REQ-CURRENCY-001`, `REQ-CURRENCY-002` | `VERIFIED` in existing staging evidence: CRM **Настройки валют** exposes `Tether (USDT)` and the existing fixed-price validation remains in use; no new payment gateway is claimed. |
 | D-11, D-14 | `REQ-PORTAL-001`, `REQ-CHANNEL-003`, `REQ-FEEDBACK-001` | `VERIFIED` on staging SHA `c2f37a746d405f542b3d536e05533cbfa08af3db` with Chromium and WebKit: RU/EN, back navigation, biography wrapping and the approved review sentence. The submitted result remains visible after RU to EN switching; the old no-period Russian variant is absent. |
 | D-13 | `REQ-DATA-001`, `REQ-SERVICE-001` | `VERIFIED` at the staging Application/PostgreSQL boundary: historyless deletion, history rejection and concurrent booking appearance were checked with tenant-scoped locking; no owner service was deleted. |
-| D-15 | `REQ-MED-1A-CORE-009`, `REQ-MED-1B-CATALOG-001` | VERIFIED from existing staging evidence at c2241578: exhausted ImageMagick/PHP temporary storage was identified as the HTTP 500 cause; modal open/cancel/reload checks for session tests, cause creation and import passed after the fix, with no reproduced HTTP 500. |
-| D-16, D-17 | `REQ-MED-1B-TAG-001` through `REQ-MED-1B-TAG-013` | `D-16 VERIFIED`: the directory and active test-name flow passed. `D-17 CONFIGURATION REQUIRED`: row-numbered errors, atomic CSV/XLSX import, tenant/lock checks and the demonstration-cause session save/reload mechanism passed, but the actual Denis workbook from 17.12 has not been imported into staging or evidenced as loaded. The operator guide distinguishes the workbook from the verified import mechanism. |
-| D-18 | `REQ-MED-1A-PROFILE-002` | Optional operation/injury year requirement is retained; additional questionnaire changes are not inferred. |
+| D-15 | `REQ-MED-1A-CORE-009`, `REQ-MED-1B-CATALOG-001` | `VERIFIED` from existing staging evidence at c2241578: disk-backed temporary paths, health thresholds, active timers, open-file-safe cleanup and isolated ENOSPC were checked; exhausted ImageMagick/PHP temporary storage was identified as the HTTP 500 cause. Modal open/cancel/reload checks for session tests, cause creation and import passed after the fix, with no reproduced HTTP 500. |
+| D-16, D-17 | `REQ-MED-1B-TAG-001` through `REQ-MED-1B-TAG-013` | `D-16 VERIFIED`: the directory and active test-name flow passed. `D-17 CONFIGURATION REQUIRED`: row-numbered errors, atomic CSV/XLSX import, tenant/lock checks, the demonstration-cause session save/reload mechanism and the operator-guide template/reference passed, but the actual Denis workbook from 17.12 has not been imported into staging or evidenced as loaded. |
+| D-18 | `REQ-MED-1A-PROFILE-002`, `REQ-LEGAL-001`, `REQ-ATTACHMENT-001` | `OWNER-SUPPLIED / NOT YET VERIFIED`: the 17.12 acceptance document adds the C1-C5, C10-C12 and saved-view questionnaire corrections recorded below. |
 | D-19 | `REQ-PORTAL-002`, `REQ-SEC-004` | `PARTIALLY VERIFIED`: application checks for initData, signature, TTL, replay, CSRF and recoverable timeout/redirect errors are `PASS`. Real Web/K, Web/A and Desktop open to QR/login; iOS/Android are unavailable and were not emulated. The remaining external blocker is the absence of a signed-in approved Telegram QA profile in the control-plane browser, so the real Mini App login and protected follow-up requests are not claimed. |
 | D-20 | `REQ-CHANNEL-003`, `REQ-CRM-001` | `VERIFIED`: CRM checks use “тестирование” in the intended interface labels; medical/historical diagnostic terminology was not blindly replaced. |
 | D-21 | `REQ-SERVICE-002`, `REQ-ORG-004` | `VERIFIED`: the administrator-managed category was added, saved, observed in the service selector, then removed and the six approved initial values were restored; no owner service was changed. |
 | D-22 | `REQ-DATA-001`, `REQ-SEC-001`, `REQ-SEC-005` | `PARTIALLY VERIFIED`: approved cleanup subset was executed through CRM with dependencies rechecked. Causes 1-22 remain inactive, cause 26 was deactivated, specialists 4/5 were deactivated, client 344 was archived and service 74 remains archived. Client 296 and Victoria 61 were intentionally left unchanged; no foreign-organization feature or unconfirmed provenance was bypassed. |
 | D-23 | `REQ-SEC-001`, `REQ-DATA-001` | `VERIFIED` for the documented staging mechanism and existing isolated application restore: daily PostgreSQL/storage backup, pre-risk backup, checksum/manifest, free-space checks, failure units and restore with encryption keys/private file read passed. The 2026-12-30 successful manifest is referenced in `docs/operations/backup-restore.md`. Retention and protected offsite storage remain `CONFIGURATION REQUIRED`; the backup system was not changed. |
+
+## 2026-12-17 owner source: D-18 medical questionnaire reconciliation
+
+Source: `Итоги приёмки 17.12 — для Ивана.md`, supplied in the project Downloads
+folder on 2026-12-28. This is an amendment to the existing Portal medical
+questionnaire. It does not create a second medical catalogue, alter the
+master-only anamnesis, or authorize deletion of historical medical data.
+
+The acceptance scope is recorded as seven independently reviewable items:
+
+1. **C1, Main complaints:** reuse the existing nine approved complaint choices
+   and render only those choices once. Do not render the catalog groups
+   `Боль`, `Дискомфорт`, `Состояние`, or `Дополнительные симптомы`, and do not
+   duplicate `Боль в пояснице`.
+2. **C2, Pain score:** each selected complaint has its own 0-10 score in the
+   same interaction. Remove the separate manual `Отдельные боли` editing flow;
+   retain already stored historical pain records.
+3. **C3, Complaint details:** `Подробно опишите жалобы` is optional in the
+   Portal and in server-side validation. Other confirmed completion rules stay
+   unchanged.
+4. **C4/C5, Operations and injuries:** selecting `Да` immediately creates the
+   first `Год + описание` row, while year remains optional. Multiple rows and
+   existing history remain supported. The saved view renders the operation and
+   injury history once and does not add duplicate `Не указано` blocks.
+5. **C10, Analyses:** the existing protected medical attachment uploader is
+   inside the questionnaire before final confirmation. Upload, persistence,
+   reload, and reopening use the existing storage and authorization boundary.
+6. **C11/C12, Legal consents:** final questionnaire confirmation requires two
+   user marks: personal-data processing with the published privacy document,
+   and the published offer plus medical disclaimer. The existing versioned
+   legal-document and consent-evidence mechanism is used. If the required
+   published documents are absent, the UI and server fail closed with
+   `CONFIGURATION REQUIRED`; no legal wording is invented here.
+7. **Saved view:** under `Главные жалобы`, display the selected complaints and
+   their scores, not the free-text details field.
+
+Verification status for each item is maintained in the D-18 Draft PR evidence;
+the requirements ledger does not mark these owner-supplied behaviors as
+accepted merely because code exists.
 
 ## 2026-12-10 integration status
 

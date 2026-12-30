@@ -2,6 +2,7 @@
 import { Link, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import AppShell from '../../Components/Portal/AppShell.vue';
+import LegalConsentChecklist from '../../Components/Portal/LegalConsentChecklist.vue';
 import MedicalAttachmentsUploader from '../../Components/Portal/MedicalAttachmentsUploader.vue';
 import PortalPageHeader from '../../Components/Portal/PortalPageHeader.vue';
 import { usePortalLocale } from '../../composables/usePortalLocale';
@@ -9,6 +10,7 @@ import type { PortalShell } from '../../types/portal';
 
 type Answers = {
     symptoms: string[];
+    symptom_scores: Partial<Record<SymptomKey, number | null>>;
     pain_vas: number | null;
     no_chronic_conditions: boolean;
     had_operations: boolean | null;
@@ -16,6 +18,7 @@ type Answers = {
     had_injuries: boolean | null;
     injury_year: number | null;
 };
+type SymptomKey = 'headache' | 'neck' | 'back' | 'joints' | 'swelling' | 'digestion' | 'weakness' | 'insomnia' | 'stress';
 type HistoryEntry = {
     id?: number;
     lineage_key?: string;
@@ -31,10 +34,44 @@ type Pain = {
     score: number | null;
     complaint_definition_id?: number | null;
 };
-type ComplaintOption = { id: number; name: string; group_name: string | null };
+type LegalDocument = {
+    id: number;
+    documentType: string;
+    title: string;
+    content: string;
+    contentHtml: string;
+    version: string;
+    isRequired: boolean;
+    accepted: boolean;
+};
+type ConsentAnswer = { legal_document_id: number; granted: boolean };
+type MedicalForm = {
+    expected_snapshot: string;
+    complaints: string;
+    goals: string;
+    chronic_conditions: string;
+    operations: string;
+    injuries: string;
+    medicines: string;
+    supplements: string;
+    answers: Answers;
+    history_entries: EditableHistoryEntry[];
+    consents: ConsentAnswer[];
+};
 const props = defineProps<{
     portal: PortalShell;
-    profile: { available: boolean; readFailed: boolean; expectedSnapshot: string; fields: Record<string, string | null>; answers: Partial<Answers>; legacyFields: Record<string, string>; pains: Pain[]; historyEntries: HistoryEntry[]; complaintOptions: ComplaintOption[] };
+    profile: {
+        available: boolean;
+        readFailed: boolean;
+        expectedSnapshot: string;
+        fields: Record<string, string | null>;
+        answers: Partial<Answers>;
+        legacyFields: Record<string, string>;
+        pains: Pain[];
+        historyEntries: HistoryEntry[];
+        legalDocuments: LegalDocument[];
+        legalConfigurationRequired: string[];
+    };
     urls: { update: string; upload: string };
     materials: { id: number; filename: string; downloadUrl: string }[];
     saved: boolean;
@@ -48,19 +85,37 @@ const uploading = ref(false);
 const currentYear = new Date().getFullYear();
 const requestError = ref('');
 const clientErrors = ref<Record<string, string>>({});
-const pains = ref<Pain[]>(props.profile.pains.map((pain) => ({ ...pain })));
 const historyEntries = ref<EditableHistoryEntry[]>(props.profile.historyEntries.map((entry) => ({ ...entry })));
 const medicalForm = ref<HTMLFormElement | null>(null);
 const fields = ['complaints', 'goals', 'chronic_conditions', 'operations', 'injuries', 'medicines', 'supplements'] as const;
-const symptoms = ['headache', 'neck', 'back', 'joints', 'swelling', 'digestion', 'weakness', 'insomnia', 'stress'];
-const complaintGroups = computed(() => {
-    const groups = new Map<string, ComplaintOption[]>();
-    for (const option of props.profile.complaintOptions || []) {
-        const group = option.group_name || t('medical.otherComplaints');
-        groups.set(group, [...(groups.get(group) || []), option]);
+const viewFields = ['goals', 'chronic_conditions', 'medicines', 'supplements'] as const;
+const symptoms: SymptomKey[] = ['headache', 'neck', 'back', 'joints', 'swelling', 'digestion', 'weakness', 'insomnia', 'stress'];
+for (const [type, answer, field] of [
+    ['operation', 'had_operations', 'operations'],
+    ['injury', 'had_injuries', 'injuries'],
+] as const) {
+    if (props.profile.answers[answer] === true && !historyEntries.value.some((entry) => entry.type === type)) {
+        historyEntries.value.push({ type, year: null, description: props.profile.fields[field] ?? '' });
     }
-    return Array.from(groups.entries()).map(([name, options]) => ({ name, options }));
-});
+}
+const requiredLegalDocuments = computed(() => props.profile.legalDocuments.filter((document) => document.isRequired));
+const consentValues = ref<Record<number, boolean>>(Object.fromEntries(
+    requiredLegalDocuments.value.map((document) => [document.id, document.accepted]),
+));
+const legalConfigurationRequired = computed(() => props.profile.legalConfigurationRequired.length > 0);
+const legalGroups = computed(() => [
+    { key: 'privacy', documentTypes: ['privacy'], label: t('medical.privacyConsent') },
+    { key: 'offer_and_disclaimer', documentTypes: ['offer', 'medical_disclaimer'], label: t('medical.offerAndDisclaimerConsent') },
+]);
+const hasHistory = computed(() => Boolean(
+    props.profile.historyEntries.length
+    || props.profile.fields.operations
+    || props.profile.fields.injuries,
+));
+const visibleLegacyFields = computed(() => Object.fromEntries(
+    Object.entries(props.profile.legacyFields).filter(([key]) => key !== 'operationsInjuries' || !hasHistory.value),
+));
+const historicalPains = computed(() => props.profile.pains);
 
 function displayField(field: typeof fields[number]): string {
     if (field === 'chronic_conditions' && props.profile.answers.no_chronic_conditions) {
@@ -70,7 +125,23 @@ function displayField(field: typeof fields[number]): string {
     return props.profile.fields[field] || t('medical.notSpecified');
 }
 
-const form = useForm({
+function savedSymptomScore(symptom: string): number | null {
+    const value = props.profile.answers.symptom_scores?.[symptom as SymptomKey];
+
+    return typeof value === 'number' ? value : null;
+}
+
+const initialAnswers: Answers = {
+    symptoms: props.profile.answers.symptoms ?? [],
+    symptom_scores: props.profile.answers.symptom_scores ?? {},
+    pain_vas: props.profile.answers.pain_vas ?? null,
+    no_chronic_conditions: props.profile.answers.no_chronic_conditions ?? false,
+    had_operations: props.profile.answers.had_operations ?? null,
+    operation_year: props.profile.answers.operation_year ?? null,
+    had_injuries: props.profile.answers.had_injuries ?? null,
+    injury_year: props.profile.answers.injury_year ?? null,
+};
+const form = useForm<MedicalForm>({
     expected_snapshot: props.profile.expectedSnapshot,
     complaints: props.profile.fields.complaints ?? '',
     goals: props.profile.fields.goals ?? '',
@@ -79,41 +150,38 @@ const form = useForm({
     injuries: props.profile.fields.injuries ?? '',
     medicines: props.profile.fields.medicines ?? '',
     supplements: props.profile.fields.supplements ?? '',
-    answers: {
-        symptoms: [], pain_vas: null, no_chronic_conditions: false,
-        had_operations: null, operation_year: null, had_injuries: null, injury_year: null,
-        ...props.profile.answers,
-    } as Answers,
-    pains: pains.value.map((pain) => ({ ...pain })),
+    answers: initialAnswers,
     history_entries: historyEntries.value.map((entry) => ({ ...entry })),
+    consents: requiredLegalDocuments.value.map((document) => ({
+        legal_document_id: document.id,
+        granted: document.accepted,
+    })),
 });
-function addPain(): void {
-    pains.value.push({ name: '', score: null });
-    syncPains();
-}
-
-function complaintSelected(id: number): boolean {
-    return pains.value.some((pain) => pain.complaint_definition_id === id);
-}
-
-function toggleComplaint(option: ComplaintOption): void {
-    const index = pains.value.findIndex((pain) => pain.complaint_definition_id === option.id);
+function toggleSymptom(symptom: SymptomKey): void {
+    const index = form.answers.symptoms.indexOf(symptom);
+    const scores = { ...form.answers.symptom_scores };
     if (index >= 0) {
-        pains.value.splice(index, 1);
+        form.answers.symptoms.splice(index, 1);
+        delete scores[symptom];
     } else {
-        pains.value.push({ name: option.name, complaint_definition_id: option.id, score: null });
+        form.answers.symptoms.push(symptom);
+        scores[symptom] = form.answers.symptom_scores[symptom] ?? 0;
     }
-    syncPains();
+    form.answers.symptom_scores = scores;
     clearClientError('complaints');
 }
 
-function removePain(index: number): void {
-    pains.value.splice(index, 1);
-    syncPains();
+function symptomScore(symptom: SymptomKey): number | null {
+    const value = form.answers.symptom_scores[symptom];
+
+    return typeof value === 'number' ? value : null;
 }
 
-function syncPains(): void {
-    form.pains = pains.value.map((pain) => ({ ...pain }));
+function setSymptomScore(symptom: SymptomKey, value: string): void {
+    form.answers.symptom_scores = {
+        ...form.answers.symptom_scores,
+        [symptom]: Number(value),
+    };
 }
 function historyFor(type: HistoryEntry['type']): EditableHistoryEntry[] {
     return historyEntries.value.filter((entry) => entry.type === type);
@@ -123,8 +191,8 @@ function syncHistory(): void {
     form.history_entries = historyEntries.value.map((entry) => ({ ...entry }));
 }
 
-function addHistoryEntry(type: HistoryEntry['type']): void {
-    historyEntries.value.push({ type, year: null, description: '' });
+function addHistoryEntry(type: HistoryEntry['type'], description = ''): void {
+    historyEntries.value.push({ type, year: null, description });
     syncHistory();
 }
 
@@ -145,6 +213,11 @@ function setHistoryAnswer(type: HistoryEntry['type'], value: boolean): void {
         form.answers[year] = null;
         clearClientError(type === 'operation' ? 'operations' : 'injuries');
         syncHistory();
+        return;
+    }
+    if (historyFor(type).length === 0) {
+        const legacyField = type === 'operation' ? 'operations' : 'injuries';
+        addHistoryEntry(type, form[legacyField]);
     }
 }
 function clearClientError(...keys: string[]): void {
@@ -159,7 +232,7 @@ function validate(): string | null {
     if (!form.goals.trim()) {
         clientErrors.value.goals = t('medical.goalRequired');
     }
-    const hasStructuredComplaint = pains.value.some((pain) => Boolean(pain.complaint_definition_id) || pain.name.trim() !== '');
+    const hasStructuredComplaint = props.profile.pains.some((pain) => Boolean(pain.complaint_definition_id) || pain.name.trim() !== '');
     if (answers.symptoms.length === 0 && !form.complaints.trim() && !hasStructuredComplaint) {
         clientErrors.value.complaints = t('medical.complaintsRequired');
     }
@@ -181,7 +254,9 @@ function validate(): string | null {
             clientErrors.value[field] = t('medical.detailsRequired');
         }
         for (const row of rows) {
-            if (row.year !== null && (!Number.isInteger(row.year) || row.year < 1800 || row.year > currentYear)) {
+            const rawYear = row.year as number | string | null;
+            const rowYear = rawYear === null || rawYear === '' ? null : Number(rawYear);
+            if (rowYear !== null && (!Number.isInteger(rowYear) || rowYear < 1800 || rowYear > currentYear)) {
                 clientErrors.value[field] = t('medical.yearInvalid', { year: currentYear });
             }
             if (!row.description.trim()) {
@@ -190,7 +265,13 @@ function validate(): string | null {
         }
     }
 
-    const firstInvalid = ['goals', 'complaints', 'had_operations', 'operations', 'had_injuries', 'injuries']
+    if (legalConfigurationRequired.value) {
+        clientErrors.value.legal_configuration = t('medical.legalConfigurationRequired');
+    } else if (!requiredLegalDocuments.value.every((document) => consentValues.value[document.id] === true)) {
+        clientErrors.value.consents = t('medical.legalConsentRequired');
+    }
+
+    const firstInvalid = ['goals', 'complaints', 'had_operations', 'operations', 'had_injuries', 'injuries', 'consents', 'legal_configuration']
         .find((field) => clientErrors.value[field]);
 
     return firstInvalid ?? null;
@@ -206,11 +287,13 @@ function save(): void {
     if (firstInvalid) {
         const fieldTargets: Record<string, string> = {
             goals: '#medical-goals',
-            complaints: '[data-medical-field="complaints"] input',
+            complaints: '[data-medical-field="complaints"] textarea',
             had_operations: 'input[name="operations"]',
             operations: '[data-medical-history="operation"] input',
             had_injuries: 'input[name="injuries"]',
             injuries: '[data-medical-history="injury"] input',
+            consents: '.portal-legal-documents input[type="checkbox"]',
+            legal_configuration: '.portal-legal-documents input[type="checkbox"]',
         };
         medicalForm.value?.querySelector<HTMLElement>(fieldTargets[firstInvalid])?.focus();
         return;
@@ -238,6 +321,27 @@ function save(): void {
         },
     });
 }
+
+function setConsent(id: number, granted: boolean): void {
+    consentValues.value[id] = granted;
+    const consent = form.consents.find((item) => item.legal_document_id === id);
+    if (consent) {
+        consent.granted = granted;
+    } else {
+        form.consents.push({ legal_document_id: id, granted });
+    }
+    clearClientError('consents', 'legal_configuration');
+}
+
+function setConsentGroup(key: string, granted: boolean): void {
+    const group = legalGroups.value.find((item) => item.key === key);
+    if (!group) {
+        return;
+    }
+    requiredLegalDocuments.value
+        .filter((document) => group.documentTypes.includes(document.documentType))
+        .forEach((document) => setConsent(document.id, granted));
+}
 </script>
 
 <template>
@@ -247,7 +351,11 @@ function save(): void {
     active="health"
   >
     <section class="portal-container portal-container--narrow portal-stack portal-stack--loose">
-      <PortalPageHeader :title="t('medical.title')" />
+      <PortalPageHeader
+        :title="t('medical.title')"
+        :back-href="props.returnUrl"
+        :back-label="t(props.returnLabelKey)"
+      />
       <p
         v-if="profile.readFailed"
         class="portal-error"
@@ -256,11 +364,11 @@ function save(): void {
       </p>
       <template v-else>
         <dl
-          v-if="Object.keys(profile.legacyFields).length"
+          v-if="Object.keys(visibleLegacyFields).length"
           class="portal-stack"
         >
           <div
-            v-for="(value, key) in profile.legacyFields"
+            v-for="(value, key) in visibleLegacyFields"
             :key="key"
           >
             <dt class="portal-label">
@@ -314,132 +422,59 @@ function save(): void {
             >
               <legend class="portal-label">
                 {{ t('medical.complaints') }}
-                <span class="medical-profile__required">({{ t('medical.requiredField') }})</span>
               </legend>
               <div class="medical-profile__choice-grid medical-profile__choice-grid--symptoms">
-                <details
-                  v-for="group in complaintGroups"
-                  :key="group.name"
-                  open
-                  class="portal-panel portal-panel--compact portal-stack"
-                >
-                  <summary class="portal-label cursor-pointer">{{ group.name }}</summary>
-                  <div class="medical-profile__choice-grid">
-                    <label
-                      v-for="option in group.options"
-                      :key="option.id"
-                      class="medical-profile__choice"
-                      :class="{ 'medical-profile__choice--selected': complaintSelected(option.id) }"
-                    >
-                      <input
-                        type="checkbox"
-                        :checked="complaintSelected(option.id)"
-                        class="medical-profile__choice-control"
-                        @change="toggleComplaint(option)"
-                      >
-                      <span class="min-w-0">{{ option.name }}</span>
-                    </label>
-                  </div>
-                </details>
-                <p
-                  v-if="!complaintGroups.length"
-                  class="portal-copy"
-                >
-                  {{ t('medical.complaintCatalogEmpty') }}
-                </p>
-                <p
-                  v-if="complaintGroups.length"
-                  class="portal-label"
-                >
-                  {{ t('medical.legacySymptoms') }}
-                </p>
-                <label
+                <div
                   v-for="symptom in symptoms"
                   :key="symptom"
-                  class="medical-profile__choice"
-                  :class="{ 'medical-profile__choice--selected': form.answers.symptoms.includes(symptom) }"
+                  class="portal-stack portal-stack--tight"
                 >
-                  <input
-                    v-model="form.answers.symptoms"
-                    type="checkbox"
-                    :value="symptom"
-                    class="medical-profile__choice-control"
-                    @change="clearClientError('complaints')"
-                  >
-                  <span class="min-w-0">{{ t('medical.' + symptom) }}</span>
-                </label>
-              </div>
-            </fieldset>
-          </section>
-          <section class="portal-panel portal-panel--compact portal-stack">
-            <div class="flex items-center justify-between gap-3">
-              <h2 class="portal-label">
-                {{ t('medical.pains') }}
-              </h2>
-              <button
-                type="button"
-                class="portal-button portal-button--secondary"
-                @click="addPain"
-              >
-                {{ t('medical.addPain') }}
-              </button>
-            </div>
-            <p class="portal-copy">
-              {{ t('medical.painsDescription') }}
-            </p>
-            <div
-              v-if="pains.length"
-              class="portal-stack"
-            >
-              <div
-                v-for="(pain, index) in pains"
-                :key="pain.lineage_key || index"
-                class="portal-panel portal-panel--compact portal-stack"
-              >
-                <div class="flex items-start justify-between gap-3">
                   <label
-                    :for="`medical-pain-${index}`"
-                    class="portal-label"
-                  >{{ t('medical.painName') }}</label>
-                  <button
-                    type="button"
-                    class="portal-button portal-button--secondary"
-                    @click="removePain(index)"
+                    class="medical-profile__choice"
+                    :class="{ 'medical-profile__choice--selected': form.answers.symptoms.includes(symptom) }"
                   >
-                    {{ t('medical.removePain') }}
-                  </button>
+                    <input
+                      type="checkbox"
+                      :checked="form.answers.symptoms.includes(symptom)"
+                      class="medical-profile__choice-control"
+                      @change="toggleSymptom(symptom)"
+                    >
+                    <span class="min-w-0">{{ t('medical.' + symptom) }}</span>
+                  </label>
+                  <div
+                    v-if="form.answers.symptoms.includes(symptom)"
+                    class="portal-stack portal-stack--tight"
+                  >
+                    <label
+                      :for="`medical-symptom-score-${symptom}`"
+                      class="portal-label"
+                    >
+                      {{ t('medical.painScore') }}
+                    </label>
+                    <input
+                      :id="`medical-symptom-score-${symptom}`"
+                      :value="symptomScore(symptom) ?? ''"
+                      type="range"
+                      min="0"
+                      max="10"
+                      step="1"
+                      class="w-full"
+                      @input="setSymptomScore(symptom, ($event.target as HTMLInputElement).value)"
+                    >
+                    <span class="portal-copy">
+                      {{ symptomScore(symptom) === null ? t('medical.notSpecified') : `${symptomScore(symptom)} / 10` }}
+                    </span>
+                  </div>
                 </div>
-                <input
-                  :id="`medical-pain-${index}`"
-                  v-model="pain.name"
-                  type="text"
-                  maxlength="1000"
-                  class="portal-input"
-                  @input="syncPains"
-                >
-                <label
-                  :for="`medical-pain-score-${index}`"
-                  class="portal-label"
-                >{{ t('medical.painScore') }}</label>
-                <input
-                  :id="`medical-pain-score-${index}`"
-                  v-model.number="pain.score"
-                  type="range"
-                  min="0"
-                  max="10"
-                  step="1"
-                  class="w-full"
-                  @input="syncPains"
-                >
-                <span class="portal-copy">{{ pain.score === null ? t('medical.notSpecified') : `${pain.score} / 10` }}</span>
               </div>
-            </div>
-            <p
-              v-else
-              class="portal-copy"
-            >
-              {{ t('medical.noPains') }}
-            </p>
+              <p
+                v-if="clientErrors.complaints"
+                class="portal-error"
+                role="alert"
+              >
+                {{ clientErrors.complaints }}
+              </p>
+            </fieldset>
           </section>
           <div
             v-for="field in fields"
@@ -567,7 +602,7 @@ function save(): void {
               >
                 {{ t(field === 'complaints' ? 'medical.complaintsDetails' : 'medical.' + field) }}
                 <span
-                  v-if="field === 'complaints' || field === 'goals'"
+                  v-if="field === 'goals'"
                   class="medical-profile__required"
                 >({{ t('medical.requiredField') }})</span>
               </label>
@@ -605,6 +640,39 @@ function save(): void {
               </p>
             </template>
           </div>
+          <section class="portal-panel portal-panel--compact portal-stack" aria-labelledby="medical-legal-heading">
+            <h2
+              id="medical-legal-heading"
+              class="portal-label"
+            >
+              {{ t('medical.legalTitle') }}
+            </h2>
+            <p
+              v-if="legalConfigurationRequired"
+              class="portal-error"
+              role="alert"
+            >
+              {{ t('medical.legalConfigurationRequired') }}
+            </p>
+            <LegalConsentChecklist
+              v-else
+              :documents="profile.legalDocuments"
+              :values="consentValues"
+              :marketing-value="false"
+              :show-marketing="false"
+              group-required-acceptance
+              :required-groups="legalGroups"
+              :required-acceptance-error="clientErrors.consents || form.errors.consents"
+              @change="setConsent"
+              @required-group-change="setConsentGroup"
+            />
+          </section>
+          <MedicalAttachmentsUploader
+            v-if="!profile.readFailed"
+            :url="urls.upload"
+            :materials="materials"
+            @uploading="uploading = $event"
+          />
           <p
             v-for="(error, key) in form.errors"
             :key="key"
@@ -641,42 +709,51 @@ function save(): void {
             v-if="profile.answers.symptoms?.length"
             class="portal-panel portal-panel--compact portal-stack medical-profile__assessment"
           >
-            <div class="medical-profile__symptoms">
-              <span
+            <h2 class="portal-label">
+              {{ t('medical.complaints') }}
+            </h2>
+            <div class="portal-stack portal-stack--tight">
+              <div
                 v-for="symptom in profile.answers.symptoms"
                 :key="symptom"
-                class="medical-profile__symptom"
-              >
-                {{ t('medical.' + symptom) }}
-              </span>
-            </div>
-          </section>
-          <section class="portal-panel portal-panel--compact portal-stack">
-            <h2 class="portal-label">
-              {{ t('medical.pains') }}
-            </h2>
-            <div
-              v-if="profile.pains.length"
-              class="portal-stack"
-            >
-              <div
-                v-for="pain in profile.pains"
-                :key="pain.lineage_key || pain.id"
                 class="flex items-center justify-between gap-3"
               >
-                <span class="portal-copy break-words">{{ pain.name }}</span>
-                <span class="portal-copy whitespace-nowrap">{{ pain.score === null ? t('medical.notSpecified') : `${pain.score} / 10` }}</span>
+                <span class="portal-copy break-words">{{ t('medical.' + symptom) }}</span>
+                <span class="portal-copy whitespace-nowrap">
+                  {{ savedSymptomScore(symptom) === null ? t('medical.notSpecified') : `${savedSymptomScore(symptom)} / 10` }}
+                </span>
               </div>
             </div>
-            <p
-              v-else
-              class="portal-copy"
-            >
-              {{ t('medical.noPains') }}
+          </section>
+          <section
+            v-if="profile.fields.complaints"
+            class="portal-panel portal-panel--compact portal-stack"
+          >
+            <h2 class="portal-label">
+              {{ t('medical.complaintsDetails') }}
+            </h2>
+            <p class="portal-copy whitespace-pre-wrap break-words">
+              {{ profile.fields.complaints }}
             </p>
           </section>
           <section
-            v-if="profile.historyEntries.length"
+            v-if="historicalPains.length"
+            class="portal-panel portal-panel--compact portal-stack"
+          >
+            <h2 class="portal-label">
+              {{ t('medical.historicalPains') }}
+            </h2>
+            <div
+              v-for="pain in historicalPains"
+              :key="pain.lineage_key || `pain-${pain.id || pain.complaint_definition_id}`"
+              class="flex items-center justify-between gap-3"
+            >
+              <span class="portal-copy break-words">{{ pain.name }}</span>
+              <span class="portal-copy whitespace-nowrap">{{ pain.score === null ? t('medical.notSpecified') : `${pain.score} / 10` }}</span>
+            </div>
+          </section>
+          <section
+            v-if="hasHistory"
             class="portal-panel portal-panel--compact portal-stack"
           >
             <h2 class="portal-label">
@@ -697,14 +774,22 @@ function save(): void {
                   class="flex items-start justify-between gap-3"
                 >
                   <span class="portal-copy break-words">{{ entry.description }}</span>
-                  <span class="portal-copy whitespace-nowrap">{{ entry.year }}</span>
+                  <span class="portal-copy whitespace-nowrap">{{ entry.year === null ? t('medical.notSpecified') : entry.year }}</span>
                 </div>
+              </template>
+              <template v-else-if="profile.fields[type === 'operation' ? 'operations' : 'injuries']">
+                <h3 class="portal-label">
+                  {{ t(type === 'operation' ? 'medical.operations' : 'medical.injuries') }}
+                </h3>
+                <p class="portal-copy whitespace-pre-wrap break-words">
+                  {{ profile.fields[type === 'operation' ? 'operations' : 'injuries'] }}
+                </p>
               </template>
             </div>
           </section>
           <dl class="portal-stack">
             <div
-              v-for="field in fields"
+              v-for="field in viewFields"
               :key="field"
             >
               <dt class="portal-label">
@@ -725,7 +810,7 @@ function save(): void {
         </template>
       </template>
       <MedicalAttachmentsUploader
-        v-if="!profile.readFailed"
+        v-if="!profile.readFailed && !editing"
         :url="urls.upload"
         :materials="materials"
         @uploading="uploading = $event"

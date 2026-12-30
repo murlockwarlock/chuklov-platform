@@ -829,27 +829,59 @@ final class FinanceCrmUxTest extends TestCase
     {
         $organization = Organization::factory()->create(['timezone' => 'Asia/Almaty']);
         $admin = User::factory()->forOrganization($organization)->create();
+        Service::factory()->forOrganization($organization)->create([
+            'price_minor' => 10000,
+            'price_currency' => 'EUR',
+        ]);
+        $this->setOrganization($organization);
+        app(SaveCurrencyConfiguration::class)->handle($admin, [
+            'base_currency' => 'EUR',
+            'display_currency' => 'EUR',
+            'allowed_currencies' => ['EUR', 'USD'],
+            'force_single_currency' => false,
+            'rounding_mode' => 'half_up',
+            'rates' => [
+                ['source_currency' => 'EUR', 'target_currency' => 'USD', 'rate' => '1'],
+                ['source_currency' => 'USD', 'target_currency' => 'EUR', 'rate' => '1'],
+            ],
+        ]);
+        $configuration = OrganizationCurrencyConfiguration::query()
+            ->where('organization_id', $organization->getKey())
+            ->firstOrFail();
         $this->resolveFilamentContext($admin, $organization);
 
         Livewire::actingAs($admin)
             ->test(FinanceConfiguration::class)
-            ->fillForm([
-                'base_currency' => 'EUR',
-                'display_currency' => 'EUR',
-                'allowed_currencies' => ['CNY', 'EUR', 'JPY'],
-                'force_single_currency' => false,
-                'rounding_mode' => 'half_up',
-                'rates' => [],
-            ])
+            ->set('data.base_currency', 'EUR')
+            ->set('data.display_currency', 'EUR')
+            ->set('data.allowed_currencies', ['CNY', 'EUR', 'JPY'])
+            ->set('data.force_single_currency', false)
+            ->set('data.rounding_mode', 'half_up')
+            ->set('data.rates', [])
             ->call('save')
             ->assertHasFormErrors([
                 'rates' => 'Укажите курс CNY → EUR для сохранения настроек.',
             ])
             ->assertNotified('Не удалось сохранить финансовые настройки');
 
-        self::assertDatabaseMissing('organization_currency_configurations', [
+        self::assertDatabaseHas('organization_currency_configurations', [
             'organization_id' => $organization->getKey(),
+            'base_currency' => 'EUR',
+            'display_currency' => 'EUR',
+            'force_single_currency' => false,
+            'version' => $configuration->version,
         ]);
+        self::assertSame(
+            ['EUR', 'USD'],
+            DB::table('organization_allowed_currencies')
+                ->where('organization_id', $organization->getKey())
+                ->orderBy('currency')
+                ->pluck('currency')
+                ->all(),
+        );
+        self::assertSame(2, DB::table('organization_exchange_rates')
+            ->where('organization_id', $organization->getKey())
+            ->count());
     }
 
     public function test_initial_currency_configuration_form_is_seeded_from_the_local_service_currency(): void

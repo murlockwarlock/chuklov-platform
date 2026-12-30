@@ -68,7 +68,7 @@ final class MedicalProfileForm
             'injury_history' => array_values(array_filter($historyRows, static fn (array $entry): bool => $entry['type'] === 'injury')),
             'pain_not_measured' => (self::answers($profile)['pain_vas'] ?? null) === null,
             'answers' => self::answers($profile) ?? [
-                'symptoms' => [], 'pain_vas' => null, 'no_chronic_conditions' => false,
+                'symptoms' => [], 'symptom_scores' => [], 'pain_vas' => null, 'no_chronic_conditions' => false,
                 'had_operations' => false, 'operation_year' => null,
                 'had_injuries' => false, 'injury_year' => null,
             ],
@@ -105,6 +105,12 @@ final class MedicalProfileForm
                 static fn (mixed $entry): bool => ! is_array($entry) || ($entry['type'] ?? null) !== $type,
             ));
             foreach (array_values(is_array($data[$field]) ? $data[$field] : []) as $entry) {
+                if (is_array($entry)) {
+                    $legacyField = $type === 'operation' ? 'operations' : 'injuries';
+                    if (blank($entry['description'] ?? null) && filled($data[$legacyField] ?? null)) {
+                        $entry['description'] = $data[$legacyField];
+                    }
+                }
                 $historyEntries[] = is_array($entry)
                     ? [...$entry, 'type' => $type]
                     : $entry;
@@ -132,7 +138,8 @@ final class MedicalProfileForm
         return [
             Hidden::make('expected_snapshot')->dehydrated()->nullable()->string(),
             CheckboxList::make('answers.symptoms')->label(__('Главные жалобы (симптомы)'))
-                ->options(array_map(static fn (string $label): string => __($label), self::SYMPTOMS))->columns(2),
+                ->options(array_map(static fn (string $label): string => __($label), self::SYMPTOMS))->columns(2)->live(),
+            ...self::symptomScoreComponents(),
             Repeater::make('pains')
                 ->label(__('Боли и оценка клиента'))
                 ->schema([
@@ -180,7 +187,15 @@ final class MedicalProfileForm
             Textarea::make('goals')->label(__('Задачи по здоровью'))->rows(3)->maxLength(10000),
             Checkbox::make('answers.no_chronic_conditions')->label(__('Хронических заболеваний нет')),
             Textarea::make('chronic_conditions')->label(__('Хронические заболевания'))->rows(3)->maxLength(10000),
-            Checkbox::make('answers.had_operations')->label(__('Были операции'))->live(),
+            Checkbox::make('answers.had_operations')->label(__('Были операции'))->live()
+                ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                    if ($state === true && (! is_array($get('operation_history')) || $get('operation_history') === [])) {
+                        $set('operation_history', [['year' => null, 'description' => '']]);
+                    }
+                    if ($state === false) {
+                        $set('operation_history', []);
+                    }
+                }),
             Hidden::make('answers.operation_year')->dehydrated()->nullable(),
             Hidden::make('operations')->dehydrated(),
             Hidden::make('legacy_operations')->dehydrated(false)->visible(false),
@@ -191,7 +206,15 @@ final class MedicalProfileForm
                 ->columnSpanFull(),
             Hidden::make('history_entries')->dehydrated()->default([]),
             self::historyRepeater('operation_history', __('Операции'), 'operation'),
-            Checkbox::make('answers.had_injuries')->label(__('Были травмы'))->live(),
+            Checkbox::make('answers.had_injuries')->label(__('Были травмы'))->live()
+                ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                    if ($state === true && (! is_array($get('injury_history')) || $get('injury_history') === [])) {
+                        $set('injury_history', [['year' => null, 'description' => '']]);
+                    }
+                    if ($state === false) {
+                        $set('injury_history', []);
+                    }
+                }),
             self::historyRepeater('injury_history', __('Травмы'), 'injury'),
             Hidden::make('answers.injury_year')->dehydrated()->nullable(),
             Hidden::make('injuries')->dehydrated(),
@@ -221,7 +244,10 @@ final class MedicalProfileForm
             ->schema([
                 Hidden::make('lineage_key')->dehydrated()->nullable(),
                 TextInput::make('year')->label(__('Год'))->helperText(__('Если помните, можно примерно.'))->integer()->minValue(1800)->maxValue(2200)->nullable()->live(),
-                Textarea::make('description')->label(__('Описание'))->rows(2)->maxLength(10000)->required()->live(),
+                Textarea::make('description')->label(__('Описание'))->rows(2)->maxLength(10000)
+                    ->required(fn (Get $get): bool => blank($get('../../'.($type === 'operation' ? 'operations' : 'injuries')))
+                        && blank($get('../../'.($type === 'operation' ? 'legacy_operations' : 'legacy_injuries'))))
+                    ->live(),
             ])
             ->columns(2)
             ->defaultItems(0)
@@ -232,6 +258,28 @@ final class MedicalProfileForm
             ->visible(fn (Get $get): bool => $get($toggle) === true
                 || is_array($get($name)) && $get($name) !== [])
             ->columnSpanFull();
+    }
+
+    /** @return list<Component> */
+    private static function symptomScoreComponents(): array
+    {
+        $components = [];
+
+        foreach (self::SYMPTOMS as $key => $label) {
+            $components[] = Slider::make("answers.symptom_scores.$key")
+                ->label(__('Оценка: :symptom', ['symptom' => __($label)]))
+                ->range(minValue: 0, maxValue: 10)
+                ->step(1)
+                ->nullable()
+                ->helperText(__('Без оценки не заменяется нулём.'))
+                ->visible(fn (Get $get): bool => in_array($key, (array) $get('answers.symptoms'), true));
+            $components[] = Placeholder::make("symptom_score_display_$key")
+                ->label(__('Текущее значение: :symptom', ['symptom' => __($label)]))
+                ->content(fn (Get $get): string => self::painScoreDisplay($get("answers.symptom_scores.$key")))
+                ->visible(fn (Get $get): bool => in_array($key, (array) $get('answers.symptoms'), true));
+        }
+
+        return $components;
     }
 
     private static function painScoreDisplay(mixed $value): string

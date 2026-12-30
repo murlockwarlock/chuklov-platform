@@ -1070,6 +1070,10 @@ final class EnsureOperationalNotificationDefaults
                 'purpose' => ScenarioRulePurpose::Transactional->value,
                 'is_active' => true,
             ])->save();
+        } elseif ($key === 'finance-payment-succeeded-survey'
+            && $locale === 'ru'
+            && $template->name === 'Диагностический тест после оплаты') {
+            $template->forceFill(['name' => $name])->save();
         }
 
         $version = $template->versions()->orderByDesc('version')->first();

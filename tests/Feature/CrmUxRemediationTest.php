@@ -381,7 +381,11 @@ final class CrmUxRemediationTest extends TestCase
         $component = Livewire::actingAs($admin)
             ->test(FeedbackConfiguration::class)
             ->assertSuccessful()
-            ->assertSee('Требовать текст для низкой оценки');
+            ->assertSee('Требовать текст для низкой оценки')
+            ->assertSee('Будем благодарны за ваш положительный отзыв.')
+            ->assertSee('Фраза после положительной оценки (RU)')
+            ->assertSee('We would be grateful for your positive review.')
+            ->assertSee('Фраза после высокой оценки редактируется выше отдельно для RU и EN');
 
         self::assertSame('full', $component->instance()->getSchemaComponent('form.positive_threshold')->getColumnSpan('default'));
         self::assertSame('full', $component->instance()->getSchemaComponent('form.low_score_feedback_required')->getColumnSpan('default'));

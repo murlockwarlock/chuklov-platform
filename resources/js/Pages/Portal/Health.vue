@@ -64,6 +64,10 @@ type Health = {
         operationsInjuries: string | null;
         medicines: string | null;
         supplements: string | null;
+        fields?: {
+            complaints: string | null;
+            goals: string | null;
+        };
     };
     materials: HealthMaterial[];
     history: HealthHistoryItem[];
@@ -99,13 +103,28 @@ const comparisonLabel = (comparison: HealthComparison): string => {
     return t('health.comparisonNotComparable');
 };
 
-const profileFields = computed(() => [
-    { key: 'anamnesis', label: t('health.anamnesis'), value: props.health.profile.anamnesis },
-    { key: 'complaintsGoals', label: t('health.complaintsGoals'), value: props.health.profile.complaintsGoals },
-    { key: 'operationsInjuries', label: t('health.operationsInjuries'), value: props.health.profile.operationsInjuries },
-    { key: 'medicines', label: t('health.medicines'), value: props.health.profile.medicines },
-    { key: 'supplements', label: t('health.supplements'), value: props.health.profile.supplements },
-].filter((field) => field.value));
+const profileFields = computed(() => {
+    const complaints = props.health.profile.fields?.complaints ?? null;
+    const goals = props.health.profile.fields?.goals ?? null;
+    const fields = [
+        { key: 'anamnesis', label: t('health.anamnesis'), value: props.health.profile.anamnesis },
+        { key: 'complaints', label: t('health.complaints'), value: complaints },
+        { key: 'goals', label: t('health.goals'), value: goals },
+        { key: 'operationsInjuries', label: t('health.operationsInjuries'), value: props.health.profile.operationsInjuries },
+        { key: 'medicines', label: t('health.medicines'), value: props.health.profile.medicines },
+        { key: 'supplements', label: t('health.supplements'), value: props.health.profile.supplements },
+    ];
+
+    if (complaints === null && goals === null && props.health.profile.complaintsGoals !== null) {
+        fields.splice(1, 2, {
+            key: 'complaintsGoals',
+            label: t('health.complaintsGoals'),
+            value: props.health.profile.complaintsGoals,
+        });
+    }
+
+    return fields.filter((field) => field.value);
+});
 </script>
 
 <template>

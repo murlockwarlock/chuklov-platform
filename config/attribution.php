@@ -12,4 +12,12 @@ return [
         'partner',
         'other',
     ],
+    'portal_sources' => [
+        'referral',
+        'telegram_channel',
+        'instagram',
+        'search',
+        'website',
+        'other',
+    ],
 ];

@@ -27,7 +27,11 @@ function initials(name: string): string {
 <template>
   <AppShell :title="t('specialists.title')" :portal="props.portal" active="more">
     <section class="portal-container portal-container--narrow portal-stack portal-stack--loose">
-      <PortalPageHeader :title="t('specialists.title')" />
+      <PortalPageHeader
+        :title="t('specialists.title')"
+        :back-href="props.portal.urls.more"
+        :back-label="t('common.back')"
+      />
       <div v-if="props.specialists.length" class="portal-grid portal-grid--cards">
         <Link
           v-for="specialist in props.specialists"

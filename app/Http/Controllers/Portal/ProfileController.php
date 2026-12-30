@@ -43,6 +43,7 @@ class ProfileController extends Controller
             'consentsSaved' => (bool) session()->pull('consents_saved', false),
             'currencySaved' => (bool) session()->pull('currency_saved', false),
             'avatarSaved' => (bool) session()->pull('avatar_saved', false),
+            'attributionSaved' => (bool) session()->pull('attribution_saved', false),
         ]);
     }
 

@@ -35,18 +35,51 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertSame('Энергоструктуры', $byKey['medical_test_031']['name']);
         self::assertSame(MedicalTestType::T12->value, $byKey['medical_test_031']['type']);
         self::assertSame(['31.2', '31.3'], $byKey['medical_test_031']['configuration']['default_subtests']);
+        self::assertSame(['31.2', '31.3'], array_column($byKey['medical_test_031']['configuration']['subtests'], 'key'));
         self::assertSame('Энергопотенциал', $byKey['medical_test_036']['name']);
         self::assertSame(MedicalTestType::T12->value, $byKey['medical_test_036']['type']);
         self::assertSame('main', $byKey['medical_test_036']['set']);
         self::assertSame(0, $byKey['medical_test_036']['configuration']['range']['min']);
         self::assertSame(1000, $byKey['medical_test_036']['configuration']['range']['max']);
         self::assertSame(500, $byKey['medical_test_036']['configuration']['rules']['energy_threshold']);
+        self::assertSame(200, $byKey['medical_test_036']['configuration']['rules']['critical_energy_threshold']);
+        self::assertSame('Критически мало', $byKey['medical_test_036']['configuration']['rules']['critical_energy_warning']);
+        self::assertSame(['normal', 'weakness'], array_keys($byKey['medical_test_006']['configuration']['tone_options']));
+        self::assertSame(['Норма', 'Слабость'], array_values($byKey['medical_test_006']['configuration']['tone_options']));
+        self::assertTrue($byKey['medical_test_006']['configuration']['rows'][0]['index_enabled']);
+        self::assertSame(['9.1'], array_column($byKey['medical_test_009']['configuration']['subtests'], 'key'));
+        self::assertSame(['9.1'], $byKey['medical_test_009']['configuration']['default_subtests']);
+        self::assertArrayNotHasKey('feelings', $byKey['medical_test_009']['configuration']);
+        self::assertCount(16, $byKey['medical_test_029']['configuration']['feelings']);
         self::assertSame('Специализированный тест по точке боли', $byKey['medical_test_037']['name']);
         self::assertSame(MedicalTestType::T6->value, $byKey['medical_test_037']['type']);
         self::assertSame('specialized', $byKey['medical_test_037']['set']);
         self::assertSame(
             ['37.1'],
             array_column($byKey['medical_test_037']['configuration']['subtests'], 'key'),
+        );
+        self::assertCount(12, $byKey['medical_test_037']['configuration']['subtests'][0]['rows']);
+        self::assertCount(14, $byKey['medical_test_037']['configuration']['subtests'][0]['provoking_points']);
+        self::assertSame(
+            [
+                'Поясница',
+                'Грудной отдел',
+                'Шея',
+                'Лопатка R',
+                'Лопатка L',
+                'Плечо R',
+                'Плечо L',
+                'Колено R',
+                'Колено L',
+                'Грудь R',
+                'Грудь L',
+                'Голова',
+            ],
+            array_column($byKey['medical_test_037']['configuration']['subtests'][0]['rows'], 'label'),
+        );
+        self::assertSame(
+            ['standing', 'bending', 'rising_from_chair', 'walking', 'rest'],
+            $byKey['medical_test_037']['configuration']['movement_options'],
         );
         self::assertCount(9, $byKey['medical_test_015']['configuration']['subtests'][1]['rows']);
         self::assertSame('25.6', $byKey['medical_test_025']['configuration']['subtests'][8]['key']);
@@ -61,6 +94,100 @@ final class MedicalStage1BEngineTest extends TestCase
         foreach (MedicalTestType::cases() as $type) {
             self::assertTrue($engine->supports($type), $type->value);
         }
+    }
+
+    public function test_test_6_calculated_index_uses_the_weakness_count_scale(): void
+    {
+        $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_006');
+        self::assertIsArray($definition);
+
+        $phase = ['rows' => array_map(
+            static fn (int $index): array => ['key' => 'row_'.$index, 'tone' => $index <= 4 ? 'weakness' : 'normal'],
+            range(1, 12),
+        )];
+
+        self::assertSame(
+            2,
+            (new MedicalClinicalTypeEngine)->calculatedGeneralIndexFromTone($definition['configuration'], $phase),
+        );
+    }
+
+    public function test_historical_tone_value_remains_valid_only_for_the_same_phase_and_row(): void
+    {
+        $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_006');
+        self::assertIsArray($definition);
+        self::assertSame(['Норма', 'Слабость'], array_values($definition['configuration']['tone_options']));
+        $rowKey = $definition['configuration']['rows'][0]['key'];
+        $row = $definition['configuration']['rows'][0];
+        $historicalRow = ['key' => $rowKey, 'tone' => 'hypotone'];
+        foreach (['side', 'linked_segment', 'input_mode'] as $field) {
+            if (array_key_exists($field, $row)) {
+                $historicalRow[$field] = $row[$field];
+            }
+        }
+
+        (new MedicalClinicalTypeEngine)->validate(
+            MedicalTestType::T1,
+            $definition['configuration'],
+            ['rows' => [$historicalRow]],
+            null,
+            null,
+            ['before' => ['rows' => [$historicalRow]]],
+        );
+    }
+
+    public function test_historical_tone_value_does_not_authorize_another_row(): void
+    {
+        $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_006');
+        self::assertIsArray($definition);
+        $rowKey = $definition['configuration']['rows'][1]['key'];
+        $row = $definition['configuration']['rows'][1];
+        $historicalRow = ['key' => $rowKey, 'tone' => 'hypotone'];
+        foreach (['side', 'linked_segment', 'input_mode'] as $field) {
+            if (array_key_exists($field, $row)) {
+                $historicalRow[$field] = $row[$field];
+            }
+        }
+        $preservedRow = ['key' => $definition['configuration']['rows'][0]['key'], 'tone' => 'hypotone'];
+        foreach (['side', 'linked_segment', 'input_mode'] as $field) {
+            if (array_key_exists($field, $definition['configuration']['rows'][0])) {
+                $preservedRow[$field] = $definition['configuration']['rows'][0][$field];
+            }
+        }
+
+        $this->expectException(ValidationException::class);
+        (new MedicalClinicalTypeEngine)->validate(
+            MedicalTestType::T1,
+            $definition['configuration'],
+            ['rows' => [$historicalRow]],
+            null,
+            null,
+            ['before' => ['rows' => [$preservedRow]]],
+        );
+    }
+
+    public function test_historical_tone_value_does_not_authorize_the_other_phase(): void
+    {
+        $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_006');
+        self::assertIsArray($definition);
+        $rowKey = $definition['configuration']['rows'][0]['key'];
+        $row = $definition['configuration']['rows'][0];
+        $historicalRow = ['key' => $rowKey, 'tone' => 'hypotone'];
+        foreach (['side', 'linked_segment', 'input_mode'] as $field) {
+            if (array_key_exists($field, $row)) {
+                $historicalRow[$field] = $row[$field];
+            }
+        }
+
+        $this->expectException(ValidationException::class);
+        (new MedicalClinicalTypeEngine)->validate(
+            MedicalTestType::T1,
+            $definition['configuration'],
+            null,
+            ['rows' => [$historicalRow]],
+            null,
+            ['before' => ['rows' => [$historicalRow]]],
+        );
     }
 
     public function test_typed_rules_count_before_and_after_without_counting_empty_normal_values(): void
@@ -285,6 +412,27 @@ final class MedicalStage1BEngineTest extends TestCase
         self::assertTrue($evaluation->failClosed);
         self::assertSame(0, $evaluation->beforeCount);
         self::assertNotEmpty($evaluation->warnings);
+    }
+
+    public function test_t12_uses_the_approved_energy_boundaries_and_critical_warning(): void
+    {
+        $definition = collect(MedicalStage1BCatalogPreset::definitions())->firstWhere('key', 'medical_test_036');
+        self::assertIsArray($definition);
+        $configuration = $definition['configuration'];
+        $engine = new MedicalClinicalTypeEngine;
+
+        $atViolationBoundary = $engine->evaluate(MedicalTestType::T12, $configuration, ['energy' => 500], null);
+        $belowViolationBoundary = $engine->evaluate(MedicalTestType::T12, $configuration, ['energy' => 450], null);
+        $atCriticalBoundary = $engine->evaluate(MedicalTestType::T12, $configuration, ['energy' => 200], null);
+        $belowCriticalBoundary = $engine->evaluate(MedicalTestType::T12, $configuration, ['energy' => 150], null);
+
+        self::assertSame(0, $atViolationBoundary->beforeCount);
+        self::assertSame(1, $belowViolationBoundary->beforeCount);
+        self::assertSame([], $belowViolationBoundary->warnings);
+        self::assertSame(1, $atCriticalBoundary->beforeCount);
+        self::assertSame([], $atCriticalBoundary->warnings);
+        self::assertSame(1, $belowCriticalBoundary->beforeCount);
+        self::assertContains('Критически мало', $belowCriticalBoundary->warnings);
     }
 
     public function test_t1_standing_and_lying_share_one_violation_identity(): void

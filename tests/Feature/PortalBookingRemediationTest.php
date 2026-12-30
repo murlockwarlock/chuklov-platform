@@ -918,6 +918,7 @@ class PortalBookingRemediationTest extends TestCase
         $this->post(route('portal.medical-profile.update', $query), [
             'expected_snapshot' => $snapshot, 'complaints' => 'Synthetic symptoms', 'goals' => 'Synthetic goals',
             'answers' => ['symptoms' => ['neck'], 'pain_vas' => null, 'no_chronic_conditions' => true, 'had_operations' => false, 'had_injuries' => false],
+            'consents' => $this->acceptedConsents($organization),
         ])->assertSessionHasNoErrors()->assertRedirect(route('portal.bookings.index'));
         $bookingsPage = $this->get(route('portal.bookings.index'))->assertOk()->viewData('page');
         self::assertSame('Медицинские данные подтверждены', $bookingsPage['flash']['success'] ?? null);

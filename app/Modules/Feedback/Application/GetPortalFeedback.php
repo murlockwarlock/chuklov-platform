@@ -46,6 +46,7 @@ final class GetPortalFeedback
             'enabled' => $config['enabled'],
             'positiveThreshold' => $config['positiveThreshold'],
             'lowScoreFeedbackRequired' => $config['lowScoreFeedbackRequired'],
+            'positiveDescription' => $config['positiveReviewText'][$locale],
             'reviewLinks' => $links,
             'reviewDestinations' => $destinations,
             'submitUrl' => route('portal.feedback.store'),

@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Modules\ClientPortal\Application\PortalClientMessages;
 use App\Modules\Identity\Application\AcceptPatientInvitation;
 use App\Modules\Identity\Application\BindPatientInvitationToAccount;
+use App\Modules\Identity\Application\CreatePlatformLegalDocumentDraft;
 use App\Modules\Identity\Application\CreatePatientProfile;
 use App\Modules\Identity\Application\EnsureSelfPatientProfile;
 use App\Modules\Identity\Application\GrantPatientAccess;
@@ -13,6 +14,7 @@ use App\Modules\Identity\Application\IssuePatientInvitation;
 use App\Modules\Identity\Application\ResolvePatientClinicalClient;
 use App\Modules\Identity\Application\RevokePatientAccess;
 use App\Modules\Identity\Application\RevokePatientRelationship;
+use App\Modules\Identity\Application\PublishLegalDocument;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Identity\Domain\Models\LegalDocument;
 use App\Modules\Identity\Domain\Models\PatientAccessGrant;
@@ -565,6 +567,14 @@ final class PatientProfileTest extends TestCase
             'expected_snapshot' => $snapshot, 'complaints' => $complaints, 'goals' => 'Synthetic goals',
             'answers' => ['symptoms' => [], 'pain_vas' => null, 'no_chronic_conditions' => true,
                 'had_operations' => false, 'had_injuries' => false],
+            'consents' => LegalDocument::query()
+                ->where('organization_id', config('tenancy.default_organization_id'))
+                ->whereIn('document_type', ['offer', 'privacy', 'medical_disclaimer'])
+                ->get()
+                ->map(static fn (LegalDocument $document): array => [
+                    'legal_document_id' => $document->getKey(),
+                    'granted' => true,
+                ])->all(),
         ])->assertSessionHasNoErrors()->assertRedirect();
     }
 
@@ -574,6 +584,23 @@ final class PatientProfileTest extends TestCase
         app(OrganizationContext::class)->set($organization);
         config()->set('tenancy.default_organization_id', $organization->getKey());
         OrganizationFeatureFlag::factory()->forOrganization($organization)->create(['feature_key' => OrganizationFeature::ClientRecords->value, 'enabled' => true]);
+        foreach ([
+            'offer' => 'offer_consent',
+            'privacy' => 'privacy_consent',
+            'medical_disclaimer' => 'medical_consent',
+        ] as $documentType => $purpose) {
+            app(PublishLegalDocument::class)->handle(
+                app(CreatePlatformLegalDocumentDraft::class)->handle(
+                    organization: $organization,
+                    documentType: $documentType,
+                    purpose: $purpose,
+                    locale: 'ru',
+                    version: '2026-12-28-'.$documentType,
+                    content: 'Synthetic legal fixture.',
+                    isRequired: true,
+                ),
+            );
+        }
 
         return Client::factory()->forOrganization($organization)->create();
     }

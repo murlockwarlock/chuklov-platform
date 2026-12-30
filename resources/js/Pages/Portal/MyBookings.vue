@@ -35,7 +35,11 @@ const { locale, t } = usePortalLocale();
     active="bookings"
   >
     <section class="portal-container portal-container--wide portal-stack portal-stack--loose">
-      <PortalPageHeader :title="t('bookings.title')">
+      <PortalPageHeader
+        :title="t('bookings.title')"
+        :back-href="props.portal.urls.more"
+        :back-label="t('common.back')"
+      >
         <template #actions>
           <Link
             :href="props.urls.create"
