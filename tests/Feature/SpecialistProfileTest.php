@@ -4,11 +4,13 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\Specialists\Pages\CreateSpecialist as CreateSpecialistPage;
 use App\Filament\Resources\Specialists\Pages\EditSpecialist as EditSpecialistPage;
+use App\Filament\Resources\Specialists\Pages\ViewSpecialist as ViewSpecialistPage;
 use App\Models\User;
 use App\Modules\ClientPortal\Application\ProjectPortalSpecialist;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Domain\Enums\OrganizationFeature;
+use App\Modules\Organizations\Domain\Enums\OrganizationRole;
 use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Organizations\Domain\Models\OrganizationFeatureFlag;
 use App\Modules\Scheduling\Application\AssignSpecialistToService;
@@ -402,6 +404,40 @@ final class SpecialistProfileTest extends TestCase
             ->assertSet('data.display_name', 'Андрей Лебедев');
 
         self::assertDatabaseMissing('specialists', ['display_name' => 'Андрей Лебедев']);
+    }
+
+    public function test_specialist_contacts_are_visible_only_to_organization_administrators(): void
+    {
+        $organization = Organization::factory()->create();
+        $admin = User::factory()->forOrganization($organization)->create();
+        $staff = User::factory()->forOrganization($organization, OrganizationRole::Staff)->create();
+        $this->setOrganization($organization);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $specialist = app(CreateSpecialist::class)->handle(
+            actor: $admin,
+            displayName: 'Контакты специалиста',
+            profileAttributes: [
+                'phone' => '+77001234567',
+                'email' => 'specialist@example.com',
+                'telegram' => '@specialist_work',
+                'instagram' => '@specialist_support',
+            ],
+        );
+
+        Livewire::actingAs($admin)
+            ->test(ViewSpecialistPage::class, ['record' => $specialist->getKey()])
+            ->assertSee('+77001234567')
+            ->assertSee('specialist@example.com')
+            ->assertSee('@specialist_work')
+            ->assertSee('@specialist_support');
+
+        Livewire::actingAs($staff)
+            ->test(ViewSpecialistPage::class, ['record' => $specialist->getKey()])
+            ->assertDontSee('+77001234567')
+            ->assertDontSee('specialist@example.com')
+            ->assertDontSee('@specialist_work')
+            ->assertDontSee('@specialist_support');
     }
 
     public function test_client_specialist_projections_exclude_contacts_and_keep_internal_data(): void

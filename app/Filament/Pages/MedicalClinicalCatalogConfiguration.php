@@ -94,6 +94,11 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
 
     public function mount(): void
     {
+        $this->refreshCatalog();
+    }
+
+    private function refreshCatalog(): void
+    {
         $organizationId = app(OrganizationContext::class)->id();
         $catalog = app(MedicalClinicalCatalog::class);
         $this->causeOptions = $catalog->allCauseOptions($organizationId);
@@ -156,6 +161,18 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             'problem_tags' => $problemTags,
             'complaints' => $complaints,
         ]);
+    }
+
+    public function toggleArchivedCauses(): void
+    {
+        $this->showArchivedCauses = ! $this->showArchivedCauses;
+        $this->refreshCatalog();
+    }
+
+    public function toggleArchivedProblemTags(): void
+    {
+        $this->showArchivedProblemTags = ! $this->showArchivedProblemTags;
+        $this->refreshCatalog();
     }
 
     public function form(Schema $schema): Schema
@@ -925,19 +942,13 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                 ->icon(fn (): string => $this->showArchivedCauses ? 'heroicon-o-eye-slash' : 'heroicon-o-archive-box')
                 ->color('gray')
                 ->authorize(fn (): bool => self::canAccess())
-                ->action(function (): void {
-                    $this->showArchivedCauses = ! $this->showArchivedCauses;
-                    $this->mount();
-                }),
+                ->action('toggleArchivedCauses'),
             Action::make('toggleArchivedProblemTags')
                 ->label(fn (): string => $this->showArchivedProblemTags ? __('Скрыть отключённые категории') : __('Показать отключённые категории'))
                 ->icon(fn (): string => $this->showArchivedProblemTags ? 'heroicon-o-eye-slash' : 'heroicon-o-archive-box')
                 ->color('gray')
                 ->authorize(fn (): bool => self::canAccess())
-                ->action(function (): void {
-                    $this->showArchivedProblemTags = ! $this->showArchivedProblemTags;
-                    $this->mount();
-                }),
+                ->action('toggleArchivedProblemTags'),
             Action::make('downloadProblemTagsTemplate')
                 ->label(__('Скачать шаблон категорий'))
                 ->icon('heroicon-o-arrow-down-tray')

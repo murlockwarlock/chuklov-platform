@@ -677,6 +677,9 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         $component->callAction('toggleArchivedCauses');
         self::assertTrue(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для восстановления'));
 
+        $component->callAction('toggleArchivedCauses');
+        self::assertFalse(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для восстановления'));
+
         $component->fillForm([
             'causes' => [[
                 'id' => MedicalCauseDefinition::query()->where('organization_id', $organization->getKey())->value('id'),
