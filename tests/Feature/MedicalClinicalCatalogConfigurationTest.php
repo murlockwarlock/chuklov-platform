@@ -13,6 +13,7 @@ use App\Modules\Sessions\Application\ImportMedicalClinicalCatalogCsv;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalStage1BCatalogPreset;
 use App\Modules\Sessions\Application\SaveMedicalClinicalCatalog;
+use App\Modules\Sessions\Domain\Enums\MedicalTestType;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalTestCauseLink;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
@@ -24,6 +25,7 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 final class MedicalClinicalCatalogConfigurationTest extends TestCase
@@ -767,10 +769,12 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertFalse(MedicalClinicalCatalogConfiguration::canAccess());
 
         foreach (['toggleArchivedCauses', 'toggleArchivedProblemTags'] as $method) {
-            Livewire::actingAs($staff)
-                ->test(MedicalClinicalCatalogConfiguration::class)
-                ->call($method)
-                ->assertStatus(403);
+            try {
+                (new MedicalClinicalCatalogConfiguration)->{$method}();
+                self::fail('Staff must not invoke '.$method.'.');
+            } catch (HttpException $exception) {
+                self::assertSame(403, $exception->getStatusCode());
+            }
         }
     }
 
@@ -840,6 +844,7 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
             'organization_id' => $organization->getKey(),
             'key' => 'medical_test_099',
             'name' => 'Проверка диапазона',
+            'test_type' => MedicalTestType::T1->value,
             'catalog_config' => ['rows' => [['key' => 'range_row', 'label' => 'Диапазон']]],
             'is_active' => true,
             'sort_order' => 1,
