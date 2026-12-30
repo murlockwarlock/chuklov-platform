@@ -12,7 +12,7 @@ closeout-изменения. Он не заменяет исходные тре�
 
 | Пункт | PR / evidence | Статус | Фактический результат и остаток |
 |---|---|---|---|
-| D-1 | PR #106, Chromium/WebKit Portal checks | VERIFIED | Кнопки возврата на согласованных экранах работают; повторный вход через Portal не раскрывает CRM-контакты. |
+| D-1 | PR #106, Telegram menu configuration and existing acceptance evidence | VERIFIED | Д-1 относится к отсутствию кнопки/пункта «Наши специалисты» в меню бота. Такой пункт отсутствует; каталог специалистов остаётся функцией Mini App. Кнопки «Назад» относятся к Д-11 и не являются доказательством Д-1. |
 | D-2 | PR #106, Portal projections | VERIFIED | Portal и форма записи не получают телефон, email, Telegram или Instagram специалиста. |
 | D-3 | PR #103, targeted medical regression | VERIFIED | Энергопотенциал отделён в тест 36, утверждённый сценарий и пороги проверены. |
 | D-4 | PR #103, catalog assertions | VERIFIED | Активный каталог соответствует согласованному набору без возвращения удалённого теста. |
@@ -23,10 +23,10 @@ closeout-изменения. Он не заменяет исходные тре�
 | D-9 | PR #104, concurrent save regression | VERIFIED | Повторное сохранение в одной вкладке не создаёт ложный конфликт; конфликт двух вкладок сохраняется. |
 | D-10 | PR #104, CRM -> service -> Portal scenario | VERIFIED | Дополнительная валюта включалась администратором, выбиралась в услуге, цена и валюта наблюдались в Portal, исходные настройки восстановлены. |
 | D-11 | PR #106, Chromium/WebKit | VERIFIED | Переводы, подписи разделов и навигация Mini App проверены в доступной Portal части. |
-| D-12 | PR #106 Portal evidence, closeout code | PARTIALLY VERIFIED | Portal не получает контакты. В closeout-коде CRM-поля прямых контактов и служебный Telegram status ограничены `ManageSpecialists`, то есть Owner/Administrator. Отдельный live-сеанс под Staff не запускался, поскольку защищённый QA CRM-профиль имеет роль Administrator. |
+| D-12 | PR #106/#107, SpecialistProfileTest | VERIFIED | Portal не получает контакты. CRM-поля прямых контактов, служебный Telegram status и связанный staffUser.email ограничены ManageSpecialists, то есть Owner/Administrator; целевой regression проверяет Staff denial, а не только клиентское скрытие. |
 | D-13 | PR #104, PostgreSQL boundary checks | VERIFIED | Историяless-сервис удаляется только при отсутствии зависимостей, сервис с историей архивируется; tenant lock проверен. |
 | D-14 | PR #104, RU/EN feedback scenario | VERIFIED | Текст запроса отзыва редактируется через существующие настройки обратной связи, сохраняется после reload и отображается клиенту. |
-| D-15 | Existing staging operational evidence | VERIFIED | Временные пути, health thresholds, timers и безопасная cleanup-логика проверены на staging. |
+| D-15 | Existing staging evidence, c2241578 | VERIFIED | Для исходного HTTP 500 зафиксирована причина в исчерпании временного хранилища ImageMagick/PHP. После исправления на staging прошли проверки открытия, отмены и reload модальных действий карты сеанса, «Добавить причину» и импорта; HTTP 500 в этом сценарии больше не воспроизводился. |
 | D-16 | PR #103, medical catalog checks | VERIFIED | Русские названия согласованных тестов отображаются в CRM и Portal-сценариях. |
 | D-17 | PR #103, import mechanism evidence; Denis XLSX in Downloads | CONFIGURATION REQUIRED | CSV/XLSX механизм, row errors, tenant scope и demo binding проверены. Фактический файл Дениса от 17.12 в staging не импортирован или не подтверждён как загруженная база. Работоспособность тестов 30/31/35 не равна наличию настроенных tag rules. |
 | D-18 | PR #105, medical questionnaire regression | VERIFIED | Сохранение жалоб, оценки, операции/травмы, анализы, legal consent evidence и просмотр сохранённой анкеты проверены целевыми сценариями. |
@@ -50,6 +50,12 @@ closeout-изменения. Он не заменяет исходные тре�
 
 S-3, S-4, S-5, S-6 и S-7 не входят в остаток работ, критерии сдачи, технический
 долг или оценку готовности проекта.
+
+## CR-02: видеоистории Mini App
+
+| Пункт | PR / evidence | Статус | Фактический результат и остаток |
+|---|---|---|---|
+| CR-02 | PR #104, targeted staging demo-video journey | VERIFIED (механизм) / CONFIGURATION REQUIRED (контент) | Через CRM проверены загрузка временного demo-видео, публикация, отображение и воспроизведение на главной Mini App, затем снятие с публикации; временное медиа удалено. Механизм работает. Утверждённые видео и подписи заказчика не предоставлены, поэтому реальный контент ожидается от заказчика. |
 
 ## Отдельные ограничения и известный технический долг
 

@@ -417,6 +417,7 @@ final class SpecialistProfileTest extends TestCase
         $specialist = app(CreateSpecialist::class)->handle(
             actor: $admin,
             displayName: 'Контакты специалиста',
+            staffUserId: $staff->getKey(),
             profileAttributes: [
                 'phone' => '+77001234567',
                 'email' => 'specialist@example.com',
@@ -430,14 +431,16 @@ final class SpecialistProfileTest extends TestCase
             ->assertSee('+77001234567')
             ->assertSee('specialist@example.com')
             ->assertSee('@specialist_work')
-            ->assertSee('@specialist_support');
+            ->assertSee('@specialist_support')
+            ->assertSee($staff->email);
 
         Livewire::actingAs($staff)
             ->test(ViewSpecialistPage::class, ['record' => $specialist->getKey()])
             ->assertDontSee('+77001234567')
             ->assertDontSee('specialist@example.com')
             ->assertDontSee('@specialist_work')
-            ->assertDontSee('@specialist_support');
+            ->assertDontSee('@specialist_support')
+            ->assertDontSee($staff->email);
     }
 
     public function test_client_specialist_projections_exclude_contacts_and_keep_internal_data(): void

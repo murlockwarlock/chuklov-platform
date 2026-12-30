@@ -144,7 +144,8 @@ class SpecialistResource extends LocalizedResource
                                 : (CrmEntityLinks::specialistUrl($record) === null ? null : 'primary')),
                         TextEntry::make('staffUser.email')
                             ->label(__('Email сотрудника'))
-                            ->placeholder(__('Не указан')),
+                            ->placeholder(__('Не указан'))
+                            ->visible(fn (): bool => self::canManageInternalContacts()),
                         TextEntry::make('notifications_enabled')
                             ->label(__('Уведомления специалисту'))
                             ->formatStateUsing(fn (bool $state): string => $state ? __('Включены') : __('Выключены')),
