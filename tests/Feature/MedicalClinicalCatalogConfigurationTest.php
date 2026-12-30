@@ -675,10 +675,10 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         $component = Livewire::actingAs($admin)->test(MedicalClinicalCatalogConfiguration::class);
         self::assertFalse(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для восстановления'));
 
-        $component->callAction('toggleArchivedCauses');
+        $component->call('toggleArchivedCauses');
         self::assertTrue(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для восстановления'));
 
-        $component->callAction('toggleArchivedCauses');
+        $component->call('toggleArchivedCauses');
         self::assertFalse(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для восстановления'));
 
         $component->fillForm([
@@ -733,15 +733,15 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
                 ]],
             ]);
 
-        $component->callAction('toggleArchivedCauses');
+        $component->call('toggleArchivedCauses');
         self::assertTrue(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Несохранённая причина'));
         self::assertTrue(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для черновика'));
 
-        $component->callAction('toggleArchivedProblemTags');
+        $component->call('toggleArchivedProblemTags');
         self::assertTrue(collect($component->instance()->data['problem_tags'] ?? [])->contains('name', 'Несохранённая категория'));
         self::assertTrue(collect($component->instance()->data['problem_tags'] ?? [])->contains('name', 'Архивная категория для черновика'));
 
-        $component->callAction('toggleArchivedCauses');
+        $component->call('toggleArchivedCauses');
         self::assertTrue(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Несохранённая причина'));
         self::assertFalse(collect($component->instance()->data['causes'] ?? [])->contains('name', 'Архивная причина для черновика'));
 
@@ -764,6 +764,8 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         [$organization] = $this->fixture();
         $staff = User::factory()->forOrganization($organization, OrganizationRole::Staff)->create();
         $this->resolveFilamentContext($staff, $organization);
+        self::assertSame(OrganizationRole::Staff, $staff->membershipFor($organization)?->role);
+        self::assertFalse(MedicalClinicalCatalogConfiguration::canAccess());
 
         foreach (['toggleArchivedCauses', 'toggleArchivedProblemTags'] as $method) {
             try {
