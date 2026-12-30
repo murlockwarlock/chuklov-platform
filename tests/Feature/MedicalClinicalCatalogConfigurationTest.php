@@ -24,7 +24,6 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
-use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 final class MedicalClinicalCatalogConfigurationTest extends TestCase
@@ -768,14 +767,10 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         self::assertFalse(MedicalClinicalCatalogConfiguration::canAccess());
 
         foreach (['toggleArchivedCauses', 'toggleArchivedProblemTags'] as $method) {
-            try {
-                Livewire::actingAs($staff)
-                    ->test(MedicalClinicalCatalogConfiguration::class)
-                    ->call($method);
-                self::fail('Staff must not invoke '.$method.'.');
-            } catch (HttpException $exception) {
-                self::assertSame(403, $exception->getStatusCode());
-            }
+            Livewire::actingAs($staff)
+                ->test(MedicalClinicalCatalogConfiguration::class)
+                ->call($method)
+                ->assertStatus(403);
         }
     }
 
@@ -871,7 +866,7 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
             );
             self::fail('An invalid late binding must fail the complete import.');
         } catch (ValidationException $exception) {
-            $message = implode(' ', $exception->errors()['file'] ?? []);
+            $message = collect($exception->errors())->flatten()->implode(' ');
             self::assertStringContainsString('Строка 3', $message);
             self::assertStringContainsString('missing_row', $message);
         }
