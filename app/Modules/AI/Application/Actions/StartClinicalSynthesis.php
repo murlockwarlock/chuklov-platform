@@ -596,17 +596,7 @@ final readonly class StartClinicalSynthesis
             }
 
             $testFacts = collect((array) ($session['test_results'] ?? []))
-                ->map(static function (mixed $test): string {
-                    if (! is_array($test)) {
-                        return '';
-                    }
-
-                    return trim(implode('; ', array_filter([
-                        (string) ($test['test_name'] ?? ''),
-                        isset($test['before_label']) ? 'до: '.(string) $test['before_label'] : null,
-                        isset($test['after_label']) ? 'после: '.(string) $test['after_label'] : null,
-                    ])));
-                })
+                ->map(fn (mixed $test): string => is_array($test) ? $this->testFacts($test) : '')
                 ->filter()
                 ->take(5)
                 ->implode(' | ');
@@ -623,6 +613,101 @@ final readonly class StartClinicalSynthesis
         }
 
         return implode('; ', array_filter($parts, static fn (string $value): bool => $value !== ''));
+    }
+
+    /** @param array<string, mixed> $test */
+    private function testFacts(array $test): string
+    {
+        $parts = array_filter([
+            $this->boundedText($test['test_name'] ?? '', 100),
+            isset($test['before_label']) ? 'до: '.$this->boundedText($test['before_label'], 80) : null,
+            isset($test['after_label']) ? 'после: '.$this->boundedText($test['after_label'], 80) : null,
+            array_key_exists('before_violation_count', $test) ? 'нарушений до: '.(int) $test['before_violation_count'] : null,
+            array_key_exists('after_violation_count', $test) ? 'нарушений после: '.(int) $test['after_violation_count'] : null,
+            ($test['priority'] ?? false) === true ? 'приоритет: да' : null,
+            ($test['stabilized'] ?? false) === true ? 'стабилизация: да' : null,
+            ($test['complex_case'] ?? false) === true ? 'сложный случай: да' : null,
+            $this->testListFact('причины', $test['causes'] ?? null, 3),
+            $this->testListFact('регионы приоритета', $test['priority_regions'] ?? null, 5),
+            $this->testListFact('предупреждения', $test['warnings'] ?? null, 3),
+            $this->compactStructuredTestFact($test['structured'] ?? null),
+        ], static fn (mixed $value): bool => is_string($value) && $value !== '');
+
+        return $this->boundedText(implode('; ', $parts), 900);
+    }
+
+    private function testListFact(string $label, mixed $value, int $limit): ?string
+    {
+        $items = collect(is_array($value) ? $value : [])
+            ->map(fn (mixed $item): mixed => is_array($item)
+                ? ($item['name'] ?? $item['label'] ?? null)
+                : $item)
+            ->all();
+        $items = $this->textList($items, $limit, 100);
+
+        return $items === [] ? null : $label.': '.implode(', ', $items);
+    }
+
+    private function compactStructuredTestFact(mixed $value): ?string
+    {
+        $compact = $this->compactStructuredTestValue($value);
+        if (! is_array($compact) || $compact === []) {
+            return null;
+        }
+
+        $encoded = json_encode($compact, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (! is_string($encoded) || $encoded === '{}' || $encoded === '[]') {
+            return null;
+        }
+
+        return 'заполненные структурированные данные: '.$this->boundedText($encoded, 520);
+    }
+
+    private function compactStructuredTestValue(mixed $value, int $depth = 0): mixed
+    {
+        if ($depth > 4) {
+            return null;
+        }
+        if (is_string($value)) {
+            return $this->boundedText($value, 120);
+        }
+        if (is_int($value) || is_float($value) || is_bool($value)) {
+            return $value;
+        }
+        if (! is_array($value)) {
+            return null;
+        }
+
+        $source = array_is_list($value)
+            ? array_slice($value, 0, 12)
+            : array_slice($value, 0, 24, true);
+        $result = [];
+        foreach ($source as $key => $item) {
+            $key = (string) $key;
+            if ($this->isTechnicalStructuredTestKey($key)) {
+                continue;
+            }
+
+            $compact = $this->compactStructuredTestValue($item, $depth + 1);
+            if ($compact === null || $compact === '' || $compact === []) {
+                continue;
+            }
+            $result[$key] = $compact;
+        }
+
+        return $result;
+    }
+
+    private function isTechnicalStructuredTestKey(string $key): bool
+    {
+        return in_array($key, [
+            'test_id',
+            'definition_id',
+            'value_id',
+            'before_value_id',
+            'after_value_id',
+            'lineage_key',
+        ], true) || str_ends_with($key, '_id') || str_ends_with($key, '_ids');
     }
 
     /** @param list<array<string, mixed>> $sessions */

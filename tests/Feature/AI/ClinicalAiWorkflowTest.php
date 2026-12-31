@@ -53,6 +53,7 @@ use App\Modules\Sessions\Application\ReviewSessionPostureAiDraft;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentGallery;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentPlane;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
+use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Modules\Specialists\Domain\Models\Specialist;
 use App\Modules\Surveys\Domain\Enums\SurveyAttemptStatus;
 use App\Modules\Surveys\Domain\Enums\SurveyVersionStatus;
@@ -488,6 +489,81 @@ final class ClinicalAiWorkflowTest extends TestCase
                 ->filter(static fn (array $reference): bool => ($reference['type'] ?? null) === 'medical_session')
                 ->pluck('id')
                 ->all(),
+        );
+    }
+
+    public function test_session_preparation_passes_filled_structured_test_facts_to_the_existing_draft_workflow(): void
+    {
+        Queue::fake();
+        $specialist = Specialist::factory()->forOrganization($this->organization)->create();
+        $definition = MedicalTestDefinition::query()->create([
+            'organization_id' => $this->organization->getKey(),
+            'key' => 'ai_session_structured_test',
+            'name' => 'Синтетический тест измерений',
+            'section' => 'Синтетика',
+            'test_type' => 'T13',
+            'catalog_config' => [
+                'version' => 1,
+                'rows' => [[
+                    'key' => 'otto',
+                    'label' => 'Отто',
+                    'unit_options' => ['cm'],
+                    'phase_options' => ['flexion'],
+                    'fixed_movement_phase' => 'flexion',
+                ]],
+                'measurement_units' => ['cm'],
+                'rules' => ['index_violation' => [1, 2, 3], 'classification_enabled' => false],
+            ],
+            'catalog_set' => 'specialized',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $session = MedicalSession::query()->findOrFail(app(CreateSession::class)->handle(
+            $this->staff,
+            $this->client,
+            new CreateSessionCommand(
+                specialistId: (int) $specialist->getKey(),
+                occurredAt: Carbon::parse('2026-11-18 10:00:00', 'UTC'),
+                testResults: [[
+                    'test_id' => $definition->getKey(),
+                    'structured' => [
+                        'before' => [
+                            'rows' => [[
+                                'key' => 'otto',
+                                'measurement' => 12,
+                                'unit' => 'cm',
+                                'movement_phase' => 'flexion',
+                            ]],
+                        ],
+                        'after' => [
+                            'rows' => [[
+                                'key' => 'otto',
+                                'measurement' => 13,
+                                'unit' => 'cm',
+                                'movement_phase' => 'flexion',
+                            ]],
+                        ],
+                    ],
+                ]],
+            ),
+        )->id);
+
+        $run = app(StartClinicalSynthesis::class)->handleSession($this->staff, $this->client, $session);
+        $payload = AiRunPayload::query()->where('ai_run_id', $run->getKey())->firstOrFail();
+        $prompt = app(MedicalEncryptorInterface::class)->decryptField(
+            $this->organization->id,
+            $payload->encrypted_user_prompt,
+            $payload->encryption_key_version,
+        );
+
+        self::assertStringContainsString('Синтетический тест измерений', (string) $prompt);
+        self::assertStringContainsString('заполненные структурированные данные', (string) $prompt);
+        self::assertStringContainsString('"measurement":12', (string) $prompt);
+        self::assertStringContainsString('"measurement":13', (string) $prompt);
+        self::assertContains(
+            ['type' => 'medical_session', 'id' => $session->getKey()],
+            $run->input_references,
         );
     }
 
