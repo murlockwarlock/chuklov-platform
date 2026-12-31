@@ -595,23 +595,14 @@ final readonly class StartClinicalSynthesis
                 $parts[] = 'Структурированные жалобы: '.$painFacts;
             }
 
-            $testFacts = collect((array) ($session['test_results'] ?? []))
-                ->map(static function (mixed $test): string {
-                    if (! is_array($test)) {
-                        return '';
-                    }
-
-                    return trim(implode('; ', array_filter([
-                        (string) ($test['test_name'] ?? ''),
-                        isset($test['before_label']) ? 'до: '.(string) $test['before_label'] : null,
-                        isset($test['after_label']) ? 'после: '.(string) $test['after_label'] : null,
-                    ])));
-                })
+            $tests = collect((array) ($session['test_results'] ?? []))->filter(static fn (mixed $test): bool => is_array($test))->values();
+            $available = max(85, intdiv(2800, max(1, $tests->count())));
+            $testFacts = $tests
+                ->map(fn (array $test): string => $this->testFacts($test, $available))
                 ->filter()
-                ->take(5)
-                ->implode(' | ');
-            if ($testFacts !== '') {
-                $parts[] = 'Структурированные тесты: '.$testFacts;
+                ->values();
+            if ($testFacts->isNotEmpty()) {
+                $parts[] = 'Структурированные тесты (только разрешённые поля; позиции без названий не идентифицированы; остальные данные не включены): '.$testFacts->implode(' | ');
             }
 
             $beforeMeasurements = $this->measurementFacts($session['measurements'] ?? null, 'before');
@@ -625,6 +616,103 @@ final readonly class StartClinicalSynthesis
         return implode('; ', array_filter($parts, static fn (string $value): bool => $value !== ''));
     }
 
+    /** @param array<string, mixed> $test */
+    private function testFacts(array $test, int $budget): string
+    {
+        $before = $this->testPhaseFacts($test['structured']['before'] ?? null);
+        $after = $this->testPhaseFacts($test['structured']['after'] ?? null);
+        $beforeLabel = $this->boundedText($test['before_label'] ?? '', 80);
+        $afterLabel = $this->boundedText($test['after_label'] ?? '', 80);
+        if ($before === [] && $after === [] && $beforeLabel === '' && $afterLabel === '') {
+            return '';
+        }
+        $name = $this->boundedText($test['test_name'] ?? '', 35);
+        $phaseBudget = max(20, intdiv($budget - mb_strlen($name) - 16, 2));
+        return $name.'; до: '.$this->boundedPhaseFacts($beforeLabel !== '' ? [$beforeLabel, ...$before] : $before, $phaseBudget)
+            .'; после: '.$this->boundedPhaseFacts($afterLabel !== '' ? [$afterLabel, ...$after] : $after, $phaseBudget);
+    }
+
+    /** @param list<string> $facts */
+    private function boundedPhaseFacts(array $facts, int $budget): string
+    {
+        if ($facts === []) {
+            return 'нет данных';
+        }
+        $included = [];
+        foreach ($facts as $index => $fact) {
+            $candidate = implode(', ', [...$included, $fact]);
+            $reserve = $index < count($facts) - 1 ? mb_strlen(', опущено') : 0;
+            if (mb_strlen($candidate) + $reserve > $budget) {
+                break;
+            }
+            $included[] = $fact;
+        }
+        return implode(', ', $included).(count($included) < count($facts) ? ($included === [] ? 'опущено' : ', опущено') : '');
+    }
+
+    /** @return list<string> */
+    private function testPhaseFacts(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+        $facts = $this->testScalarFacts($value);
+        if (($value['tag_keys'] ?? []) !== [] || ($value['sequence'] ?? []) !== []) {
+            $facts[] = 'часть данных не включена';
+        }
+        foreach (['rows', 'feelings', 'subtests', 'provoking_points', 'entity_records'] as $collection) {
+            foreach (is_array($value[$collection] ?? null) ? $value[$collection] : [] as $index => $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $rowFacts = $this->testScalarFacts($row);
+                foreach ($rowFacts as $rowFact) {
+                    $facts[] = 'позиция '.((int) $index + 1).': '.$rowFact;
+                }
+                if ($collection === 'subtests') {
+                    foreach ($this->testPhaseFacts($row) as $nested) {
+                        $facts[] = 'подтест '.((int) $index + 1).': '.$nested;
+                    }
+                }
+            }
+        }
+        return $facts;
+    }
+
+    /** @param array<string, mixed> $value
+     * @return list<string>
+     */
+    private function testScalarFacts(array $value): array
+    {
+        $allowed = [
+            'measurement' => 'измерение', 'measurement_value' => 'значение', 'tone' => 'тонус',
+            'index' => 'индекс', 'angle' => 'угол', 'degrees' => 'градусы', 'finding' => 'результат',
+            'answer' => 'ответ', 'deviation' => 'отклонение', 'pain_intensity' => 'боль',
+            'tl_reduction_percent' => 'снижение боли %', 'energy' => 'энергия',
+            'pain_point' => 'болевая точка', 'tor_direction' => 'направление', 'method' => 'метод',
+            'movement' => 'движение', 'location' => 'расположение', 'entity_type' => 'вид',
+            'quantity' => 'количество', 'tor_rotation' => 'направление вращения',
+        ];
+        $facts = [];
+        foreach ($allowed as $key => $label) {
+            $item = $value[$key] ?? null;
+            if ((is_string($item) && trim($item) !== '') || is_int($item) || is_float($item)) {
+                $facts[] = $label.': '.$this->boundedText((string) $item, 60);
+            }
+        }
+        if (($value['marked'] ?? false) === true) {
+            $facts[] = 'отмечено';
+        }
+        if ($facts !== []) {
+            foreach (['unit' => 'единица', 'measurement_unit' => 'единица', 'movement_phase' => 'фаза движения'] as $key => $label) {
+                if (is_string($value[$key] ?? null) && trim($value[$key]) !== '') {
+                    $facts[] = $label.': '.$this->boundedText($value[$key], 60);
+                }
+            }
+        }
+        return $facts;
+    }
+
     /** @param list<array<string, mixed>> $sessions */
     private function sessionsContext(array $sessions, ?int $focusSessionId = null): string
     {
@@ -633,7 +721,20 @@ final readonly class StartClinicalSynthesis
             $lines[] = $this->sessionContext($session, $focusSessionId);
         }
 
-        return $this->boundedText(implode("\n", $lines), $focusSessionId === null ? 900 : 2200);
+        if ($focusSessionId === null) {
+            return $this->boundedText(implode("\n", $lines), 900);
+        }
+        $current = array_shift($lines) ?? '';
+        $result = $current;
+        $omitted = 0;
+        foreach ($lines as $line) {
+            if (mb_strlen($result."\n".$line) > 3800) {
+                $omitted++;
+                continue;
+            }
+            $result .= "\n".$line;
+        }
+        return $result.($omitted > 0 ? "\nИсторических сеансов пропущено: ".$omitted : '');
     }
 
     /** @param array<string, mixed> $result */

@@ -53,6 +53,7 @@ use App\Modules\Sessions\Application\ReviewSessionPostureAiDraft;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentGallery;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentPlane;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
+use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Modules\Specialists\Domain\Models\Specialist;
 use App\Modules\Surveys\Domain\Enums\SurveyAttemptStatus;
 use App\Modules\Surveys\Domain\Enums\SurveyVersionStatus;
@@ -489,6 +490,109 @@ final class ClinicalAiWorkflowTest extends TestCase
                 ->pluck('id')
                 ->all(),
         );
+    }
+
+    public function test_session_preparation_passes_filled_structured_test_facts_to_the_existing_draft_workflow(): void
+    {
+        Queue::fake();
+        $specialist = Specialist::factory()->forOrganization($this->organization)->create();
+        $definition = MedicalTestDefinition::query()->create([
+            'organization_id' => $this->organization->getKey(),
+            'key' => 'ai_session_structured_test',
+            'name' => 'Синтетический тест измерений',
+            'section' => 'Синтетика',
+            'test_type' => 'T13',
+            'catalog_config' => [
+                'version' => 1,
+                'rows' => [[
+                    'key' => 'otto',
+                    'label' => 'Отто',
+                    'unit_options' => ['cm'],
+                    'phase_options' => ['flexion'],
+                    'fixed_movement_phase' => 'flexion',
+                ]],
+                'measurement_units' => ['cm'],
+                'rules' => ['index_violation' => [1, 2, 3], 'classification_enabled' => false],
+            ],
+            'catalog_set' => 'specialized',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $session = MedicalSession::query()->findOrFail(app(CreateSession::class)->handle(
+            $this->staff,
+            $this->client,
+            new CreateSessionCommand(
+                specialistId: (int) $specialist->getKey(),
+                occurredAt: Carbon::parse('2026-11-18 10:00:00', 'UTC'),
+                testResults: [[
+                    'test_id' => $definition->getKey(),
+                    'structured' => [
+                        'before' => [
+                            'rows' => [[
+                                'key' => 'otto',
+                                'measurement' => 12,
+                                'unit' => 'cm',
+                                'movement_phase' => 'flexion',
+                            ]],
+                        ],
+                        'after' => [
+                            'rows' => [[
+                                'key' => 'otto',
+                                'measurement' => 13,
+                                'unit' => 'cm',
+                                'movement_phase' => 'flexion',
+                            ]],
+                        ],
+                    ],
+                ]],
+            ),
+        )->id);
+
+        $run = app(StartClinicalSynthesis::class)->handleSession($this->staff, $this->client, $session);
+        $payload = AiRunPayload::query()->where('ai_run_id', $run->getKey())->firstOrFail();
+        $prompt = app(MedicalEncryptorInterface::class)->decryptField(
+            $this->organization->id,
+            $payload->encrypted_user_prompt,
+            $payload->encryption_key_version,
+        );
+
+        self::assertStringContainsString('Синтетический тест измерений', (string) $prompt);
+        self::assertStringContainsString('до: позиция 1: измерение: 12', (string) $prompt);
+        self::assertStringContainsString('после: позиция 1: измерение: 13', (string) $prompt);
+        self::assertContains(
+            ['type' => 'medical_session', 'id' => $session->getKey()],
+            $run->input_references,
+        );
+    }
+
+    public function test_session_preparation_distinguishes_missing_zero_and_normal_across_26_tests(): void
+    {
+        $action = app(StartClinicalSynthesis::class);
+        $method = new \ReflectionMethod($action, 'sessionsContext');
+        $tests = [];
+        for ($index = 1; $index <= 26; $index++) {
+            $tests[] = [
+                'test_name' => 'Тест '.$index,
+                'before_label' => $index === 2 ? 'Норма' : null,
+                'after_label' => null,
+                'structured' => $index === 2 ? null : [
+                    'before' => ['measurement' => $index === 1 ? 0 : $index, 'private_id' => 987654],
+                    'after' => [],
+                ],
+                'before_violation_count' => 0,
+                'after_violation_count' => 0,
+            ];
+        }
+        $tests[] = ['test_name' => 'Пустой тест', 'before_violation_count' => 0, 'after_violation_count' => 0];
+        $context = $method->invoke($action, [['id' => 1, 'test_results' => $tests]], 1);
+
+        self::assertStringContainsString('Тест 1; до: измерение: 0; после: нет данных', $context);
+        self::assertStringContainsString('Тест 2; до: Норма; после: нет данных', $context);
+        self::assertStringContainsString('Тест 26;', $context);
+        self::assertStringNotContainsString('Пустой тест', $context);
+        self::assertStringNotContainsString('987654', $context);
+        self::assertStringNotContainsString('нарушений до: 0', $context);
     }
 
     public function test_active_test18_marker_blocks_free_clinical_generation_but_keeps_document_fact_extraction_available(): void

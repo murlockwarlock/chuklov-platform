@@ -16,6 +16,8 @@ if [[ ! -f "$release_retention_script" || ! -r "$release_retention_script" ]]; t
 fi
 
 deploy_env="${STAGING_DEPLOY_ENV:-$repository_root/.env.staging-deploy}"
+backup_config_approved="${STAGING_BACKUP_CONFIG_APPROVED:-}"
+requested_deploy_mode="${STAGING_DEPLOY_MODE:-app-only}"
 
 if [[ ! -f "$deploy_env" ]]; then
     echo "Missing deployment environment: $deploy_env" >&2
@@ -36,6 +38,15 @@ set +a
 
 staging_release_retention="${STAGING_RELEASE_RETENTION:-5}"
 failed_release_grace_hours="${STAGING_FAILED_RELEASE_GRACE_HOURS:-48}"
+deploy_mode="$requested_deploy_mode"
+if [[ "$deploy_mode" != full && "$deploy_mode" != app-only ]]; then
+    echo "STAGING_DEPLOY_MODE must be full or app-only." >&2
+    exit 1
+fi
+if [[ "$deploy_mode" == full && "$backup_config_approved" != 1 ]]; then
+    echo "Full deployment changes backup/cleanup configuration; explicit STAGING_BACKUP_CONFIG_APPROVED=1 is required." >&2
+    exit 1
+fi
 build_resources=(
     --cpu-quota=200000
     --cpu-period=100000
@@ -76,8 +87,18 @@ if [[ -n "$expected_revision" && ! "$expected_revision" =~ ^[0-9a-f]{40}$ ]]; th
     echo "Expected current revision must be a 40-character SHA." >&2
     exit 1
 fi
-
 cd "$repository_root"
+if [[ "$deploy_mode" == app-only ]]; then
+    if [[ -z "$expected_revision" ]] || ! git cat-file -e "$expected_revision^{commit}" 2>/dev/null; then
+        echo "App-only deployment requires a locally available expected revision." >&2
+        exit 1
+    fi
+    if [[ -n "$(git diff --name-only "$expected_revision" "$revision" -- database/migrations database/seeders)" ]]; then
+        echo "App-only deployment does not permit migration or seeder changes." >&2
+        exit 1
+    fi
+fi
+
 resolved_revision="$(git rev-parse "$revision^{commit}")"
 
 if [[ "$resolved_revision" != "$revision" ]]; then
@@ -153,7 +174,8 @@ ssh "${ssh_options[@]}" "$remote" bash -s -- \
     "$remote_normalizer" \
     "$remote_retention_script" \
     "$staging_release_retention" \
-    "$failed_release_grace_hours" <<'REMOTE'
+    "$failed_release_grace_hours" \
+    "$deploy_mode" <<'REMOTE'
 set -Eeuo pipefail
 
 mark_failed_release() {
@@ -242,6 +264,7 @@ candidate_redis_volume_key=''
 remote_retention_script="$9"
 staging_release_retention="${10:-}"
 failed_release_grace_hours="${11:-}"
+deploy_mode="${12:-app-only}"
 current_compose_base=()
 current_compose=()
 candidate_compose_base=()
@@ -470,6 +493,22 @@ verify_candidate_redis_volume() {
 }
 
 ensure_current_dependencies() {
+    if [[ "$deploy_mode" == app-only ]]; then
+        local service container health
+        for service in postgres redis; do
+            container="$("${current_compose[@]}" ps --status running -q "$service")"
+            if [[ -z "$container" || "$(wc -w <<< "$container")" -ne 1 ]]; then
+                echo "App-only deployment requires one running $service container." >&2
+                return 1
+            fi
+            health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$container")"
+            if [[ "$health" != healthy ]]; then
+                echo "App-only deployment requires healthy $service; found $health." >&2
+                return 1
+            fi
+        done
+        return
+    fi
     "${current_compose[@]}" up -d postgres redis < /dev/null
     "${current_compose[@]}" up -d --wait postgres redis < /dev/null
 }
@@ -972,11 +1011,15 @@ current_qa_overlay="$root/current/$qa_overlay_name"
 current_compose=(docker compose --project-name "$project" --env-file "$environment" -f "$compose" -f "$current_qa_overlay" -f "$redis_volume_override")
 runtime_compose=(docker compose --project-name "$project" --env-file "$environment" -f "$compose" -f "$root/current/$qa_overlay_name" -f "$redis_volume_override")
 
+if [[ "$deploy_mode" != app-only ]]; then
 "${runtime_compose[@]}" run --rm --no-deps app php artisan migrate --force < /dev/null
 "${runtime_compose[@]}" run --rm --no-deps app php artisan portal:validate-configuration < /dev/null
 "${runtime_compose[@]}" run --rm --no-deps app php artisan db:seed --class=Database\\Seeders\\LegalDocumentSeeder --force < /dev/null
 "${runtime_compose[@]}" run --rm --no-deps app php artisan db:seed --class=Database\\Seeders\\ScenarioNotificationSeeder --force < /dev/null
 "${runtime_compose[@]}" run --rm --no-deps app php artisan db:seed --class=Database\\Seeders\\PlatformSurveySeeder --force < /dev/null
+else
+"${runtime_compose[@]}" run --rm --no-deps app php artisan portal:validate-configuration < /dev/null
+fi
 "${runtime_compose[@]}" run --rm --no-deps app php artisan optimize < /dev/null
 "${runtime_compose[@]}" run --rm --no-deps app php artisan filament:optimize < /dev/null
 "${runtime_compose[@]}" run --rm --no-deps app php artisan schedule:clear-cache < /dev/null
@@ -993,6 +1036,7 @@ prepare_runtime_ownership() {
 }
 
 prepare_runtime_ownership
+if [[ "$deploy_mode" != app-only ]]; then
 install -d -m 0700 "$backups/regular"
 backup_policy="$root/shared/.backup-policy.env"
 backup_policy_tmp="$backup_policy.tmp"
@@ -1023,8 +1067,13 @@ systemctl enable --now chuklov-staging-backup.timer
 systemctl enable --now chuklov-staging-temporary-cleanup.timer
 echo "Daily staging backup and temporary cleanup timers installed and enabled."
 "${runtime_compose[@]}" up -d postgres redis < /dev/null
+fi
 "${runtime_compose[@]}" up -d --no-deps --force-recreate app horizon scheduler telegram mailpit < /dev/null
+if [[ "$deploy_mode" == app-only ]]; then
+"${runtime_compose[@]}" up -d --no-deps --wait app horizon scheduler telegram mailpit < /dev/null
+else
 "${runtime_compose[@]}" up -d --wait < /dev/null
+fi
 
 echo "Runtime containers refreshed; verifying application health."
 curl --noproxy '*' --fail --silent --show-error --retry 15 --retry-delay 2 "$health_url"
