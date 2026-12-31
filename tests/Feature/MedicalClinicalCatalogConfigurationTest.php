@@ -313,9 +313,41 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
     public function test_catalog_save_removes_deleted_specialized_suggestion_rows(): void
     {
         [$organization, $admin] = $this->fixture();
+        $definitions = array_values(array_filter(
+            MedicalStage1BCatalogPreset::definitions(),
+            static fn (array $definition): bool => in_array(
+                $definition['key'] ?? null,
+                ['medical_test_031', 'medical_test_035', 'medical_test_036'],
+                true,
+            ),
+        ));
+        foreach ($definitions as $index => $definition) {
+            if (in_array($definition['key'] ?? null, ['medical_test_031', 'medical_test_036'], true)) {
+                $definitions[$index]['configuration'] = [
+                    'version' => 1,
+                    'rows' => [],
+                    'feelings' => [],
+                    'subtests' => [],
+                    'rules' => [],
+                ];
+            }
+        }
+        $approvedSuggestions = array_values(array_filter(
+            MedicalStage1BCatalogPreset::specializedTestSuggestions(),
+            static fn (array $suggestion): bool => in_array(
+                $suggestion['key'] ?? null,
+                ['direction_energetic_to_medical_test_031', 'direction_energetic_to_medical_test_036'],
+                true,
+            ),
+        ));
+        $test35Index = array_search('medical_test_035', array_column($definitions, 'key'), true);
+        if (! is_int($test35Index)) {
+            self::fail('Test 35 is missing from the reduced catalog fixture.');
+        }
+        $definitions[$test35Index]['configuration']['specialized_test_suggestions'] = $approvedSuggestions;
         app(SaveMedicalClinicalCatalog::class)->handle(
             $admin,
-            MedicalStage1BCatalogPreset::definitions(),
+            $definitions,
             [],
             $this->c1ProblemTags(),
         );
@@ -336,8 +368,8 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
                 'condition_type' => 'test_35_direction',
                 'source_test_key' => 'medical_test_035',
                 'source_scope_key' => null,
-                'target_test_key' => 'medical_test_038',
-                'direction_key' => 'biochemical',
+                'target_test_key' => 'medical_test_031',
+                'direction_key' => 'energetic',
                 'tag_ids' => [],
                 'violation_type_key' => null,
             ],
@@ -347,7 +379,7 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
                 'condition_type' => 'test_35_direction',
                 'source_test_key' => 'medical_test_035',
                 'source_scope_key' => null,
-                'target_test_key' => 'medical_test_031',
+                'target_test_key' => 'medical_test_036',
                 'direction_key' => 'energetic',
                 'tag_ids' => [],
                 'violation_type_key' => null,
@@ -356,7 +388,6 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         $tests[$testIndex] = $test;
         $selectedTest = $test;
         $selectedTest['specialized_test_suggestions'] = [$test['specialized_test_suggestions'][0]];
-
         $component
             ->fillForm([
                 'tests' => $tests,
