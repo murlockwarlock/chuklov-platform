@@ -16,6 +16,8 @@ if [[ ! -f "$release_retention_script" || ! -r "$release_retention_script" ]]; t
 fi
 
 deploy_env="${STAGING_DEPLOY_ENV:-$repository_root/.env.staging-deploy}"
+backup_config_approved="${STAGING_BACKUP_CONFIG_APPROVED:-}"
+requested_deploy_mode="${STAGING_DEPLOY_MODE:-app-only}"
 
 if [[ ! -f "$deploy_env" ]]; then
     echo "Missing deployment environment: $deploy_env" >&2
@@ -36,9 +38,13 @@ set +a
 
 staging_release_retention="${STAGING_RELEASE_RETENTION:-5}"
 failed_release_grace_hours="${STAGING_FAILED_RELEASE_GRACE_HOURS:-48}"
-deploy_mode="${STAGING_DEPLOY_MODE:-full}"
+deploy_mode="$requested_deploy_mode"
 if [[ "$deploy_mode" != full && "$deploy_mode" != app-only ]]; then
     echo "STAGING_DEPLOY_MODE must be full or app-only." >&2
+    exit 1
+fi
+if [[ "$deploy_mode" == full && "$backup_config_approved" != 1 ]]; then
+    echo "Full deployment changes backup/cleanup configuration; explicit STAGING_BACKUP_CONFIG_APPROVED=1 is required." >&2
     exit 1
 fi
 build_resources=(
@@ -258,7 +264,7 @@ candidate_redis_volume_key=''
 remote_retention_script="$9"
 staging_release_retention="${10:-}"
 failed_release_grace_hours="${11:-}"
-deploy_mode="${12:-full}"
+deploy_mode="${12:-app-only}"
 current_compose_base=()
 current_compose=()
 candidate_compose_base=()

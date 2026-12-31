@@ -15,7 +15,10 @@ class StagingDeploymentScriptTest extends TestCase
     {
         $script = file_get_contents(base_path('scripts/deploy-staging.sh'));
         self::assertIsString($script);
-        self::assertStringContainsString('deploy_mode="${STAGING_DEPLOY_MODE:-full}"', $script);
+        self::assertStringContainsString('requested_deploy_mode="${STAGING_DEPLOY_MODE:-app-only}"', $script);
+        self::assertStringContainsString('deploy_mode="$requested_deploy_mode"', $script);
+        self::assertStringContainsString('backup_config_approved="${STAGING_BACKUP_CONFIG_APPROVED:-}"', $script);
+        self::assertStringContainsString('"$backup_config_approved" != 1', $script);
         self::assertStringContainsString('App-only deployment does not permit migration or seeder changes.', $script);
         self::assertStringContainsString('App-only deployment requires healthy $service', $script);
         self::assertMatchesRegularExpression('/if \[\[ "\$deploy_mode" != app-only \]\]; then\s+install -d -m 0700 "\$backups\/regular"[\s\S]*?systemctl enable --now chuklov-staging-temporary-cleanup\.timer[\s\S]*?up -d postgres redis < \/dev\/null\s+fi/', $script);
