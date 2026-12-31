@@ -11,6 +11,19 @@ use Tests\TestCase;
 class StagingDeploymentScriptTest extends TestCase
 {
     #[Test]
+    public function app_only_deploy_guards_backup_configuration_and_database_containers(): void
+    {
+        $script = file_get_contents(base_path('scripts/deploy-staging.sh'));
+        self::assertIsString($script);
+        self::assertStringContainsString('deploy_mode="${STAGING_DEPLOY_MODE:-full}"', $script);
+        self::assertStringContainsString('App-only deployment does not permit migration or seeder changes.', $script);
+        self::assertStringContainsString('App-only deployment requires healthy $service', $script);
+        self::assertMatchesRegularExpression('/if \[\[ "\$deploy_mode" != app-only \]\]; then\s+install -d -m 0700 "\$backups\/regular"[\s\S]*?systemctl enable --now chuklov-staging-temporary-cleanup\.timer[\s\S]*?up -d postgres redis < \/dev\/null\s+fi/', $script);
+        self::assertStringContainsString('up -d --no-deps --wait app horizon scheduler telegram mailpit', $script);
+        self::assertStringContainsString('trap \'rollback "$LINENO" "$?"\' ERR', $script);
+    }
+
+    #[Test]
     public function staging_deployment_is_exact_revision_isolated_and_non_destructive(): void
     {
         $script = file_get_contents(base_path('scripts/deploy-staging.sh'));
