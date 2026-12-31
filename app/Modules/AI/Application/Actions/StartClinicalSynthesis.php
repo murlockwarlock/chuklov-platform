@@ -595,7 +595,7 @@ final readonly class StartClinicalSynthesis
                 $parts[] = 'Структурированные жалобы: '.$painFacts;
             }
 
-            $tests = collect((array) ($session['test_results'] ?? []))->filter('is_array')->values();
+            $tests = collect((array) ($session['test_results'] ?? []))->filter(static fn (mixed $test): bool => is_array($test))->values();
             $available = max(85, intdiv(2800, max(1, $tests->count())));
             $testFacts = $tests
                 ->map(fn (array $test): string => $this->testFacts($test, $available))
