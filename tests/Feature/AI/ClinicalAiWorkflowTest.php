@@ -21,6 +21,7 @@ use App\Modules\AI\Domain\Enums\AiRunOrigin;
 use App\Modules\AI\Domain\Enums\AiRunStatus;
 use App\Modules\AI\Domain\Enums\ClinicalSynthesizerWorkflow;
 use App\Modules\AI\Domain\Enums\HumanReviewDecision;
+use App\Modules\AI\Domain\Enums\HumanReviewReasonCode;
 use App\Modules\AI\Domain\Enums\HumanReviewStatus;
 use App\Modules\AI\Domain\Models\AiModelConfiguration;
 use App\Modules\AI\Domain\Models\AiModelRelease;
@@ -45,12 +46,15 @@ use App\Modules\Organizations\Domain\Enums\OrganizationRole;
 use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Security\Domain\Enums\CredentialStatus;
 use App\Modules\Security\Domain\Models\OrganizationCredential;
+use App\Modules\Sessions\Application\AcceptClinicalSessionAiDraft;
 use App\Modules\Sessions\Application\CreateSession;
 use App\Modules\Sessions\Application\DTOs\CreateSessionCommand;
 use App\Modules\Sessions\Application\GetSession;
 use App\Modules\Sessions\Application\LinkSessionAttachment;
 use App\Modules\Sessions\Application\MedicalTest18SafetyMarker;
 use App\Modules\Sessions\Application\ReviewSessionPostureAiDraft;
+use App\Modules\Sessions\Application\RejectClinicalSessionAiDraft;
+use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentGallery;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentPlane;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
@@ -832,6 +836,29 @@ final class ClinicalAiWorkflowTest extends TestCase
         self::assertNotSame($laterRun->getKey(), $olderRun->getKey());
         self::assertSame([$olderRun->getKey()], app(ListClinicalSessionAiRuns::class)->handle($this->staff, $older, $this->client)->modelKeys());
         self::assertSame([$laterRun->getKey()], app(ListClinicalSessionAiRuns::class)->handle($this->staff, $later, $this->client)->modelKeys());
+
+        $laterRun->forceFill([
+            'status' => AiRunStatus::Succeeded,
+            'human_review_status' => HumanReviewStatus::PendingReview,
+        ])->save();
+        try {
+            app(AcceptClinicalSessionAiDraft::class)->handle(
+                $this->staff, $older, $this->client, (int) $laterRun->getKey(),
+                ClinicalSessionAiDraftTarget::Result, 'Правка специалиста', 'snapshot',
+            );
+            self::fail('A draft from a later session must not be accepted in a historical session.');
+        } catch (ValidationException $exception) {
+            self::assertSame('Черновик AI не относится к текущему сеансу.', $exception->errors()['run'][0]);
+        }
+        try {
+            app(RejectClinicalSessionAiDraft::class)->handle(
+                $this->staff, $older, $this->client, (int) $laterRun->getKey(), HumanReviewReasonCode::SpecialistRejected->value,
+            );
+            self::fail('A draft from a later session must not be rejected in a historical session.');
+        } catch (ValidationException $exception) {
+            self::assertSame('Черновик AI не найден в этом сеансе.', $exception->errors()['run'][0]);
+        }
+        self::assertSame(HumanReviewStatus::PendingReview, $laterRun->fresh()->human_review_status);
     }
 
     public function test_session_synthesis_matches_the_source_backed_variable_schema(): void

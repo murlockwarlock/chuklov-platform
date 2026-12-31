@@ -4,6 +4,7 @@ namespace App\Modules\Sessions\Application;
 
 use App\Models\User;
 use App\Modules\AI\Application\Actions\ReviewAiRun;
+use App\Modules\AI\Application\Services\ClinicalSessionAiRunBinding;
 use App\Modules\AI\Domain\Enums\AiCapability;
 use App\Modules\AI\Domain\Enums\AiRunStatus;
 use App\Modules\AI\Domain\Enums\ClinicalSynthesizerWorkflow;
@@ -45,9 +46,7 @@ final readonly class RejectClinicalSessionAiDraft
             || $run->capability !== AiCapability::ClinicalSynthesizer
             || $run->workflow_key !== ClinicalSynthesizerWorkflow::SessionDraft->value
             || $run->status !== AiRunStatus::Succeeded
-            || ! collect((array) $run->input_references)->contains(static fn (mixed $reference): bool => is_array($reference)
-                && ($reference['type'] ?? null) === 'medical_session'
-                && (int) ($reference['id'] ?? 0) === (int) $session->getKey())) {
+            || ! ClinicalSessionAiRunBinding::matches($run, (int) $session->getKey())) {
             throw ValidationException::withMessages([
                 'run' => 'Черновик AI не найден в этом сеансе.',
             ]);

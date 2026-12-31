@@ -42,15 +42,7 @@ final readonly class ListClinicalSessionAiRuns
             ->get();
 
         return $runs
-            ->filter(function (AiRun $run) use ($session): bool {
-                // The first session reference is the focus; later references are history.
-                $focusedSession = collect((array) $run->input_references)
-                    ->first(static fn (mixed $reference): bool => is_array($reference)
-                        && ($reference['type'] ?? null) === 'medical_session');
-
-                return is_array($focusedSession)
-                    && (int) ($focusedSession['id'] ?? 0) === (int) $session->getKey();
-            })
+            ->filter(fn (AiRun $run): bool => ClinicalSessionAiRunBinding::matches($run, (int) $session->getKey()))
             ->values();
     }
 }
