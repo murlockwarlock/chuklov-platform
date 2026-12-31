@@ -558,13 +558,41 @@ final class ClinicalAiWorkflowTest extends TestCase
         );
 
         self::assertStringContainsString('Синтетический тест измерений', (string) $prompt);
-        self::assertStringContainsString('заполненные структурированные данные', (string) $prompt);
-        self::assertStringContainsString('"measurement":12', (string) $prompt);
-        self::assertStringContainsString('"measurement":13', (string) $prompt);
+        self::assertStringContainsString('до: позиция 1: измерение: 12', (string) $prompt);
+        self::assertStringContainsString('после: позиция 1: измерение: 13', (string) $prompt);
         self::assertContains(
             ['type' => 'medical_session', 'id' => $session->getKey()],
             $run->input_references,
         );
+    }
+
+    public function test_session_preparation_distinguishes_missing_zero_and_normal_across_26_tests(): void
+    {
+        $action = app(StartClinicalSynthesis::class);
+        $method = new \ReflectionMethod($action, 'sessionsContext');
+        $tests = [];
+        for ($index = 1; $index <= 26; $index++) {
+            $tests[] = [
+                'test_name' => 'Тест '.$index,
+                'before_label' => $index === 2 ? 'Норма' : null,
+                'after_label' => null,
+                'structured' => $index === 2 ? null : [
+                    'before' => ['measurement' => $index === 1 ? 0 : $index, 'private_id' => 987654],
+                    'after' => [],
+                ],
+                'before_violation_count' => 0,
+                'after_violation_count' => 0,
+            ];
+        }
+        $tests[] = ['test_name' => 'Пустой тест', 'before_violation_count' => 0, 'after_violation_count' => 0];
+        $context = $method->invoke($action, [['id' => 1, 'test_results' => $tests]], 1);
+
+        self::assertStringContainsString('Тест 1; до: измерение: 0; после: нет данных', $context);
+        self::assertStringContainsString('Тест 2; до: Норма; после: нет данных', $context);
+        self::assertStringContainsString('Тест 26;', $context);
+        self::assertStringNotContainsString('Пустой тест', $context);
+        self::assertStringNotContainsString('987654', $context);
+        self::assertStringNotContainsString('нарушений до: 0', $context);
     }
 
     public function test_active_test18_marker_blocks_free_clinical_generation_but_keeps_document_fact_extraction_available(): void
