@@ -11,6 +11,7 @@ use App\Modules\AI\Application\Actions\StartClinicalDocumentAnalysis;
 use App\Modules\AI\Application\Actions\StartClinicalSynthesis;
 use App\Modules\AI\Application\Actions\StartPostureAnalysis;
 use App\Modules\AI\Application\Evaluations\ControlledPostureFixtureRepository;
+use App\Modules\AI\Application\Services\ListClinicalSessionAiRuns;
 use App\Modules\AI\Application\Services\ListClinicalSessionDocumentAiRuns;
 use App\Modules\AI\Application\Services\ReadClinicalAiClientSummary;
 use App\Modules\AI\Domain\Enums\AiCapability;
@@ -796,6 +797,41 @@ final class ClinicalAiWorkflowTest extends TestCase
             ->where('workflow_key', ClinicalSynthesizerWorkflow::SessionDraft->value)
             ->count());
         self::assertNotNull(AiRunPayload::query()->where('ai_run_id', $run->id)->first());
+    }
+
+    public function test_session_preparation_does_not_reuse_a_later_sessions_run_when_history_references_the_current_session(): void
+    {
+        Queue::fake();
+        $specialist = Specialist::factory()->forOrganization($this->organization)->create();
+        $older = MedicalSession::query()->findOrFail(app(CreateSession::class)->handle(
+            $this->staff,
+            $this->client,
+            new CreateSessionCommand(
+                specialistId: (int) $specialist->getKey(),
+                occurredAt: Carbon::parse('2026-11-17 10:00:00', 'UTC'),
+            ),
+        )->id);
+        $later = MedicalSession::query()->findOrFail(app(CreateSession::class)->handle(
+            $this->staff,
+            $this->client,
+            new CreateSessionCommand(
+                specialistId: (int) $specialist->getKey(),
+                occurredAt: Carbon::parse('2026-11-18 10:00:00', 'UTC'),
+            ),
+        )->id);
+
+        $laterRun = app(StartClinicalSynthesis::class)->handleSession($this->staff, $this->client, $later);
+        self::assertContains(['type' => 'medical_session', 'id' => $older->getKey()], $laterRun->input_references);
+        self::assertSame(
+            ['type' => 'medical_session', 'id' => $later->getKey()],
+            collect($laterRun->input_references)->first(static fn (array $reference): bool => $reference['type'] === 'medical_session'),
+        );
+        self::assertCount(0, app(ListClinicalSessionAiRuns::class)->handle($this->staff, $older, $this->client));
+
+        $olderRun = app(StartClinicalSynthesis::class)->handleSession($this->staff, $this->client, $older);
+        self::assertNotSame($laterRun->getKey(), $olderRun->getKey());
+        self::assertSame([$olderRun->getKey()], app(ListClinicalSessionAiRuns::class)->handle($this->staff, $older, $this->client)->modelKeys());
+        self::assertSame([$laterRun->getKey()], app(ListClinicalSessionAiRuns::class)->handle($this->staff, $later, $this->client)->modelKeys());
     }
 
     public function test_session_synthesis_matches_the_source_backed_variable_schema(): void
