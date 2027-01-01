@@ -603,6 +603,57 @@ final class SessionCockpitTest extends TestCase
             ->assertSee('До: 1 · После: 0');
     }
 
+    public function test_posture_panel_uses_the_visual_test_key_not_its_catalog_position(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+        $test = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'medical_test_002',
+            'name' => 'Визуальное тестирование тела и осанки',
+            'is_active' => true,
+            'sort_order' => 8,
+        ]);
+        $other = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'other_test',
+            'name' => 'Другой тест',
+            'is_active' => true,
+            'sort_order' => 2,
+        ]);
+        $visualValue = MedicalTestValue::query()->create([
+            'organization_id' => $organization->getKey(),
+            'medical_test_definition_id' => $test->getKey(),
+            'key' => 'visual', 'label' => 'Результат визуального теста',
+            'is_abnormal' => false, 'is_active' => true, 'sort_order' => 1,
+        ]);
+        $otherValue = MedicalTestValue::query()->create([
+            'organization_id' => $organization->getKey(),
+            'medical_test_definition_id' => $other->getKey(),
+            'key' => 'other', 'label' => 'Результат другого теста',
+            'is_abnormal' => false, 'is_active' => true, 'sort_order' => 1,
+        ]);
+        $session = MedicalSession::query()->findOrFail(app(CreateSession::class)->handle(
+            $admin, $client, new CreateSessionCommand(
+                specialistId: (int) $specialist->getKey(),
+                occurredAt: Carbon::parse('2026-08-16 10:00:00', 'UTC'),
+                testResults: [
+                    ['test_id' => $test->getKey(), 'before_value_id' => $visualValue->getKey()],
+                    ['test_id' => $other->getKey(), 'before_value_id' => $otherValue->getKey()],
+                ],
+            ),
+        )->id);
+        $component = Livewire::actingAs($admin)->test(EditMedicalSession::class, [
+            'parentRecord' => $client, 'record' => $session->getKey(),
+        ]);
+
+        self::assertSame('Результат визуального теста', $component->instance()->postureAiPanelData()['test_two']['before']);
+        $method = new \ReflectionMethod($component->instance(), 'postureAiSourcesForRun');
+        $sources = $method->invoke($component->instance(), new AiRun);
+        self::assertStringContainsString('справочно, не подтверждены как источник этого анализа', $sources);
+        self::assertStringNotContainsString('Результат другого теста', $sources);
+    }
+
     public function test_filament_session_cockpit_shows_reviewed_clinical_summary_and_canonical_workspace_link(): void
     {
         [$organization, $admin, $client, $specialist] = $this->fixture();

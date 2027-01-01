@@ -1116,8 +1116,8 @@ class EditMedicalSession extends LocalizedEditRecord
             __('Фаза сеанса: :phase.', ['phase' => $gallery?->label() ?? __('не определена')]),
             __('Фото: :photos.', ['photos' => $photoLabels !== '' ? $photoLabels : __('не доступны')]),
             $test === null
-                ? __('Визуальный тест №2: данных в этом сеансе нет.')
-                : __('Визуальный тест №2: до: :before; после: :after.', [
+                ? __('Актуальные данные визуального теста №2 в этом сеансе отсутствуют.')
+                : __('Текущие данные визуального теста №2 (справочно, не подтверждены как источник этого анализа): до: :before; после: :after.', [
                     'before' => $test['before'] ?? __('не заполнено'),
                     'after' => $test['after'] ?? __('не заполнено'),
                 ]),
@@ -1145,7 +1145,7 @@ class EditMedicalSession extends LocalizedEditRecord
     {
         $definition = MedicalTestDefinition::query()
             ->where('organization_id', $this->session()->organization_id)
-            ->where('sort_order', 2)
+            ->where('key', 'medical_test_002')
             ->orderBy('id')
             ->first();
         if ($definition === null) {
