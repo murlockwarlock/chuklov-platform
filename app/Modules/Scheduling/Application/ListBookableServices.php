@@ -46,6 +46,7 @@ class ListBookableServices
             ->orderBy('name')
             ->get([
                 'id',
+                'organization_id',
                 'name',
                 'summary',
                 'image_path',

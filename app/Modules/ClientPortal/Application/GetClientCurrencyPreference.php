@@ -20,13 +20,17 @@ final readonly class GetClientCurrencyPreference
             throw new AuthorizationException('The client is outside the current organization.');
         }
         $configuration = OrganizationCurrencyConfiguration::query()->where('organization_id', $client->organization_id)->first();
-        $selected = $client->getAttribute('preferred_currency');
+        $rawSelected = $client->getAttribute('preferred_currency');
+        $options = $configuration === null
+            ? []
+            : array_map(static fn (CurrencyCode $currency): string => $currency->value,
+                $configuration->force_single_currency ? [$configuration->base_currency] : $this->currencies->allowedCurrencies($client->organization_id));
+        $selected = is_string($rawSelected) && in_array($rawSelected, $options, true) ? $rawSelected : null;
 
         return [
-            'selected' => is_string($selected) ? $selected : null,
+            'selected' => $selected,
             'base' => $configuration?->base_currency->value,
-            'options' => $configuration === null ? [] : array_map(static fn (CurrencyCode $currency): string => $currency->value,
-                $configuration->force_single_currency ? [$configuration->base_currency] : $this->currencies->allowedCurrencies($client->organization_id)),
+            'options' => $options,
         ];
     }
 }

@@ -61,10 +61,16 @@ final class SaveCurrencyConfiguration
                     $configuration,
                     (int) $organization->getKey(),
                 );
-                $existingRates = $forceSingle || $hasSubmittedRates
-                    ? []
-                    : ($current['rate_map'] ?? []);
-                $rates = $existingRates;
+                $rates = [];
+
+                if (! $forceSingle && ! $hasSubmittedRates) {
+                    foreach ($current['rates'] ?? [] as $rate) {
+                        if (in_array($rate['source'], $allowed, true)
+                            && in_array($rate['target'], $allowed, true)) {
+                            $rates[$this->configuration->rateKey($rate['source'], $rate['target'])] = $rate['rate'];
+                        }
+                    }
+                }
 
                 foreach ($submittedRates as $rate) {
                     $rates[$this->configuration->rateKey($rate['source'], $rate['target'])] = $rate['rate'];
@@ -138,6 +144,11 @@ final class SaveCurrencyConfiguration
                         $submittedRates,
                     );
                 }
+
+                $this->deleteRatesOutsideAllowedCurrencies(
+                    (int) $organization->getKey(),
+                    $allowed,
+                );
 
                 $configuration = OrganizationCurrencyConfiguration::query()
                     ->where('organization_id', $organization->getKey())
@@ -284,6 +295,25 @@ final class SaveCurrencyConfiguration
             }
 
             if (! array_key_exists($this->configuration->rateKey($source, $target), $submittedKeys)) {
+                DB::table('organization_exchange_rates')->where('id', $rate->getKey())->delete();
+            }
+        }
+    }
+
+    /** @param list<CurrencyCode> $allowed */
+    private function deleteRatesOutsideAllowedCurrencies(int $organizationId, array $allowed): void
+    {
+        foreach (OrganizationExchangeRate::query()
+            ->where('organization_id', $organizationId)
+            ->get(['id', 'source_currency', 'target_currency']) as $rate) {
+            try {
+                $source = $this->catalog->code($rate->getRawOriginal('source_currency'));
+                $target = $this->catalog->code($rate->getRawOriginal('target_currency'));
+            } catch (InvalidArgumentException) {
+                continue;
+            }
+
+            if (! in_array($source, $allowed, true) || ! in_array($target, $allowed, true)) {
                 DB::table('organization_exchange_rates')->where('id', $rate->getKey())->delete();
             }
         }

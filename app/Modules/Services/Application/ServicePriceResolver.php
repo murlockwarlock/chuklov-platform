@@ -62,9 +62,20 @@ final class ServicePriceResolver
     }
 
     /** @return list<CurrencyCode> */
-    public function candidateCurrencies(Service $service, Organization|int|null $organization = null): array
+    public function candidateCurrencies(
+        Service $service,
+        Organization|int|null $organization = null,
+        CurrencyCode|string|null $preferredCurrency = null,
+    ): array
     {
         $values = [];
+
+        if ($preferredCurrency !== null) {
+            try {
+                $values[] = app(CurrencyCatalog::class)->code($preferredCurrency);
+            } catch (InvalidArgumentException) {
+            }
+        }
 
         if ($organization !== null) {
             try {
@@ -100,9 +111,13 @@ final class ServicePriceResolver
         return $unique;
     }
 
-    public function preferred(Service $service, Organization|int|null $organization = null): ?Money
+    public function preferred(
+        Service $service,
+        Organization|int|null $organization = null,
+        CurrencyCode|string|null $preferredCurrency = null,
+    ): ?Money
     {
-        foreach ($this->candidateCurrencies($service, $organization) as $currency) {
+        foreach ($this->candidateCurrencies($service, $organization, $preferredCurrency) as $currency) {
             $price = $this->resolve($service, $currency, $organization);
             if ($price instanceof Money) {
                 return $price;
