@@ -476,6 +476,7 @@ final class FinanceConfiguration extends LocalizedPage
     {
         $set('display_currency', $base);
         $set('allowed_currencies', [$base]);
+        $set('rates', []);
     }
 
     private static function normalizeMultiCurrencyState(
@@ -530,6 +531,28 @@ final class FinanceConfiguration extends LocalizedPage
 
         $allowed = array_values(array_unique($allowed));
         sort($allowed);
+
+        $rates = $get('rates');
+
+        if (is_array($rates)) {
+            $set('rates', array_values(array_filter(
+                $rates,
+                static function (mixed $rate) use ($allowed): bool {
+                    if (! is_array($rate)) {
+                        return false;
+                    }
+
+                    $source = $rate['source_currency'] ?? null;
+                    $target = $rate['target_currency'] ?? null;
+
+                    return is_string($source)
+                        && is_string($target)
+                        && in_array($source, $allowed, true)
+                        && in_array($target, $allowed, true);
+                },
+            )));
+        }
+
         $set('display_currency', $display);
         $set('allowed_currencies', $allowed);
     }
