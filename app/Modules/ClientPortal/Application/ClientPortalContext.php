@@ -8,8 +8,6 @@ use LogicException;
 
 class ClientPortalContext
 {
-    public const REQUEST_ATTRIBUTE = 'client_portal.client';
-
     private ?Client $client = null;
 
     public function __construct(private readonly OrganizationContext $organizationContext) {}

@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Portal;
 use App\Http\Controllers\Controller;
 use App\Modules\ClientPortal\Application\ClientPortalContext;
 use App\Modules\ClientPortal\Application\ProjectPortalService;
-use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Services\Application\ListPublishedServices;
 use App\Modules\Services\Domain\Enums\CatalogItemType;
 use Inertia\Inertia;
@@ -19,13 +18,10 @@ class ServiceIndexController extends Controller
         ProjectPortalService $serviceProjection,
         ClientPortalContext $clientContext,
     ): Response {
-        $client = request()->attributes->get(ClientPortalContext::REQUEST_ATTRIBUTE);
-        if (! $client instanceof Client) {
-            try {
-                $client = $clientContext->client();
-            } catch (LogicException) {
-                $client = null;
-            }
+        try {
+            $client = $clientContext->client();
+        } catch (LogicException) {
+            $client = null;
         }
 
         return Inertia::render('Services/Index', [

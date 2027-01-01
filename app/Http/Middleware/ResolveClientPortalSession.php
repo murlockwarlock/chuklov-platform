@@ -37,8 +37,6 @@ class ResolveClientPortalSession
             }
         }
 
-        $request->attributes->set(ClientPortalContext::REQUEST_ATTRIBUTE, $client);
-
         app()->setLocale($this->resolveLocale($request, $client));
 
         Inertia::encryptHistory();
