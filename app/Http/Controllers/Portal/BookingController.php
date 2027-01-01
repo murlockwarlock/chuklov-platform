@@ -18,6 +18,7 @@ use App\Modules\ClientPortal\Application\ProjectPortalService;
 use App\Modules\ClientPortal\Application\ProjectPortalSpecialist;
 use App\Modules\Identity\Application\ListPublishedLegalDocuments;
 use App\Modules\Identity\Domain\Enums\ConsentSubject;
+use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Identity\Domain\Models\PatientProfile;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Organizations\Application\OrganizationFeatureGate;
@@ -64,7 +65,10 @@ class BookingController extends Controller
         ListPublishedLegalDocuments $legalDocuments,
         GetClientAttribution $getAttribution,
     ): Response {
-        $client = $clientContext->client();
+        $client = request()->attributes->get(ClientPortalContext::REQUEST_ATTRIBUTE);
+        if (! $client instanceof Client) {
+            $client = $clientContext->client();
+        }
         $validated = $request->validated();
         $bookableServices = $services->handle();
         $serviceId = $this->nullableInteger($validated['service_id'] ?? null);

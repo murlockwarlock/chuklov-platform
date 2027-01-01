@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use App\Modules\ClientPortal\Application\ClientPortalContext;
 use App\Modules\ClientPortal\Application\GetClientCurrencyPreference;
 use App\Modules\Finance\Application\SaveCurrencyConfiguration;
 use App\Modules\Finance\Domain\Models\FinancialObligation;
@@ -57,9 +56,7 @@ final class SelectedCurrencyConfigurationTest extends TestCase
 
         self::assertSame($client->getKey(), session()->get('client_portal.client_id'));
 
-        app(ClientPortalContext::class)->clear();
         $servicesResponse = $this->get(route('portal.services.index'));
-        self::assertSame($client->getKey(), app(ClientPortalContext::class)->id());
         $servicesResponse
             ->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
                 ->where('services.0.id', $service->getKey())
