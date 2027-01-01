@@ -42,10 +42,7 @@ final readonly class ListClinicalSessionAiRuns
             ->get();
 
         return $runs
-            ->filter(fn (AiRun $run): bool => collect((array) $run->input_references)
-                ->contains(fn (mixed $reference): bool => is_array($reference)
-                    && ($reference['type'] ?? null) === 'medical_session'
-                    && (int) ($reference['id'] ?? 0) === (int) $session->getKey()))
+            ->filter(fn (AiRun $run): bool => ClinicalSessionAiRunBinding::matches($run, (int) $session->getKey()))
             ->values();
     }
 }

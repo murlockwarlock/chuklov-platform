@@ -4,6 +4,7 @@ namespace App\Modules\Sessions\Application;
 
 use App\Models\User;
 use App\Modules\AI\Application\Actions\ReviewAiRun;
+use App\Modules\AI\Application\Services\ClinicalSessionAiRunBinding;
 use App\Modules\AI\Domain\Enums\AiCapability;
 use App\Modules\AI\Domain\Enums\AiRunStatus;
 use App\Modules\AI\Domain\Enums\ClinicalSynthesizerWorkflow;
@@ -92,9 +93,7 @@ final readonly class AcceptClinicalSessionAiDraft
                     'run' => 'Этот черновик AI уже недоступен для принятия.',
                 ]);
             }
-            if (! collect((array) $run->input_references)->contains(static fn (mixed $reference): bool => is_array($reference)
-                && ($reference['type'] ?? null) === 'medical_session'
-                && (int) ($reference['id'] ?? 0) === (int) $session->getKey())) {
+            if (! ClinicalSessionAiRunBinding::matches($run, (int) $session->getKey())) {
                 throw ValidationException::withMessages([
                     'run' => 'Черновик AI не относится к текущему сеансу.',
                 ]);

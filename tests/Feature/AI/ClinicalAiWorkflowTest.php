@@ -11,6 +11,8 @@ use App\Modules\AI\Application\Actions\StartClinicalDocumentAnalysis;
 use App\Modules\AI\Application\Actions\StartClinicalSynthesis;
 use App\Modules\AI\Application\Actions\StartPostureAnalysis;
 use App\Modules\AI\Application\Evaluations\ControlledPostureFixtureRepository;
+use App\Modules\AI\Application\Services\ListClinicalSessionAiRuns;
+use App\Modules\AI\Application\Services\ClinicalSessionAiRunBinding;
 use App\Modules\AI\Application\Services\ListClinicalSessionDocumentAiRuns;
 use App\Modules\AI\Application\Services\ReadClinicalAiClientSummary;
 use App\Modules\AI\Domain\Enums\AiCapability;
@@ -20,6 +22,7 @@ use App\Modules\AI\Domain\Enums\AiRunOrigin;
 use App\Modules\AI\Domain\Enums\AiRunStatus;
 use App\Modules\AI\Domain\Enums\ClinicalSynthesizerWorkflow;
 use App\Modules\AI\Domain\Enums\HumanReviewDecision;
+use App\Modules\AI\Domain\Enums\HumanReviewReasonCode;
 use App\Modules\AI\Domain\Enums\HumanReviewStatus;
 use App\Modules\AI\Domain\Models\AiModelConfiguration;
 use App\Modules\AI\Domain\Models\AiModelRelease;
@@ -44,12 +47,15 @@ use App\Modules\Organizations\Domain\Enums\OrganizationRole;
 use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Security\Domain\Enums\CredentialStatus;
 use App\Modules\Security\Domain\Models\OrganizationCredential;
+use App\Modules\Sessions\Application\AcceptClinicalSessionAiDraft;
 use App\Modules\Sessions\Application\CreateSession;
 use App\Modules\Sessions\Application\DTOs\CreateSessionCommand;
 use App\Modules\Sessions\Application\GetSession;
 use App\Modules\Sessions\Application\LinkSessionAttachment;
 use App\Modules\Sessions\Application\MedicalTest18SafetyMarker;
 use App\Modules\Sessions\Application\ReviewSessionPostureAiDraft;
+use App\Modules\Sessions\Application\RejectClinicalSessionAiDraft;
+use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentGallery;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentPlane;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
@@ -796,6 +802,82 @@ final class ClinicalAiWorkflowTest extends TestCase
             ->where('workflow_key', ClinicalSynthesizerWorkflow::SessionDraft->value)
             ->count());
         self::assertNotNull(AiRunPayload::query()->where('ai_run_id', $run->id)->first());
+    }
+
+    public function test_session_preparation_does_not_reuse_a_later_sessions_run_when_history_references_the_current_session(): void
+    {
+        Queue::fake();
+        $specialist = Specialist::factory()->forOrganization($this->organization)->create();
+        $older = MedicalSession::query()->findOrFail(app(CreateSession::class)->handle(
+            $this->staff,
+            $this->client,
+            new CreateSessionCommand(
+                specialistId: (int) $specialist->getKey(),
+                occurredAt: Carbon::parse('2026-11-17 10:00:00', 'UTC'),
+            ),
+        )->id);
+        $later = MedicalSession::query()->findOrFail(app(CreateSession::class)->handle(
+            $this->staff,
+            $this->client,
+            new CreateSessionCommand(
+                specialistId: (int) $specialist->getKey(),
+                occurredAt: Carbon::parse('2026-11-18 10:00:00', 'UTC'),
+            ),
+        )->id);
+
+        $laterRun = app(StartClinicalSynthesis::class)->handleSession($this->staff, $this->client, $later);
+        self::assertContains(['type' => 'medical_session', 'id' => $older->getKey()], $laterRun->input_references);
+        self::assertSame(
+            ['type' => 'medical_session', 'id' => $later->getKey()],
+            collect($laterRun->input_references)->first(static fn (array $reference): bool => $reference['type'] === 'medical_session'),
+        );
+        self::assertCount(0, app(ListClinicalSessionAiRuns::class)->handle($this->staff, $older, $this->client));
+
+        $olderRun = app(StartClinicalSynthesis::class)->handleSession($this->staff, $this->client, $older);
+        self::assertNotSame($laterRun->getKey(), $olderRun->getKey());
+        self::assertSame([$olderRun->getKey()], app(ListClinicalSessionAiRuns::class)->handle($this->staff, $older, $this->client)->modelKeys());
+        self::assertSame([$laterRun->getKey()], app(ListClinicalSessionAiRuns::class)->handle($this->staff, $later, $this->client)->modelKeys());
+
+        $laterRun->forceFill([
+            'status' => AiRunStatus::Succeeded,
+            'human_review_status' => HumanReviewStatus::PendingReview,
+        ])->save();
+        try {
+            app(AcceptClinicalSessionAiDraft::class)->handle(
+                $this->staff, $older, $this->client, (int) $laterRun->getKey(),
+                ClinicalSessionAiDraftTarget::Result, 'Правка специалиста', 'snapshot',
+            );
+            self::fail('A draft from a later session must not be accepted in a historical session.');
+        } catch (ValidationException $exception) {
+            self::assertSame('Черновик AI не относится к текущему сеансу.', $exception->errors()['run'][0]);
+        }
+        try {
+            app(RejectClinicalSessionAiDraft::class)->handle(
+                $this->staff, $older, $this->client, (int) $laterRun->getKey(), HumanReviewReasonCode::SpecialistRejected->value,
+            );
+            self::fail('A draft from a later session must not be rejected in a historical session.');
+        } catch (ValidationException $exception) {
+            self::assertSame('Черновик AI не найден в этом сеансе.', $exception->errors()['run'][0]);
+        }
+        self::assertSame(HumanReviewStatus::PendingReview, $laterRun->fresh()->human_review_status);
+    }
+
+    public function test_legacy_session_draft_binding_uses_the_pinned_target_not_reference_order(): void
+    {
+        $run = new AiRun;
+        $run->input_references = [
+            ['type' => 'medical_session', 'id' => 42],
+            ['type' => 'medical_session', 'id' => 17],
+        ];
+        $run->idempotency_key = 'clinical_session_draft:17:'.str_repeat('a', 64).':rerun:123';
+        self::assertTrue(ClinicalSessionAiRunBinding::matches($run, 17));
+        self::assertFalse(ClinicalSessionAiRunBinding::matches($run, 42));
+        $run->idempotency_key = null;
+        self::assertFalse(ClinicalSessionAiRunBinding::matches($run, 17));
+        $run->input_references = [['type' => 'medical_session', 'id' => 17]];
+        self::assertTrue(ClinicalSessionAiRunBinding::matches($run, 17));
+        $run->idempotency_key = 'invalid';
+        self::assertFalse(ClinicalSessionAiRunBinding::matches($run, 17));
     }
 
     public function test_session_synthesis_matches_the_source_backed_variable_schema(): void

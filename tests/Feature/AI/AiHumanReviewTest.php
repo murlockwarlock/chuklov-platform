@@ -195,6 +195,11 @@ class AiHumanReviewTest extends TestCase
             result: 'Исходный результат',
         ));
         $session = MedicalSession::query()->whereKey($created->id)->firstOrFail();
+        $other = MedicalSession::query()->findOrFail(app(CreateSession::class)->handle($this->specialistUser, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: Carbon::parse('2026-11-19 10:00:00', 'UTC'),
+            result: 'Результат другого сеанса',
+        ))->id);
         $run = AiRun::create([
             'organization_id' => $this->organization->id,
             'capability' => AiCapability::ClinicalSynthesizer,
@@ -206,8 +211,10 @@ class AiHumanReviewTest extends TestCase
             'human_review_status' => HumanReviewStatus::PendingReview,
             'input_references' => [
                 ['type' => 'client', 'id' => $client->id],
+                ['type' => 'medical_session', 'id' => $other->id],
                 ['type' => 'medical_session', 'id' => $session->id],
             ],
+            'idempotency_key' => 'clinical_session_draft:'.$session->id.':'.str_repeat('a', 64),
             'context_provenance' => [],
             'token_usage' => [],
         ]);
@@ -238,6 +245,7 @@ class AiHumanReviewTest extends TestCase
         $decrypted = app(GetSession::class)->handle($this->specialistUser, $session->fresh(), $client);
         self::assertSame('Исправленный результат специалиста', $decrypted?->result);
         self::assertSame('Исходная гипотеза', $decrypted?->rootCauseHypothesis);
+        self::assertSame('Результат другого сеанса', app(GetSession::class)->handle($this->specialistUser, $other->fresh(), $client)?->result);
         self::assertSame('Фактический черновик AI', app(MedicalEncryptorInterface::class)->decryptField(
             $this->organization->id,
             AiRunPayload::query()->where('ai_run_id', $run->id)->firstOrFail()->encrypted_output_text,
@@ -255,7 +263,19 @@ class AiHumanReviewTest extends TestCase
             result: 'Исходный результат',
         ));
         $session = MedicalSession::query()->whereKey($created->id)->firstOrFail();
+        $other = MedicalSession::query()->findOrFail(app(CreateSession::class)->handle($this->specialistUser, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: Carbon::parse('2026-11-19 10:00:00', 'UTC'),
+            result: 'Результат другого сеанса',
+        ))->id);
         $run = $this->sessionDraftRun($client, $session, 'Черновик для отклонения');
+        $run->forceFill([
+            'idempotency_key' => 'clinical_session_draft:'.$session->id.':'.str_repeat('b', 64).':retry:7',
+            'input_references' => [
+                ['type' => 'medical_session', 'id' => $other->id],
+                ['type' => 'medical_session', 'id' => $session->id],
+            ],
+        ])->save();
 
         app(RejectClinicalSessionAiDraft::class)->handle(
             actor: $this->specialistUser,
@@ -273,6 +293,7 @@ class AiHumanReviewTest extends TestCase
             $session->fresh(),
             $client,
         )?->result);
+        self::assertSame('Результат другого сеанса', app(GetSession::class)->handle($this->specialistUser, $other->fresh(), $client)?->result);
         self::assertSame('Черновик для отклонения', app(MedicalEncryptorInterface::class)->decryptField(
             $this->organization->id,
             AiRunPayload::query()->where('ai_run_id', $run->id)->firstOrFail()->encrypted_output_text,
