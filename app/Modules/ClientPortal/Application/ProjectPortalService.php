@@ -2,6 +2,7 @@
 
 namespace App\Modules\ClientPortal\Application;
 
+use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Services\Application\ServiceImageUrlResolver;
 use App\Modules\Services\Application\ServicePriceResolver;
 use App\Modules\Services\Domain\Models\Service;
@@ -14,7 +15,7 @@ final class ProjectPortalService
     ) {}
 
     /** @return array<string, mixed> */
-    public function handle(Service $service, string $locale): array
+    public function handle(Service $service, string $locale, ?Client $client = null): array
     {
         $description = $this->localizedValue($service, 'description', $locale);
 
@@ -27,15 +28,15 @@ final class ProjectPortalService
             'imageUrl' => $this->imageResolver->resolve($service),
             'category' => $this->stringValue($service->getAttribute('category')),
             'durationMinutes' => $service->durationMinutes(),
-            ...$this->price($service),
+            ...$this->price($service, $client),
         ];
     }
 
     /** @return array<string, mixed> */
-    public function booking(Service $service, string $locale): array
+    public function booking(Service $service, string $locale, ?Client $client = null): array
     {
         return [
-            ...$this->handle($service, $locale),
+            ...$this->handle($service, $locale, $client),
             'formats' => $service->supportedFormats(),
         ];
     }
@@ -69,9 +70,14 @@ final class ProjectPortalService
     }
 
     /** @return array{priceMajor: ?string, priceCurrency: ?string} */
-    private function price(Service $service): array
+    private function price(Service $service, ?Client $client): array
     {
-        $money = $this->prices->preferred($service, $service->organization_id);
+        $preferredCurrency = $client?->getAttribute('preferred_currency');
+        $money = $this->prices->preferred(
+            $service,
+            $service->organization_id,
+            is_string($preferredCurrency) ? $preferredCurrency : null,
+        );
 
         return [
             'priceMajor' => $money?->toDecimalString(),

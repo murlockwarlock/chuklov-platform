@@ -3,22 +3,31 @@
 namespace App\Http\Controllers\Portal;
 
 use App\Http\Controllers\Controller;
+use App\Modules\ClientPortal\Application\ClientPortalContext;
 use App\Modules\ClientPortal\Application\ProjectPortalService;
 use App\Modules\Services\Application\ListPublishedServices;
 use App\Modules\Services\Domain\Enums\CatalogItemType;
 use Inertia\Inertia;
 use Inertia\Response;
+use LogicException;
 
 class ServiceIndexController extends Controller
 {
     public function __invoke(
         ListPublishedServices $services,
         ProjectPortalService $serviceProjection,
+        ClientPortalContext $clientContext,
     ): Response {
+        try {
+            $client = $clientContext->client();
+        } catch (LogicException) {
+            $client = null;
+        }
+
         return Inertia::render('Services/Index', [
             'services' => $services->handle()
-                ->map(function ($service) use ($serviceProjection): array {
-                    $projection = $serviceProjection->handle($service, app()->getLocale());
+                ->map(function ($service) use ($serviceProjection, $client): array {
+                    $projection = $serviceProjection->handle($service, app()->getLocale(), $client);
 
                     return [
                         ...$projection,

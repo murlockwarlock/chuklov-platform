@@ -170,7 +170,7 @@ class BookingController extends Controller
             'patients' => app(ListPatientProfiles::class)->forBooking($client, $this->nullableInteger($validated['patient_profile_id'] ?? null)),
             'selectedPatientId' => $this->nullableInteger($validated['patient_profile_id'] ?? null),
             'services' => $bookableServices->map(fn (Service $service): array => [
-                ...$serviceProjection->booking($service, app()->getLocale()),
+                ...$serviceProjection->booking($service, app()->getLocale(), $client),
                 'formats' => array_values(array_filter(
                     $service->supportedFormats(),
                     static fn (string $value): bool => VisitFormat::tryFrom($value) instanceof VisitFormat,

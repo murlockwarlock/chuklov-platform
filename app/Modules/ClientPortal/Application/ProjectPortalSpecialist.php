@@ -2,6 +2,7 @@
 
 namespace App\Modules\ClientPortal\Application;
 
+use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Identity\Application\ProfileReferenceData;
 use App\Modules\Scheduling\Application\ListBookableServices;
 use App\Modules\Scheduling\Domain\Models\SpecialistServiceAssignment;
@@ -9,6 +10,7 @@ use App\Modules\Services\Domain\Models\Service;
 use App\Modules\Specialists\Application\SpecialistImageUrlResolver;
 use App\Modules\Specialists\Domain\Models\Specialist;
 use App\Modules\Specialists\Domain\ValueObjects\SpecialistExperience;
+use LogicException;
 
 final class ProjectPortalSpecialist
 {
@@ -17,6 +19,7 @@ final class ProjectPortalSpecialist
         private readonly ProfileReferenceData $referenceData,
         private readonly ProjectPortalService $serviceProjection,
         private readonly ListBookableServices $bookableServices,
+        private readonly ClientPortalContext $clientContext,
     ) {}
 
     /** @return array<string, mixed> */
@@ -82,7 +85,7 @@ final class ProjectPortalSpecialist
                 }
 
                 return [
-                    ...$this->serviceProjection->handle($service, $locale),
+                    ...$this->serviceProjection->handle($service, $locale, $this->portalClient()),
                     'bookingUrl' => route('portal.bookings.create', [
                         'service_id' => $service->getKey(),
                         'specialist_id' => $specialist->getKey(),
@@ -95,6 +98,15 @@ final class ProjectPortalSpecialist
             ->all();
 
         return array_values($services);
+    }
+
+    private function portalClient(): ?Client
+    {
+        try {
+            return $this->clientContext->client();
+        } catch (LogicException) {
+            return null;
+        }
     }
 
     private function location(Specialist $specialist, string $locale): ?string
