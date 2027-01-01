@@ -1649,7 +1649,7 @@ final class ClinicalAiWorkflowTest extends TestCase
         );
     }
 
-    public function test_session_posture_prompt_contains_a_stable_visual_test_two_fact_snapshot(): void
+    public function test_session_posture_prompt_is_compatible_with_legacy_and_new_versions(): void
     {
         Queue::fake();
         $specialist = Specialist::factory()->forOrganization($this->organization)->create();
@@ -1707,12 +1707,35 @@ final class ClinicalAiWorkflowTest extends TestCase
             );
         }
 
+        $this->configurePrompt(
+            AiCapability::PostureAnalysis,
+            'posture_legacy',
+            'Три изображения осанки.',
+            includePostureTestTwoFacts: false,
+        );
+        $legacyRun = app(StartPostureAnalysis::class)->handleSession(
+            actor: $this->staff,
+            client: $this->client,
+            session: $session,
+            gallery: MedicalSessionAttachmentGallery::Before,
+            attachmentIds: array_map(static fn ($photo): int => (int) $photo->getKey(), $photos),
+        );
+        $legacyPayload = AiRunPayload::query()->where('ai_run_id', $legacyRun->id)->firstOrFail();
+        $legacyPrompt = app(MedicalEncryptorInterface::class)->decryptField(
+            $this->organization->id,
+            $legacyPayload->encrypted_user_prompt,
+            $legacyPayload->encryption_key_version,
+        );
+        self::assertStringNotContainsString('Визуальный тест №2', (string) $legacyPrompt);
+
+        $this->configurePrompt(AiCapability::PostureAnalysis, 'posture_new', 'Три изображения осанки.');
         $run = app(StartPostureAnalysis::class)->handleSession(
             actor: $this->staff,
             client: $this->client,
             session: $session,
             gallery: MedicalSessionAttachmentGallery::Before,
             attachmentIds: array_map(static fn ($photo): int => (int) $photo->getKey(), $photos),
+            rerun: true,
         );
         $payload = AiRunPayload::query()->where('ai_run_id', $run->id)->firstOrFail();
         $prompt = app(MedicalEncryptorInterface::class)->decryptField(
@@ -2060,7 +2083,12 @@ final class ClinicalAiWorkflowTest extends TestCase
         $model->update(['active_release_id' => $release->id]);
     }
 
-    private function configurePrompt(AiCapability $capability, string $key, string $template): void
+    private function configurePrompt(
+        AiCapability $capability,
+        string $key,
+        string $template,
+        bool $includePostureTestTwoFacts = true,
+    ): void
     {
         $systemPrompt = 'Use only source facts. Return structured output.';
         $userPromptTemplate = $template;
@@ -2079,7 +2107,7 @@ final class ClinicalAiWorkflowTest extends TestCase
                 ],
                 'required' => ['session_preparation_mode'],
             ];
-        } elseif ($capability === AiCapability::PostureAnalysis) {
+        } elseif ($capability === AiCapability::PostureAnalysis && $includePostureTestTwoFacts) {
             $userPromptTemplate .= ' {{posture_test_two_facts}}';
             $variablesSchema = [
                 'type' => 'object',
