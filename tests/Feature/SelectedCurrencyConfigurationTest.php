@@ -54,7 +54,6 @@ final class SelectedCurrencyConfigurationTest extends TestCase
         self::assertSame('3.00', app(ProjectPortalService::class)
             ->handle($service->refresh(), app()->getLocale(), $client->refresh())['priceMajor']);
 
-        $this->withSession(['client_portal.client_id' => $client->getKey()]);
         self::assertSame($client->getKey(), session()->get('client_portal.client_id'));
 
         $this->get(route('portal.services.index'))
