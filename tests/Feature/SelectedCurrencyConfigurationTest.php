@@ -28,7 +28,7 @@ final class SelectedCurrencyConfigurationTest extends TestCase
 
     public function test_client_sees_a_service_price_in_the_selected_allowed_currency(): void
     {
-        [, , $client, $service, $specialist] = $this->fixture();
+        [$organization, , $client, $service, $specialist] = $this->fixture();
 
         app(SaveCurrencyConfiguration::class)->handle($this->admin, [
             'base_currency' => 'THB',
