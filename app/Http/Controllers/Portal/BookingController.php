@@ -69,6 +69,7 @@ class BookingController extends Controller
         if (! $client instanceof Client) {
             $client = $clientContext->client();
         }
+        $client->refresh();
         $validated = $request->validated();
         $bookableServices = $services->handle();
         $serviceId = $this->nullableInteger($validated['service_id'] ?? null);
