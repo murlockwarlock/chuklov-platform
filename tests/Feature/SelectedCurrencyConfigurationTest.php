@@ -14,6 +14,7 @@ use App\Modules\Organizations\Domain\Models\OrganizationFeatureFlag;
 use App\Modules\Scheduling\Application\CompleteBooking;
 use App\Modules\Scheduling\Domain\Models\Booking;
 use App\Modules\Scheduling\Domain\Models\SpecialistServiceAssignment;
+use App\Modules\Services\Application\ServicePriceResolver;
 use App\Modules\Services\Domain\Models\Service;
 use App\Modules\Specialists\Domain\Models\Specialist;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -46,6 +47,9 @@ final class SelectedCurrencyConfigurationTest extends TestCase
             ->assertSessionHasNoErrors();
 
         self::assertSame('USD', $client->refresh()->preferred_currency);
+        $resolved = app(ServicePriceResolver::class)->preferred($service->refresh(), $organization, 'USD');
+        self::assertNotNull($resolved);
+        self::assertSame('3.00', $resolved->toDecimalString());
 
         $this->withSession(['client_portal.client_id' => $client->getKey()])
             ->get(route('portal.services.index'))
@@ -94,7 +98,7 @@ final class SelectedCurrencyConfigurationTest extends TestCase
             ]);
         app(CompleteBooking::class)->handle($admin, $booking);
         $obligation = FinancialObligation::query()->where('booking_id', $booking->getKey())->firstOrFail();
-        $before = (array) DB::table('financial_obligations')->whereKey($obligation->getKey())->first();
+        $before = (array) DB::table('financial_obligations')->where('id', $obligation->getKey())->first();
 
         app(SaveCurrencyConfiguration::class)->handle($admin, [
             'base_currency' => 'THB',
@@ -112,7 +116,7 @@ final class SelectedCurrencyConfigurationTest extends TestCase
             ->where('organization_id', $organization->getKey())
             ->count());
         self::assertNull(app(GetClientCurrencyPreference::class)->handle($client->refresh())['selected']);
-        self::assertSame($before, (array) DB::table('financial_obligations')->whereKey($obligation->getKey())->first());
+        self::assertSame($before, (array) DB::table('financial_obligations')->where('id', $obligation->getKey())->first());
     }
 
     private User $admin;
