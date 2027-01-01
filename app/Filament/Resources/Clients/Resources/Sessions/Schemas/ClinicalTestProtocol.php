@@ -114,11 +114,12 @@ final class ClinicalTestProtocol
 
         return array_values(app(MedicalClinicalCatalog::class)
             ->testProtocolRows(app(OrganizationContext::class)->id(), $selected)
-            ->map(static function (MedicalTestDefinition $test) use ($existing): array {
+            ->values()
+            ->map(static function (MedicalTestDefinition $test, int $position) use ($existing): array {
                 $testId = (int) $test->getKey();
                 $result = $existing->get($testId, []);
                 $type = $test->type();
-                $label = filled($test->section) ? $test->section.' · '.$test->name : (string) $test->name;
+                $label = self::testDisplayLabel($test, $position + 1);
 
                 if (! $type instanceof MedicalTestType) {
                     return [
@@ -259,7 +260,7 @@ final class ClinicalTestProtocol
         $tagSelection = app(MedicalSessionTagSelection::class);
         $rows = [];
 
-        foreach ($definitions as $definition) {
+        foreach ($definitions->values() as $position => $definition) {
             $testId = (int) $definition->getKey();
             $raw = $byId->get($testId);
             if (! is_array($raw)) {
@@ -274,7 +275,7 @@ final class ClinicalTestProtocol
                 is_array($structured['cause_ids'] ?? null) ? $structured['cause_ids'] : [],
             ));
             $summary = self::summaryCounts($definition, $raw, $structured, $typeEngine);
-            $label = filled($definition->section) ? $definition->section.' · '.$definition->name : (string) $definition->name;
+            $label = self::testDisplayLabel($definition, $position + 1);
 
             $rows[] = [
                 'test_id' => $testId,
@@ -388,7 +389,7 @@ final class ClinicalTestProtocol
         $tagSelection = app(MedicalSessionTagSelection::class);
         $rows = [];
 
-        foreach ($definitions as $definition) {
+        foreach ($definitions->values() as $position => $definition) {
             $testId = (int) $definition->getKey();
             $raw = $rawById->get($testId, []);
             if (! is_array($raw)) {
@@ -410,7 +411,7 @@ final class ClinicalTestProtocol
                 is_array($structured['cause_ids'] ?? null) ? $structured['cause_ids'] : [],
             ));
             $summary = self::summaryCounts($definition, $raw, $structured, $typeEngine);
-            $label = filled($definition->section) ? $definition->section.' · '.$definition->name : (string) $definition->name;
+            $label = self::testDisplayLabel($definition, $position + 1);
 
             $rows[] = [
                 'test_id' => $testId,
@@ -1741,6 +1742,7 @@ final class ClinicalTestProtocol
             ->label(__('Подтесты'))
             ->schema([
                 Hidden::make('key')->dehydrated(),
+                TextInput::make('display_code')->label(__('Постоянный код'))->readOnly()->dehydrated(),
                 Hidden::make('type')->dehydrated(),
                 Hidden::make('allowed_cause_ids')->dehydrated(),
                 Hidden::make('method_options')->dehydrated(),
@@ -2706,6 +2708,7 @@ final class ClinicalTestProtocol
             $defaultSubtests = is_array($configuration['default_subtests'] ?? null) ? $configuration['default_subtests'] : [];
             $subtests[] = [
                 'key' => (string) ($subtest['key'] ?? ''),
+                'display_code' => (string) ($subtest['display_code'] ?? ''),
                 'label' => (string) ($subtest['label'] ?? ''),
                 'type' => (string) ($subtest['type'] ?? ($type === null ? '' : $type->value)),
                 'enabled' => $defaultSubtests === [] || in_array((string) ($subtest['key'] ?? ''), $defaultSubtests, true),
@@ -2876,6 +2879,14 @@ final class ClinicalTestProtocol
         $label = trim((string) ($state['test_label'] ?? __('Тест')));
 
         return (bool) ($state['review_again'] ?? false) ? $label.' · '.__('перепроверить') : $label;
+    }
+
+    private static function testDisplayLabel(MedicalTestDefinition $test, int $position): string
+    {
+        $label = filled($test->section) ? $test->section.' · '.$test->name : (string) $test->name;
+        $code = trim((string) ($test->display_code ?? ''));
+
+        return $code === '' ? $label : $position.' '.$code.' · '.$label;
     }
 
     private static function measurementSummary(mixed $structured, bool $reviewAgain): string

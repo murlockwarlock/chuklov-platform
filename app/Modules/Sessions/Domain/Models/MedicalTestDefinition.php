@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['organization_id', 'key', 'name', 'section', 'test_type', 'catalog_config', 'catalog_set', 'default_in_session', 'is_active', 'sort_order'])]
+#[Fillable(['organization_id', 'key', 'display_code', 'name', 'section', 'test_type', 'catalog_config', 'catalog_set', 'default_in_session', 'is_active', 'sort_order'])]
 class MedicalTestDefinition extends Model
 {
     /** @return BelongsTo<Organization, $this> */

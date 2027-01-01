@@ -333,6 +333,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     ->schema([
                         Hidden::make('key')->default(fn (): string => 'test_'.Str::lower(Str::random(12))),
                         TextInput::make('name')->label(__('Название теста'))->live(onBlur: true)->required()->maxLength(255),
+                        TextInput::make('display_code')->label(__('Постоянный код'))->readOnly(),
                         TextInput::make('section')->label(__('Раздел'))->maxLength(255),
                         Select::make('test_type')
                             ->label(__('Тип клинической формы'))
@@ -358,7 +359,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                     ->reorderableWithButtons()
                     ->collapsible()
                     ->collapsed()
-                    ->itemLabel(fn (array $state): string => self::catalogItemLabel($state['name'] ?? null, $state['is_active'] ?? true))
+                    ->itemLabel(fn (array $state): string => self::testCatalogItemLabel($state))
                     ->addActionLabel(__('Добавить тест'))
                     ->columnSpanFull(),
                 Select::make('selected_test_key')
@@ -503,6 +504,10 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
 
         return [
             Hidden::make($path('key'))->dehydrated(true),
+            TextInput::make($path('display_code'))
+                ->label(__('Постоянный код'))
+                ->helperText(__('Код закрепляется за тестом и не пересчитывается при перестановке. Для основного теста используйте О1, для специализированного С1.'))
+                ->maxLength(32),
             Hidden::make($path('general_index_enabled'))->dehydrated(true),
             Hidden::make($path('record_mode'))->dehydrated(true),
             Hidden::make($path('entity_tor_options'))->dehydrated(true),
@@ -683,6 +688,10 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
                         ->label(__('Подтесты'))
                         ->schema([
                             TextInput::make('key')->label(__('Обозначение подтеста'))->required()->maxLength(160),
+                            TextInput::make('display_code')
+                                ->label(__('Постоянный код подтеста'))
+                                ->helperText(__('Например, С23.1. Код не меняется при перестановке.'))
+                                ->maxLength(32),
                             TextInput::make('label')->label(__('Название подтеста'))->required()->maxLength(255),
                             Select::make('type')->label(__('Тип формы подтеста'))->options(fn (): array => app(MedicalClinicalCatalog::class)->testTypeOptions())->nullable()->searchable(),
                             Select::make('cause_ids')->label(__('Разрешённые причины'))->options(fn (): array => $this->causeOptions)->multiple()->searchable(),
@@ -882,6 +891,9 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             $label = trim((string) ($test['name'] ?? ''));
             if ($label === '') {
                 $label = __('Новый тест');
+            }
+            if (filled($test['display_code'] ?? null)) {
+                $label = trim((string) $test['display_code']).' · '.$label;
             }
             $type = trim((string) ($test['test_type'] ?? $test['type'] ?? ''));
             if ($type !== '' && isset($typeLabels[$type])) {
@@ -1336,6 +1348,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             FormValidationFeedback::notifyValidation($mapped);
             throw $mapped;
         }
+        $this->refreshCatalog();
         Notification::make()->success()->title(__('Каталог сохранён'))->send();
     }
 
@@ -1465,6 +1478,7 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
 
         return [
             'key' => $test->key,
+            'display_code' => $test->display_code,
             'name' => $test->name,
             'section' => $test->section,
             'test_type' => $test->test_type,
@@ -1934,6 +1948,18 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
         $label = $label !== '' ? $label : __('Новый элемент');
 
         return $label.' · '.((bool) $isActive ? __('Активен') : __('Отключён'));
+    }
+
+    /** @param array<string, mixed> $state */
+    private static function testCatalogItemLabel(array $state): string
+    {
+        $label = trim((string) ($state['name'] ?? ''));
+        $label = $label !== '' ? $label : __('Новый тест');
+        if (filled($state['display_code'] ?? null)) {
+            $label = trim((string) $state['display_code']).' · '.$label;
+        }
+
+        return $label.' · '.((bool) ($state['is_active'] ?? true) ? __('Активен') : __('Отключён'));
     }
 
     /** @return array<int, string> */
