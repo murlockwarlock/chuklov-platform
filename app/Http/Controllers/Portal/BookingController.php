@@ -65,7 +65,7 @@ class BookingController extends Controller
         ListPublishedLegalDocuments $legalDocuments,
         GetClientAttribution $getAttribution,
     ): Response {
-        $client = request()->attributes->get(ClientPortalContext::REQUEST_ATTRIBUTE);
+        $client = $request->attributes->get(ClientPortalContext::REQUEST_ATTRIBUTE);
         if (! $client instanceof Client) {
             $client = $clientContext->client();
         }
