@@ -8,7 +8,6 @@ use App\Modules\ClientPortal\Application\ProjectPortalService;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Services\Application\ListPublishedServices;
 use App\Modules\Services\Domain\Enums\CatalogItemType;
-use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 use LogicException;
@@ -16,12 +15,11 @@ use LogicException;
 class ServiceIndexController extends Controller
 {
     public function __invoke(
-        Request $request,
         ListPublishedServices $services,
         ProjectPortalService $serviceProjection,
         ClientPortalContext $clientContext,
     ): Response {
-        $client = $request->attributes->get(ClientPortalContext::REQUEST_ATTRIBUTE);
+        $client = request()->attributes->get(ClientPortalContext::REQUEST_ATTRIBUTE);
         if (! $client instanceof Client) {
             try {
                 $client = $clientContext->client();
