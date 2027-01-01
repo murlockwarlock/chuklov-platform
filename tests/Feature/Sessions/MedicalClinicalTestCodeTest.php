@@ -23,7 +23,15 @@ final class MedicalClinicalTestCodeTest extends TestCase
         [$organization, $admin] = $this->fixture();
         $definitions = MedicalStage1BCatalogPreset::definitions();
 
-        app(SaveMedicalClinicalCatalog::class)->handle($admin, $definitions, []);
+        app(SaveMedicalClinicalCatalog::class)->handle(
+            $admin,
+            $definitions,
+            [],
+            array_map(
+                static fn (array $tag): array => ['id' => null, ...$tag, 'is_active' => true],
+                MedicalStage1BCatalogPreset::c1ProblemTagDirectory(),
+            ),
+        );
 
         $request = MedicalTestDefinition::query()
             ->where('organization_id', $organization->getKey())
