@@ -69,6 +69,16 @@ class BookingController extends Controller
         if (! $client instanceof Client) {
             $client = $clientContext->client();
         }
+        $clientId = $request->session()->get('client_portal.client_id');
+        $isInteger = is_int($clientId) || (is_string($clientId) && ctype_digit($clientId));
+        if ($isInteger) {
+            $sessionClient = Client::query()
+                ->where('organization_id', $client->organization_id)
+                ->find((int) $clientId);
+            if ($sessionClient instanceof Client) {
+                $client = $sessionClient;
+            }
+        }
         $client->refresh();
         $validated = $request->validated();
         $bookableServices = $services->handle();

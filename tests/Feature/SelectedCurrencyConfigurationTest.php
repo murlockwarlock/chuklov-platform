@@ -70,6 +70,7 @@ final class SelectedCurrencyConfigurationTest extends TestCase
             ]));
         $bookingResponse->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
                 ->where('portal.authenticated', true)
+                ->where('services.0.id', $service->getKey())
                 ->where('services.0.priceMajor', '3.00')
                 ->where('services.0.priceCurrency', 'USD'));
     }
