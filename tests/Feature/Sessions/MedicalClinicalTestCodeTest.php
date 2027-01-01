@@ -22,12 +22,8 @@ final class MedicalClinicalTestCodeTest extends TestCase
     {
         [$organization, $admin] = $this->fixture();
         $definitions = MedicalStage1BCatalogPreset::definitions();
-        $selected = [
-            $this->definition($definitions, 'medical_test_035'),
-            $this->definition($definitions, 'medical_test_031'),
-        ];
 
-        app(SaveMedicalClinicalCatalog::class)->handle($admin, $selected, []);
+        app(SaveMedicalClinicalCatalog::class)->handle($admin, $definitions, []);
 
         $request = MedicalTestDefinition::query()
             ->where('organization_id', $organization->getKey())
@@ -86,15 +82,6 @@ final class MedicalClinicalTestCodeTest extends TestCase
         $duplicate['display_code'] = 'О11';
         $this->expectException(ValidationException::class);
         app(SaveMedicalClinicalCatalog::class)->handle($admin, [$duplicate], []);
-    }
-
-    /** @param list<array<string, mixed>> $definitions */
-    private function definition(array $definitions, string $key): array
-    {
-        $definition = collect($definitions)->firstWhere('key', $key);
-        self::assertIsArray($definition);
-
-        return $definition;
     }
 
     /** @return array<string, mixed> */
