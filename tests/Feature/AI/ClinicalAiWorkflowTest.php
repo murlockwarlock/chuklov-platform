@@ -60,6 +60,7 @@ use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentGallery;
 use App\Modules\Sessions\Domain\Enums\MedicalSessionAttachmentPlane;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
+use App\Modules\Sessions\Domain\Models\MedicalTestValue;
 use App\Modules\Specialists\Domain\Models\Specialist;
 use App\Modules\Surveys\Domain\Enums\SurveyAttemptStatus;
 use App\Modules\Surveys\Domain\Enums\SurveyVersionStatus;
@@ -1648,6 +1649,93 @@ final class ClinicalAiWorkflowTest extends TestCase
         );
     }
 
+    public function test_session_posture_prompt_contains_a_stable_visual_test_two_fact_snapshot(): void
+    {
+        Queue::fake();
+        $specialist = Specialist::factory()->forOrganization($this->organization)->create();
+        $definition = MedicalTestDefinition::create([
+            'organization_id' => $this->organization->id,
+            'key' => 'medical_test_002',
+            'name' => 'Визуальное тестирование тела и осанки',
+            'is_active' => true,
+            'sort_order' => 8,
+        ]);
+        $beforeValue = MedicalTestValue::create([
+            'organization_id' => $this->organization->id,
+            'medical_test_definition_id' => $definition->id,
+            'key' => 'visual-before-zero',
+            'label' => '0',
+            'is_abnormal' => false,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $afterValue = MedicalTestValue::create([
+            'organization_id' => $this->organization->id,
+            'medical_test_definition_id' => $definition->id,
+            'key' => 'visual-after-normal',
+            'label' => 'Норма',
+            'is_abnormal' => false,
+            'is_active' => true,
+            'sort_order' => 2,
+        ]);
+        $session = MedicalSession::query()->findOrFail(app(CreateSession::class)->handle(
+            $this->staff,
+            $this->client,
+            new CreateSessionCommand(
+                specialistId: (int) $specialist->getKey(),
+                occurredAt: Carbon::parse('2026-11-18 10:00:00', 'UTC'),
+                testResults: [[
+                    'test_id' => $definition->id,
+                    'before_value_id' => $beforeValue->id,
+                    'after_value_id' => $afterValue->id,
+                ]],
+            ),
+        )->id);
+        $photos = [
+            'front' => $this->attachment($this->client, AttachmentType::PosturePhoto, 'snapshot-front.png'),
+            'side' => $this->attachment($this->client, AttachmentType::PosturePhoto, 'snapshot-side.png'),
+            'back' => $this->attachment($this->client, AttachmentType::PosturePhoto, 'snapshot-back.png'),
+        ];
+        foreach ($photos as $role => $photo) {
+            app(LinkSessionAttachment::class)->handle(
+                $this->staff,
+                $session,
+                $this->client,
+                (int) $photo->getKey(),
+                MedicalSessionAttachmentGallery::Before,
+                MedicalSessionAttachmentPlane::from($role),
+            );
+        }
+
+        $run = app(StartPostureAnalysis::class)->handleSession(
+            actor: $this->staff,
+            client: $this->client,
+            session: $session,
+            gallery: MedicalSessionAttachmentGallery::Before,
+            attachmentIds: array_map(static fn ($photo): int => (int) $photo->getKey(), $photos),
+        );
+        $payload = AiRunPayload::query()->where('ai_run_id', $run->id)->firstOrFail();
+        $prompt = app(MedicalEncryptorInterface::class)->decryptField(
+            $this->organization->id,
+            $payload->encrypted_user_prompt,
+            $payload->encryption_key_version,
+        );
+
+        self::assertStringContainsString('Визуальный тест №2', (string) $prompt);
+        self::assertStringContainsString('до: 0', (string) $prompt);
+        self::assertStringContainsString('после: Норма', (string) $prompt);
+        self::assertStringNotContainsString('medical_test_002', (string) $prompt);
+        self::assertStringNotContainsString('test_id', (string) $prompt);
+
+        $session->testResults()->update(['before_value_id' => $afterValue->id]);
+        $unchangedPrompt = app(MedicalEncryptorInterface::class)->decryptField(
+            $this->organization->id,
+            $payload->fresh()->encrypted_user_prompt,
+            $payload->encryption_key_version,
+        );
+        self::assertStringContainsString('до: 0', (string) $unchangedPrompt);
+    }
+
     public function test_session_posture_launch_rejects_missing_or_wrong_phase_photo_before_dispatch(): void
     {
         Queue::fake();
@@ -1974,6 +2062,34 @@ final class ClinicalAiWorkflowTest extends TestCase
 
     private function configurePrompt(AiCapability $capability, string $key, string $template): void
     {
+        $systemPrompt = 'Use only source facts. Return structured output.';
+        $userPromptTemplate = $template;
+        $variablesSchema = [];
+
+        if ($capability === AiCapability::ClinicalSynthesizer) {
+            $systemPrompt = 'Use only source facts. If session_preparation_mode is factual_session_preparation, prepare factual facts only. Не создавай диагнозы и не интерпретируй факты. Return structured output with hypotheses, critical_limitations_risks, and recommended_first_session_focus fields.';
+            $userPromptTemplate .= ' {{session_preparation_mode}}';
+            $variablesSchema = [
+                'type' => 'object',
+                'properties' => [
+                    'session_preparation_mode' => [
+                        'type' => 'string',
+                        'enum' => ['client_summary', 'factual_session_preparation'],
+                    ],
+                ],
+                'required' => ['session_preparation_mode'],
+            ];
+        } elseif ($capability === AiCapability::PostureAnalysis) {
+            $userPromptTemplate .= ' {{posture_test_two_facts}}';
+            $variablesSchema = [
+                'type' => 'object',
+                'properties' => [
+                    'posture_test_two_facts' => ['type' => 'string'],
+                ],
+                'required' => [],
+            ];
+        }
+
         $prompt = AiPrompt::create([
             'organization_id' => $this->organization->id,
             'key' => $key,
@@ -1985,24 +2101,9 @@ final class ClinicalAiWorkflowTest extends TestCase
             'prompt_id' => $prompt->id,
             'version' => 1,
             'status' => 'active',
-            'system_prompt' => $capability === AiCapability::ClinicalSynthesizer
-                ? 'Use only source facts. If session_preparation_mode is factual_session_preparation, prepare factual facts only. Не создавай диагнозы и не интерпретируй факты. Return structured output with hypotheses, critical_limitations_risks, and recommended_first_session_focus fields.'
-                : 'Use only source facts. Return structured output.',
-            'user_prompt_template' => $capability === AiCapability::ClinicalSynthesizer
-                ? $template.' {{session_preparation_mode}}'
-                : $template,
-            'variables_schema' => $capability === AiCapability::ClinicalSynthesizer
-                ? [
-                    'type' => 'object',
-                    'properties' => [
-                        'session_preparation_mode' => [
-                            'type' => 'string',
-                            'enum' => ['client_summary', 'factual_session_preparation'],
-                        ],
-                    ],
-                    'required' => ['session_preparation_mode'],
-                ]
-                : [],
+            'system_prompt' => $systemPrompt,
+            'user_prompt_template' => $userPromptTemplate,
+            'variables_schema' => $variablesSchema,
             'output_schema' => AiCapabilityRegistry::get($capability)->defaultOutputSchema,
             'context_policy' => $capability === AiCapability::ClinicalSynthesizer
                 ? ['include_client_profile' => true, 'include_medical_summary' => true, 'include_recent_sessions_count' => 5]

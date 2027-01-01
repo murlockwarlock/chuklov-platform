@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Modules\AI\Application\Attachments\AiAttachmentResolver;
 use App\Modules\AI\Application\Data\AiRunRequest;
 use App\Modules\AI\Application\Services\PostureAnalysisAvailability;
+use App\Modules\AI\Application\Services\PostureTestTwoFacts;
 use App\Modules\AI\Domain\Enums\AiCapability;
 use App\Modules\AI\Domain\Enums\AiExecutionMode;
 use App\Modules\AI\Domain\Enums\AiModelModality;
@@ -38,6 +39,7 @@ final readonly class StartPostureAnalysis
         private DispatchAsyncAiRun $dispatcher,
         private MedicalSessionAuthorization $sessionAuthorization,
         private PostureAnalysisAvailability $availability,
+        private PostureTestTwoFacts $postureTestTwoFacts,
     ) {}
 
     /** @param array<string, int> $attachmentIds */
@@ -108,6 +110,9 @@ final readonly class StartPostureAnalysis
             origin: AiRunOrigin::User,
             executionMode: AiExecutionMode::Async,
             clientId: (int) $client->getKey(),
+            inputVariables: [
+                PostureTestTwoFacts::VARIABLE => $this->postureTestTwoFacts->withoutSession(),
+            ],
             inputReferences: $references,
             requiredModalities: [AiModelModality::ImageInput],
             idempotencyKey: $idempotencyKey,
@@ -180,6 +185,9 @@ final readonly class StartPostureAnalysis
             origin: AiRunOrigin::User,
             executionMode: AiExecutionMode::Async,
             clientId: (int) $client->getKey(),
+            inputVariables: [
+                PostureTestTwoFacts::VARIABLE => $this->postureTestTwoFacts->forSession($session),
+            ],
             inputReferences: $references,
             requiredModalities: [AiModelModality::ImageInput],
             idempotencyKey: $idempotencyKey,
