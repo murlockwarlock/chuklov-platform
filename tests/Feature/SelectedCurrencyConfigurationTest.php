@@ -184,11 +184,11 @@ final class SelectedCurrencyConfigurationTest extends TestCase
 
         $reloaded = Livewire::actingAs($admin)->test(FinanceConfiguration::class)
             ->assertSet('data.base_currency', 'THB')
-            ->assertSet('data.allowed_currencies', ['THB', 'USD'])
-            ->assertSet('data.rates', [
-                ['source_currency' => 'THB', 'target_currency' => 'USD', 'rate' => '0.030000000000000000'],
-                ['source_currency' => 'USD', 'target_currency' => 'THB', 'rate' => '33.333333333333333333'],
-            ]);
+            ->assertSet('data.allowed_currencies', ['THB', 'USD']);
+        self::assertSame([
+            ['source_currency' => 'THB', 'target_currency' => 'USD', 'rate' => '0.030000000000000000'],
+            ['source_currency' => 'USD', 'target_currency' => 'THB', 'rate' => '33.333333333333333333'],
+        ], array_values($reloaded->get('data.rates')));
         self::assertNotNull($reloaded);
 
         $this->withSession(['client_portal.client_id' => $client->getKey()])
