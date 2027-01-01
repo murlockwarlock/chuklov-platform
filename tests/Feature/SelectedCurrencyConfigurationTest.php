@@ -15,6 +15,7 @@ use App\Modules\Scheduling\Application\CompleteBooking;
 use App\Modules\Scheduling\Domain\Models\Booking;
 use App\Modules\Scheduling\Domain\Models\SpecialistServiceAssignment;
 use App\Modules\Services\Application\ServicePriceResolver;
+use App\Modules\ClientPortal\Application\ProjectPortalService;
 use App\Modules\Services\Domain\Models\Service;
 use App\Modules\Specialists\Domain\Models\Specialist;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -50,6 +51,8 @@ final class SelectedCurrencyConfigurationTest extends TestCase
         $resolved = app(ServicePriceResolver::class)->preferred($service->refresh(), $organization, 'USD');
         self::assertNotNull($resolved);
         self::assertSame('3.00', $resolved->toDecimalString());
+        self::assertSame('3.00', app(ProjectPortalService::class)
+            ->handle($service->refresh(), app()->getLocale(), $client->refresh())['priceMajor']);
 
         $this->withSession(['client_portal.client_id' => $client->getKey()])
             ->get(route('portal.services.index'))
