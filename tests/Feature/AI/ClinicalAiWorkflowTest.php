@@ -12,6 +12,7 @@ use App\Modules\AI\Application\Actions\StartClinicalSynthesis;
 use App\Modules\AI\Application\Actions\StartPostureAnalysis;
 use App\Modules\AI\Application\Evaluations\ControlledPostureFixtureRepository;
 use App\Modules\AI\Application\Services\ListClinicalSessionAiRuns;
+use App\Modules\AI\Application\Services\ClinicalSessionAiRunBinding;
 use App\Modules\AI\Application\Services\ListClinicalSessionDocumentAiRuns;
 use App\Modules\AI\Application\Services\ReadClinicalAiClientSummary;
 use App\Modules\AI\Domain\Enums\AiCapability;
@@ -859,6 +860,24 @@ final class ClinicalAiWorkflowTest extends TestCase
             self::assertSame('Черновик AI не найден в этом сеансе.', $exception->errors()['run'][0]);
         }
         self::assertSame(HumanReviewStatus::PendingReview, $laterRun->fresh()->human_review_status);
+    }
+
+    public function test_legacy_session_draft_binding_uses_the_pinned_target_not_reference_order(): void
+    {
+        $run = new AiRun;
+        $run->input_references = [
+            ['type' => 'medical_session', 'id' => 42],
+            ['type' => 'medical_session', 'id' => 17],
+        ];
+        $run->idempotency_key = 'clinical_session_draft:17:'.str_repeat('a', 64).':rerun:123';
+        self::assertTrue(ClinicalSessionAiRunBinding::matches($run, 17));
+        self::assertFalse(ClinicalSessionAiRunBinding::matches($run, 42));
+        $run->idempotency_key = null;
+        self::assertFalse(ClinicalSessionAiRunBinding::matches($run, 17));
+        $run->input_references = [['type' => 'medical_session', 'id' => 17]];
+        self::assertTrue(ClinicalSessionAiRunBinding::matches($run, 17));
+        $run->idempotency_key = 'invalid';
+        self::assertFalse(ClinicalSessionAiRunBinding::matches($run, 17));
     }
 
     public function test_session_synthesis_matches_the_source_backed_variable_schema(): void
