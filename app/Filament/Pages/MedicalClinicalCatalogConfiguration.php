@@ -1430,7 +1430,8 @@ final class MedicalClinicalCatalogConfiguration extends LocalizedPage
             $key = trim((string) ($subtest['key'] ?? ''));
             $label = trim((string) ($subtest['label'] ?? ''));
             if ($key !== '' && $label !== '') {
-                $options[$key] = $key.' · '.$label;
+                $code = trim((string) ($subtest['display_code'] ?? ''));
+                $options[$key] = ($code !== '' ? $code.' · ' : '').$key.' · '.$label;
             }
         }
 

@@ -47,6 +47,11 @@ final class MedicalClinicalTestCodeCatalog
 
     /** @var array<string, string> */
     private const array SubtestCodes = [
+        'medical_test_007|7.1' => 'О8.1',
+        'medical_test_007|7.2' => 'О8.2',
+        'medical_test_007|7.3' => 'О8.3',
+        'medical_test_007|7.4' => 'О8.4',
+        'medical_test_007|7.5' => 'О8.5',
         'medical_test_015|15.1' => 'С7.1',
         'medical_test_015|15.2' => 'С7.2',
         'medical_test_015|15.3' => 'С7.3',

@@ -483,8 +483,8 @@ final class MedicalClinicalCatalog
     public function testKeyOptions(int $organizationId): array
     {
         return $this->testProtocolRows($organizationId)
-            ->mapWithKeys(static fn (MedicalTestDefinition $test): array => [
-                (string) $test->key => filled($test->section) ? $test->section.': '.$test->name : $test->name,
+            ->mapWithKeys(fn (MedicalTestDefinition $test): array => [
+                (string) $test->key => $this->testLabel($test),
             ])
             ->all();
     }
