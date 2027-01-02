@@ -383,9 +383,15 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
 
         $component = Livewire::actingAs($admin)->test(MedicalClinicalCatalogConfiguration::class);
         $state = $component->instance()->data;
-        $tests = array_values(is_array($state['tests'] ?? null) ? $state['tests'] : []);
-        $testIndex = array_search('medical_test_035', array_column($tests, 'key'), true);
-        if (! is_int($testIndex)) {
+        $tests = is_array($state['tests'] ?? null) ? $state['tests'] : [];
+        $testIndex = null;
+        foreach ($tests as $index => $testRow) {
+            if (is_array($testRow) && ($testRow['key'] ?? null) === 'medical_test_035') {
+                $testIndex = $index;
+                break;
+            }
+        }
+        if ($testIndex === null) {
             self::fail('Test 35 is missing from the catalog form state.');
         }
         $test = $tests[$testIndex];
