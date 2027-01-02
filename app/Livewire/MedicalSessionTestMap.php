@@ -129,7 +129,7 @@ final class MedicalSessionTestMap extends Component
                     : __('Не заполнено'),
                 'review_again' => $hasResult && (bool) ($summary['review_again'] ?? false),
                 'priority' => $hasResult && (bool) ($summary['priority'] ?? false),
-                'summary' => $hasResult && is_array($summary['summary'] ?? null) ? $summary['summary'] : [],
+                'summary' => $hasResult ? (array) ($summary['summary'] ?? []) : [],
                 'cause_ids' => $hasResult && is_array($summary['cause_ids'] ?? null) ? $summary['cause_ids'] : [],
             ];
         }
