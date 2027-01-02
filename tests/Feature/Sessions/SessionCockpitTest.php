@@ -1221,7 +1221,7 @@ final class SessionCockpitTest extends TestCase
         ));
 
         $map = Livewire::actingAs($admin)->test(MedicalSessionTestMap::class, [
-            'sessionId' => (int) $session->getKey(),
+            'sessionId' => $session->id,
         ]);
         $options = $map->get('rootCauseOptions');
 
@@ -1243,7 +1243,7 @@ final class SessionCockpitTest extends TestCase
             ->assertHasNoErrors()
             ->assertSet('rootCauseSaveStatus', 'saved');
 
-        $reloaded = app(GetSession::class)->handle($admin, MedicalSession::findOrFail($session->getKey()), $client);
+        $reloaded = app(GetSession::class)->handle($admin, MedicalSession::findOrFail($session->id), $client);
         self::assertNotNull($reloaded);
         self::assertSame([1, 1, 2], array_map(
             static fn ($rootCause): ?int => $rootCause->tier,
@@ -1257,11 +1257,11 @@ final class SessionCockpitTest extends TestCase
         ];
         $map
             ->set('rootCauseSelections', $unsavedSelections)
-            ->call('refreshAfterEditorSave', (int) $session->getKey(), (int) $definition->getKey(), [])
+            ->call('refreshAfterEditorSave', $session->id, (int) $definition->getKey(), [])
             ->assertSet('rootCauseSelections', $unsavedSelections)
             ->assertSet('rootCauseSelectionDirty', true);
 
-        $otherSession = MedicalSession::query()->findOrFail($session->getKey());
+        $otherSession = MedicalSession::query()->findOrFail($session->id);
         $otherSource = app(GetSession::class)->handle($admin, $otherSession, $client);
         self::assertNotNull($otherSource);
         $otherRoots = array_map(static fn ($rootCause): array => [
