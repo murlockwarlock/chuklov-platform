@@ -114,7 +114,7 @@ final class MedicalSessionTestMap extends Component
             $ordinal++;
             $testId = (int) $definition->getKey();
             $summary = $summaryById->get($testId, []);
-            $hasResult = is_array($summary) && $summary !== [];
+            $hasResult = $summary !== [];
             $group = $definition->catalog_set === 'specialized' ? 'specialized' : 'main';
             $groups[$group][] = [
                 'test_id' => $testId,
