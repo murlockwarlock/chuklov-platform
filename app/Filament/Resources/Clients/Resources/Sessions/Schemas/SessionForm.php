@@ -321,6 +321,15 @@ final class SessionForm
                                     ->default(false)
                                     ->visible(fn (Get $get): bool => (int) $get('tag_id') < 1)
                                     ->live(),
+                                Select::make('tier')
+                                    ->label(__('Эшелон'))
+                                    ->options([
+                                        1 => __('Эшелон 1'),
+                                        2 => __('Эшелон 2'),
+                                        3 => __('Эшелон 3'),
+                                    ])
+                                    ->nullable()
+                                    ->placeholder(__('Не выбран')),
                                 Select::make('status')
                                     ->label(__('Статус по клиенту'))
                                     ->options([

@@ -230,6 +230,42 @@ final class MedicalStage1BStructuredSessionTest extends TestCase
         self::assertSame(1, MedicalClientRootCauseHistory::query()->where('client_id', $client->getKey())->count());
     }
 
+    public function test_root_cause_tiers_allow_multiple_causes_in_one_tier_and_survive_reload(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $causes = collect(range(1, 3))->map(fn (int $number): MedicalCauseDefinition => MedicalCauseDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Эшелонная причина '.$number,
+            'is_active' => true,
+            'moderation_status' => MedicalCauseDefinition::MODERATION_ACTIVE,
+            'sort_order' => $number,
+        ]));
+
+        $session = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::parse('2026-12-18 16:00:00', 'UTC'),
+            rootCauses: [
+                ['cause_id' => $causes[0]->getKey(), 'tier' => 1],
+                ['cause_id' => $causes[1]->getKey(), 'tier' => 1],
+                ['cause_id' => $causes[2]->getKey(), 'tier' => 2],
+            ],
+        ));
+
+        $reloaded = app(GetSession::class)->handle($admin, MedicalSession::findOrFail($session->id), $client);
+
+        self::assertNotNull($reloaded);
+        self::assertSame([1, 1, 2], array_map(
+            static fn ($rootCause): ?int => $rootCause->tier,
+            $reloaded->rootCauses,
+        ));
+        self::assertSame([1, 1, 2], DB::table('medical_session_root_causes')
+            ->where('medical_session_id', $session->id)
+            ->orderBy('sort_order')
+            ->pluck('tier')
+            ->map(static fn (mixed $tier): int => (int) $tier)
+            ->all());
+    }
+
     public function test_selected_tags_survive_reload_and_repeat_save_without_becoming_client_root_causes(): void
     {
         [$organization, $admin, $client, $specialist] = $this->fixture();

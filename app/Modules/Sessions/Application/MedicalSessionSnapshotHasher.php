@@ -144,7 +144,7 @@ final class MedicalSessionSnapshotHasher
                 ->where('medical_session_id', $session->getKey())
                 ->orderBy('sort_order')
                 ->orderBy('id')
-                ->get(['id', 'medical_cause_definition_id', 'medical_problem_tag_id', 'free_text', 'encryption_key_version'])
+                ->get(['id', 'medical_cause_definition_id', 'medical_problem_tag_id', 'free_text', 'encryption_key_version', 'is_primary', 'tier', 'status', 'region', 'influences', 'sort_order'])
                 ->map(static fn (MedicalSessionRootCause $rootCause): array => $rootCause->getAttributes())
                 ->all(),
             'causes' => $session->causes()

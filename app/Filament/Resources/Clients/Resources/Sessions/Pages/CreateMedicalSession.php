@@ -61,6 +61,7 @@ class CreateMedicalSession extends LocalizedCreateRecord
                 'region' => $cause['region'] ?? null,
                 'influences' => is_array($cause['relations'] ?? null) ? $cause['relations'] : [],
                 'is_primary' => false,
+                'tier' => null,
             ], app(MedicalClientRootCauseReader::class)->forClient($this->actor(), $this->parentClient())),
             'pains' => array_map(
                 static fn (array $pain): array => [

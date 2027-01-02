@@ -605,6 +605,11 @@ final readonly class StartClinicalSynthesis
                 $parts[] = 'Структурированные тесты (только разрешённые поля; позиции без названий не идентифицированы; остальные данные не включены): '.$testFacts->implode(' | ');
             }
 
+            $rootCauseFacts = $this->rootCauseFacts($session['root_causes'] ?? []);
+            if ($rootCauseFacts !== []) {
+                $parts[] = 'Выбранные специалистом первопричины по эшелонам (факты сеанса, без интерпретации): '.implode(' | ', $rootCauseFacts);
+            }
+
             $beforeMeasurements = $this->measurementFacts($session['measurements'] ?? null, 'before');
             $afterMeasurements = $this->measurementFacts($session['measurements'] ?? null, 'after');
             if ($beforeMeasurements !== [] || $afterMeasurements !== []) {
@@ -614,6 +619,40 @@ final readonly class StartClinicalSynthesis
         }
 
         return implode('; ', array_filter($parts, static fn (string $value): bool => $value !== ''));
+    }
+
+    /** @return list<string> */
+    private function rootCauseFacts(mixed $rootCauses): array
+    {
+        if (! is_array($rootCauses)) {
+            return [];
+        }
+
+        $facts = [];
+        foreach ($rootCauses as $rootCause) {
+            if (! is_array($rootCause)) {
+                continue;
+            }
+            $name = $this->boundedText(
+                $rootCause['cause_name'] ?? $rootCause['tag_name'] ?? $rootCause['free_text'] ?? '',
+                110,
+            );
+            if ($name === '') {
+                continue;
+            }
+            $tier = is_numeric($rootCause['tier'] ?? null) && in_array((int) $rootCause['tier'], [1, 2, 3], true)
+                ? 'эшелон '.(int) $rootCause['tier']
+                : 'эшелон не выбран';
+            $status = $this->boundedText($rootCause['status'] ?? '', 40);
+            $region = $this->boundedText($rootCause['region'] ?? '', 80);
+            $suffix = array_filter([
+                $status === '' ? null : 'статус: '.$status,
+                $region === '' ? null : 'регион: '.$region,
+            ]);
+            $facts[] = $tier.': '.$name.($suffix === [] ? '' : ' ('.implode(', ', $suffix).')');
+        }
+
+        return array_values($facts);
     }
 
     /** @param array<string, mixed> $test */

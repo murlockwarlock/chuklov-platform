@@ -51,8 +51,10 @@ use App\Modules\Sessions\Application\ListClientSessions;
 use App\Modules\Sessions\Application\MedicalSessionPainInitializer;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalStage1BCatalogPreset;
+use App\Modules\Sessions\Application\MedicalSessionSnapshotHasher;
 use App\Modules\Sessions\Application\UpdateSession;
 use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
+use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalTestValue;
@@ -1105,6 +1107,204 @@ final class SessionCockpitTest extends TestCase
         self::assertEquals(13, $reloadedTest->structuredPayload['after']['rows'][0]['measurement'] ?? null);
         self::assertTrue($reloadedTest->priority);
         self::assertSame(['otto'], $reloadedTest->priorityRegions);
+        self::assertNotEmpty($editor->get('data'));
+
+        $editor
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertSet('saveStatus', 'saved');
+
+        $editor->assertSee('button[aria-pressed]');
+    }
+
+    public function test_session_test_map_lists_both_catalog_groups_with_stable_code_and_independent_expansion(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+
+        $main = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'session_map_main',
+            'display_code' => 'O1',
+            'name' => 'Основной тест карты',
+            'section' => 'Основные тесты',
+            'test_type' => 'T1',
+            'catalog_config' => ['rows' => []],
+            'catalog_set' => 'main',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 10,
+        ]);
+        $specialized = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'session_map_specialized',
+            'display_code' => 'C1',
+            'name' => 'Специализированный тест карты',
+            'section' => 'Специализированные тесты',
+            'test_type' => 'T1',
+            'catalog_config' => ['rows' => []],
+            'catalog_set' => 'specialized',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 20,
+        ]);
+        $session = $this->createSession($admin, $client, $specialist);
+
+        $map = Livewire::actingAs($admin)->test(MedicalSessionTestMap::class, [
+            'sessionId' => (int) $session->getKey(),
+        ]);
+        $groups = $map->get('testGroups');
+
+        self::assertCount(1, $groups['main']);
+        self::assertCount(1, $groups['specialized']);
+        self::assertSame(1, $groups['main'][0]['ordinal']);
+        self::assertSame(2, $groups['specialized'][0]['ordinal']);
+        self::assertSame('O1', $groups['main'][0]['display_code']);
+        self::assertSame('C1', $groups['specialized'][0]['display_code']);
+        self::assertSame('Не заполнено', $groups['main'][0]['status_label']);
+
+        $map
+            ->call('toggleTest', (int) $main->getKey())
+            ->assertHasNoErrors();
+        self::assertSame([(int) $main->getKey()], $map->get('expandedTestIds'));
+
+        $map
+            ->call('toggleTest', (int) $specialized->getKey())
+            ->assertHasNoErrors();
+        self::assertSame([
+            (int) $main->getKey(),
+            (int) $specialized->getKey(),
+        ], $map->get('expandedTestIds'));
+
+        $map->call('toggleTest', (int) $main->getKey());
+        self::assertSame([(int) $specialized->getKey()], $map->get('expandedTestIds'));
+        self::assertSame([
+            (int) $main->getKey(),
+            (int) $specialized->getKey(),
+        ], $map->get('mountedTestIds'));
+    }
+
+    public function test_session_test_map_saves_multiple_root_causes_per_tier_in_one_common_section(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+
+        $definition = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'session_map_root_cause_tiers',
+            'display_code' => 'O1',
+            'name' => 'Тест для эшелонов первопричин',
+            'section' => 'Основные тесты',
+            'test_type' => 'T1',
+            'catalog_config' => ['rows' => []],
+            'catalog_set' => 'main',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 10,
+        ]);
+        $causes = collect(range(1, 3))->map(fn (int $number): MedicalCauseDefinition => MedicalCauseDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Причина для эшелона '.$number,
+            'is_active' => true,
+            'moderation_status' => MedicalCauseDefinition::MODERATION_ACTIVE,
+            'sort_order' => $number,
+        ]));
+
+        $session = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::parse('2026-12-18 16:00:00', 'UTC'),
+            rootCauses: [
+                ['cause_id' => $causes[0]->getKey()],
+                ['cause_id' => $causes[1]->getKey()],
+                ['cause_id' => $causes[2]->getKey()],
+            ],
+        ));
+
+        $map = Livewire::actingAs($admin)->test(MedicalSessionTestMap::class, [
+            'sessionId' => $session->id,
+        ]);
+        $options = $map->get('rootCauseOptions');
+
+        self::assertCount(3, $options);
+        self::assertSame([[], [], []], [
+            $map->get('rootCauseSelections.1'),
+            $map->get('rootCauseSelections.2'),
+            $map->get('rootCauseSelections.3'),
+        ]);
+
+        $keys = array_column($options, 'key');
+        $map
+            ->set('rootCauseSelections', [
+                1 => [$keys[0], $keys[1]],
+                2 => [$keys[2]],
+                3 => [],
+            ])
+            ->call('saveRootCauseTiers')
+            ->assertHasNoErrors()
+            ->assertSet('rootCauseSaveStatus', 'saved');
+
+        $reloaded = app(GetSession::class)->handle($admin, MedicalSession::findOrFail($session->id), $client);
+        self::assertNotNull($reloaded);
+        self::assertSame([1, 1, 2], array_map(
+            static fn ($rootCause): ?int => $rootCause->tier,
+            $reloaded->rootCauses,
+        ));
+
+        $unsavedSelections = [
+            1 => [$keys[1]],
+            2 => [$keys[2]],
+            3 => [$keys[0]],
+        ];
+        $map
+            ->set('rootCauseSelections', $unsavedSelections)
+            ->call('refreshAfterEditorSave', $session->id, (int) $definition->getKey(), [])
+            ->assertSet('rootCauseSelections', $unsavedSelections)
+            ->assertSet('rootCauseSelectionDirty', true);
+
+        $otherSession = MedicalSession::query()->findOrFail($session->id);
+        $otherSource = app(GetSession::class)->handle($admin, $otherSession, $client);
+        self::assertNotNull($otherSource);
+        $otherRoots = array_map(static fn ($rootCause): array => [
+            'cause_id' => $rootCause->causeId,
+            'tag_id' => $rootCause->tagId,
+            'free_text' => $rootCause->freeText,
+            'is_primary' => $rootCause->isPrimary,
+            'status' => $rootCause->status,
+            'region' => $rootCause->region,
+            'influences' => $rootCause->influences,
+            'tier' => $rootCause->tier,
+        ], $otherSource->rootCauses);
+        $otherRoots[0]['tier'] = 2;
+        app(UpdateSession::class)->handle(
+            $admin,
+            $otherSession,
+            UpdateSessionCommand::fromArray([
+                'pain' => $otherSource->pain,
+                'tests' => $otherSource->tests,
+                'observations' => $otherSource->observations,
+                'root_cause_hypothesis' => $otherSource->rootCauseHypothesis,
+                'protocol' => $otherSource->protocol,
+                'result' => $otherSource->result,
+                'root_causes' => $otherRoots,
+                'expected_snapshot' => app(MedicalSessionSnapshotHasher::class)->forSessionWithoutTestResults($otherSession),
+            ]),
+            $client,
+        );
+
+        $map
+            ->call('saveRootCauseTiers')
+            ->assertHasErrors(['session'])
+            ->assertSet('rootCauseSaveStatus', 'conflict')
+            ->assertSet('rootCauseSelections', $unsavedSelections);
+
+        $concurrent = app(GetSession::class)->handle($admin, $otherSession->fresh(), $client);
+        self::assertNotNull($concurrent);
+        self::assertSame([2, 1, 2], array_map(
+            static fn ($rootCause): ?int => $rootCause->tier,
+            $concurrent->rootCauses,
+        ));
+        self::assertSame(1, substr_count($map->html(), 'data-testid="medical-session-root-cause-tiers"'));
+        self::assertArrayNotHasKey('root_cause_tiers', $map->get('testGroups.main.0'));
     }
 
     public function test_stale_clinical_test_action_keeps_entered_values_and_does_not_redirect(): void
@@ -1197,6 +1397,7 @@ final class SessionCockpitTest extends TestCase
             ->set('data.structured', $enteredState['structured'])
             ->call('save')
             ->assertHasNoErrors()
+            ->assertSet('saveStatus', 'conflict')
             ->assertNotified('Изменения не сохранены');
 
         self::assertSame(12, (int) $firstEditor->get("data.structured.before.rows.{$actionRowKey}.measurement"));

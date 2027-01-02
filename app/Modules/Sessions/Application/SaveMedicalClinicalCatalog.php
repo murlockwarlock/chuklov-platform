@@ -41,7 +41,6 @@ final readonly class SaveMedicalClinicalCatalog
         }
 
         $normalizedTests = $this->normalizeTests($tests);
-        $normalizedTests = $this->normalizeFirstMainTestOrder($normalizedTests);
         $normalizedCauses = $this->normalizeCauses($causes);
         $normalizedProblemTags = $problemTags === null ? null : $this->normalizeProblemTags($problemTags);
         $normalizedComplaints = $complaints === null ? null : $this->normalizeComplaints($complaints);
@@ -194,7 +193,6 @@ final readonly class SaveMedicalClinicalCatalog
                 }
             }
             MedicalTestDefinition::query()->where('organization_id', $organizationId)->when($testKeys !== [], fn ($query) => $query->whereNotIn('key', $testKeys))->update(['is_active' => false]);
-            $this->enforcePersistedFirstMainTestOrder($organizationId);
 
             if ($normalizedProblemTags !== null) {
                 $tagNames = [];
@@ -657,53 +655,6 @@ final readonly class SaveMedicalClinicalCatalog
         return trim($value);
     }
 
-    /** @param list<array<string, mixed>> $tests
-     * @return list<array<string, mixed>>
-     */
-    private function normalizeFirstMainTestOrder(array $tests): array
-    {
-        $test35Index = null;
-        foreach ($tests as $index => &$test) {
-            if (($test['key'] ?? null) !== 'medical_test_035'
-                || ($test['is_active'] ?? false) !== true
-                || ($test['stage_configured'] ?? false) !== true) {
-                continue;
-            }
-
-            $test['catalog_set'] = 'main';
-            $test['default_in_session'] = true;
-            $test35Index = $index;
-        }
-        unset($test);
-
-        if ($test35Index === null) {
-            return $tests;
-        }
-
-        $mainIndexes = [];
-        foreach ($tests as $index => $test) {
-            if ($index === $test35Index
-                || ($test['is_active'] ?? false) !== true
-                || ($test['stage_configured'] ?? false) !== true
-                || ($test['catalog_set'] ?? null) !== 'main') {
-                continue;
-            }
-            $mainIndexes[] = $index;
-        }
-        usort($mainIndexes, static function (int $left, int $right) use ($tests): int {
-            $sortComparison = ((int) ($tests[$left]['sort_order'] ?? $left)) <=> ((int) ($tests[$right]['sort_order'] ?? $right));
-
-            return $sortComparison !== 0 ? $sortComparison : $left <=> $right;
-        });
-
-        $tests[$test35Index]['sort_order'] = 0;
-        foreach ($mainIndexes as $offset => $index) {
-            $tests[$index]['sort_order'] = $offset + 1;
-        }
-
-        return $tests;
-    }
-
     /** @param list<array<string, mixed>> $tests */
     private function synchronizeFirstCervicalTagIdentity(int $organizationId, array $tests): void
     {
@@ -757,44 +708,6 @@ final readonly class SaveMedicalClinicalCatalog
             $tagIds,
         );
         $definition->forceFill(['catalog_config' => $configuration])->save();
-    }
-
-    private function enforcePersistedFirstMainTestOrder(int $organizationId): void
-    {
-        $test35 = MedicalTestDefinition::query()
-            ->where('organization_id', $organizationId)
-            ->where('key', 'medical_test_035')
-            ->where('is_active', true)
-            ->lockForUpdate()
-            ->first();
-        if (! $test35 instanceof MedicalTestDefinition) {
-            return;
-        }
-
-        $test35->forceFill([
-            'catalog_set' => 'main',
-            'default_in_session' => true,
-        ])->save();
-        $mainTests = MedicalTestDefinition::query()
-            ->where('organization_id', $organizationId)
-            ->where('catalog_set', 'main')
-            ->where('is_active', true)
-            ->lockForUpdate()
-            ->get()
-            ->sortBy(static fn (MedicalTestDefinition $test): array => [
-                (int) $test->sort_order,
-                (int) $test->getKey(),
-            ])
-            ->reject(static fn (MedicalTestDefinition $test): bool => $test->key === 'medical_test_035')
-            ->prepend($test35)
-            ->values();
-
-        foreach ($mainTests as $index => $test) {
-            $test->forceFill(['sort_order' => 1000000 + $index])->save();
-        }
-        foreach ($mainTests as $index => $test) {
-            $test->forceFill(['sort_order' => $index])->save();
-        }
     }
 
     /**
