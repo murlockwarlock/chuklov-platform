@@ -65,6 +65,13 @@ final class MedicalSessionTestMap extends Component
         3 => [],
     ];
 
+    #[Locked]
+    public string $rootCauseExpectedSnapshot = '';
+
+    public bool $rootCauseSelectionDirty = false;
+
+    private bool $syncingRootCauseState = false;
+
     /** @var list<array{tier:int,label:string,names:list<string>}> */
     public array $rootCauseSummary = [];
 
@@ -118,6 +125,26 @@ final class MedicalSessionTestMap extends Component
         if (! in_array($testId, $this->expandedTestIds, true)) {
             $this->expandedTestIds[] = $testId;
         }
+    }
+
+    public function updatedRootCauseSelections(mixed $value = null, ?string $key = null): void
+    {
+        if ($this->syncingRootCauseState) {
+            return;
+        }
+
+        $this->rootCauseSelectionDirty = true;
+        $this->rootCauseSaveStatus = 'dirty';
+        $this->rootCauseSaveError = '';
+    }
+
+    public function discardRootCauseChanges(): void
+    {
+        $this->authorizeMap();
+        $this->rootCauseSelectionDirty = false;
+        $this->rootCauseSaveStatus = 'saved';
+        $this->rootCauseSaveError = '';
+        $this->refreshMap();
     }
 
     public function clinicalTestSession(): MedicalSession
@@ -178,7 +205,7 @@ final class MedicalSessionTestMap extends Component
             'filled' => 0,
             'total' => $definitions->count(),
         ];
-        $this->syncRootCauseState($source);
+        $this->syncRootCauseState($source, $session);
 
         foreach ($definitions as $definition) {
             $ordinal++;
@@ -299,7 +326,7 @@ final class MedicalSessionTestMap extends Component
                 'protocol' => $source->protocol,
                 'result' => $source->result,
                 'root_causes' => $roots,
-                'expected_snapshot' => app(MedicalSessionSnapshotHasher::class)->forSessionWithoutTestResults($session),
+                'expected_snapshot' => $this->rootCauseExpectedSnapshot,
             ];
             app(UpdateSession::class)->handle(
                 $this->actor(),
@@ -307,19 +334,27 @@ final class MedicalSessionTestMap extends Component
                 UpdateSessionCommand::fromArray($payload),
                 $this->clinicalTestClient(),
             );
+            $this->rootCauseSelectionDirty = false;
             $this->rootCauseSaveStatus = 'saved';
             $this->rootCauseSaveError = '';
             $this->refreshMap();
         } catch (ValidationException $exception) {
-            $this->rootCauseSaveStatus = 'error';
-            $this->rootCauseSaveError = (string) collect($exception->errors())->flatten()->first();
+            $this->rootCauseSaveStatus = $this->isSnapshotConflict($exception) ? 'conflict' : 'error';
+            $this->rootCauseSaveError = $this->isSnapshotConflict($exception)
+                ? __('Сеанс изменён в другой вкладке. Загрузите актуальные эшелоны и повторите выбор.')
+                : (string) collect($exception->errors())->flatten()->first();
             throw $exception;
         }
     }
 
-    private function syncRootCauseState(MedicalSessionData $source): void
+    private function syncRootCauseState(MedicalSessionData $source, MedicalSession $session): void
     {
         $available = $this->rootCauseOptionMap($source);
+        $this->rootCauseOptions = array_values($available);
+        if ($this->rootCauseSelectionDirty) {
+            return;
+        }
+
         $selections = [1 => [], 2 => [], 3 => []];
         foreach ($source->rootCauses as $rootCause) {
             if (in_array($rootCause->tier, [1, 2, 3], true)) {
@@ -327,9 +362,18 @@ final class MedicalSessionTestMap extends Component
             }
         }
 
-        $this->rootCauseOptions = array_values($available);
+        $this->syncingRootCauseState = true;
         $this->rootCauseSelections = $selections;
         $this->rootCauseSummary = $this->rootCauseSummary($source->rootCauses);
+        $this->syncingRootCauseState = false;
+        $this->rootCauseExpectedSnapshot = app(MedicalSessionSnapshotHasher::class)->forSessionWithoutTestResults($session);
+    }
+
+    private function isSnapshotConflict(ValidationException $exception): bool
+    {
+        return collect($exception->errors())
+            ->flatten()
+            ->contains(static fn (mixed $message): bool => str_contains((string) $message, 'изменился в другой вкладке'));
     }
 
     /**

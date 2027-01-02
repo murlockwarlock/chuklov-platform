@@ -73,15 +73,17 @@
                     {{ __('Выберите несколько причин в каждом эшелоне. Эшелон 1 является началом работы, 2 и 3 отмечают более глубокие уровни. Медицинская интерпретация не добавляется автоматически.') }}
                 </p>
             </div>
-            <button
-                type="button"
-                class="shrink-0 rounded-lg bg-violet-600 px-3 py-2 text-sm font-medium text-white hover:bg-violet-500 disabled:opacity-50"
-                wire:click="saveRootCauseTiers"
-                wire:loading.attr="disabled"
-                wire:target="saveRootCauseTiers"
-            >
-                {{ __('Сохранить эшелоны') }}
-            </button>
+            @if ($rootCauseSaveStatus !== 'conflict')
+                <button
+                    type="button"
+                    class="shrink-0 rounded-lg bg-violet-600 px-3 py-2 text-sm font-medium text-white hover:bg-violet-500 disabled:opacity-50"
+                    wire:click="saveRootCauseTiers"
+                    wire:loading.attr="disabled"
+                    wire:target="saveRootCauseTiers"
+                >
+                    {{ __('Сохранить эшелоны') }}
+                </button>
+            @endif
         </div>
         <div class="mt-4 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-3">
             @foreach ([1, 2, 3] as $tier)
@@ -115,8 +117,25 @@
                 </div>
             @endforeach
         </div>
+        @if ($rootCauseSaveStatus === 'dirty')
+            <p class="mt-3 text-sm text-amber-700 dark:text-amber-300">{{ __('Есть несохранённые изменения эшелонов.') }}</p>
+        @endif
         @if ($rootCauseSaveStatus === 'error' && $rootCauseSaveError !== '')
             <p class="mt-3 break-words text-sm text-red-700 dark:text-red-300">{{ $rootCauseSaveError }}</p>
+        @endif
+        @if ($rootCauseSaveStatus === 'conflict' && $rootCauseSaveError !== '')
+            <p class="mt-3 break-words text-sm text-red-700 dark:text-red-300">{{ $rootCauseSaveError }}</p>
+        @endif
+        @if ($rootCauseSaveStatus === 'conflict')
+            <button
+                type="button"
+                class="mt-3 rounded-lg border border-red-300 px-3 py-2 text-sm font-medium text-red-800 hover:bg-red-50 dark:border-red-300/40 dark:text-red-200 dark:hover:bg-white/10"
+                wire:click="discardRootCauseChanges"
+                wire:loading.attr="disabled"
+                wire:target="discardRootCauseChanges"
+            >
+                {{ __('Загрузить актуальные эшелоны') }}
+            </button>
         @endif
         @if ($rootCauseSummary !== [])
             <div class="mt-4 grid min-w-0 grid-cols-1 gap-2 md:grid-cols-3">

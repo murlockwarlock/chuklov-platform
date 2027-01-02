@@ -51,6 +51,7 @@ use App\Modules\Sessions\Application\ListClientSessions;
 use App\Modules\Sessions\Application\MedicalSessionPainInitializer;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalStage1BCatalogPreset;
+use App\Modules\Sessions\Application\MedicalSessionSnapshotHasher;
 use App\Modules\Sessions\Application\UpdateSession;
 use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
 use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
@@ -1188,7 +1189,7 @@ final class SessionCockpitTest extends TestCase
         [$organization, $admin, $client, $specialist] = $this->fixture();
         $this->resolveFilamentContext($admin, $organization);
 
-        MedicalTestDefinition::query()->create([
+        $definition = MedicalTestDefinition::query()->create([
             'organization_id' => $organization->getKey(),
             'key' => 'session_map_root_cause_tiers',
             'display_code' => 'O1',
@@ -1247,6 +1248,60 @@ final class SessionCockpitTest extends TestCase
         self::assertSame([1, 1, 2], array_map(
             static fn ($rootCause): ?int => $rootCause->tier,
             $reloaded->rootCauses,
+        ));
+
+        $unsavedSelections = [
+            1 => [$keys[1]],
+            2 => [$keys[2]],
+            3 => [$keys[0]],
+        ];
+        $map
+            ->set('rootCauseSelections', $unsavedSelections)
+            ->call('refreshAfterEditorSave', (int) $session->getKey(), (int) $definition->getKey(), [])
+            ->assertSet('rootCauseSelections', $unsavedSelections)
+            ->assertSet('rootCauseSelectionDirty', true);
+
+        $otherSession = MedicalSession::query()->findOrFail($session->getKey());
+        $otherSource = app(GetSession::class)->handle($admin, $otherSession, $client);
+        self::assertNotNull($otherSource);
+        $otherRoots = array_map(static fn ($rootCause): array => [
+            'cause_id' => $rootCause->causeId,
+            'tag_id' => $rootCause->tagId,
+            'free_text' => $rootCause->freeText,
+            'is_primary' => $rootCause->isPrimary,
+            'status' => $rootCause->status,
+            'region' => $rootCause->region,
+            'influences' => $rootCause->influences,
+            'tier' => $rootCause->tier,
+        ], $otherSource->rootCauses);
+        $otherRoots[0]['tier'] = 2;
+        app(UpdateSession::class)->handle(
+            $admin,
+            $otherSession,
+            UpdateSessionCommand::fromArray([
+                'pain' => $otherSource->pain,
+                'tests' => $otherSource->tests,
+                'observations' => $otherSource->observations,
+                'root_cause_hypothesis' => $otherSource->rootCauseHypothesis,
+                'protocol' => $otherSource->protocol,
+                'result' => $otherSource->result,
+                'root_causes' => $otherRoots,
+                'expected_snapshot' => app(MedicalSessionSnapshotHasher::class)->forSessionWithoutTestResults($otherSession),
+            ]),
+            $client,
+        );
+
+        $map
+            ->call('saveRootCauseTiers')
+            ->assertHasErrors(['session'])
+            ->assertSet('rootCauseSaveStatus', 'conflict')
+            ->assertSet('rootCauseSelections', $unsavedSelections);
+
+        $concurrent = app(GetSession::class)->handle($admin, $otherSession->fresh(), $client);
+        self::assertNotNull($concurrent);
+        self::assertSame([2, 1, 2], array_map(
+            static fn ($rootCause): ?int => $rootCause->tier,
+            $concurrent->rootCauses,
         ));
         self::assertSame(1, substr_count($map->html(), 'data-testid="medical-session-root-cause-tiers"'));
         self::assertArrayNotHasKey('root_cause_tiers', $map->get('testGroups.main.0'));
