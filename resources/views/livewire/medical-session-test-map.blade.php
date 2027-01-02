@@ -1,15 +1,83 @@
-<div class="space-y-6" data-testid="medical-session-test-map">
+@php
+    $allTests = array_merge($testGroups['main'] ?? [], $testGroups['specialized'] ?? []);
+    $afterTests = array_values(array_filter(
+        $allTests,
+        static fn (array $test): bool => (bool) ($test['has_result'] ?? false)
+            && ((bool) ($test['has_before'] ?? false) || (bool) ($test['has_after'] ?? false)),
+    ));
+    $visibleAfterTests = $showAllAfterTests ? $allTests : $afterTests;
+@endphp
+
+<div class="min-w-0 space-y-6 overflow-x-hidden" data-testid="medical-session-test-map">
+    <section class="grid min-w-0 grid-cols-2 gap-3 md:grid-cols-5" data-testid="medical-session-counters">
+        @foreach ([
+            'before' => __('Нарушения до'),
+            'after' => __('Нарушения после'),
+            'resolved' => __('Устранено'),
+            'new' => __('Новых'),
+            'filled' => __('Заполнено'),
+        ] as $counter => $label)
+            <div class="min-w-0 rounded-xl border border-gray-200 bg-white px-3 py-3 dark:border-white/10 dark:bg-white/5">
+                <div class="break-words text-xs text-gray-500 dark:text-gray-400">{{ $label }}</div>
+                <div class="mt-1 text-xl font-semibold text-gray-950 dark:text-white">
+                    {{ (int) ($counters[$counter] ?? 0) }}
+                    @if ($counter === 'filled')
+                        <span class="text-xs font-normal text-gray-500 dark:text-gray-400">/ {{ (int) ($counters['total'] ?? 0) }}</span>
+                    @endif
+                </div>
+            </div>
+        @endforeach
+    </section>
+
+    @if ($recommendations !== [])
+        <section
+            class="min-w-0 rounded-xl border border-sky-200 bg-sky-50 p-4 dark:border-sky-400/30 dark:bg-sky-400/10"
+            data-testid="medical-session-recommendations"
+        >
+            <div class="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <h3 class="text-base font-semibold text-sky-950 dark:text-sky-100">{{ __('Что проверить дальше') }}</h3>
+                    <p class="mt-1 text-sm text-sky-800 dark:text-sky-200">
+                        {{ __('Откройте предложенный тест, чтобы проверить его в текущем сеансе.') }}
+                    </p>
+                </div>
+                <div class="flex min-w-0 flex-wrap gap-2">
+                    @foreach ($recommendations as $recommendation)
+                        <button
+                            type="button"
+                            class="max-w-full rounded-lg border border-sky-300 bg-white px-3 py-2 text-left text-sm font-medium text-sky-900 hover:bg-sky-100 dark:border-sky-300/40 dark:bg-white/10 dark:text-sky-100 dark:hover:bg-white/20"
+                            wire:click="openSuggestedTest({{ (int) $recommendation['target_test_id'] }})"
+                            wire:loading.attr="disabled"
+                            wire:target="openSuggestedTest({{ (int) $recommendation['target_test_id'] }})"
+                        >
+                            <span class="block break-words">{{ $recommendation['target_test_name'] }}</span>
+                            @if ($recommendation['reason'] !== '')
+                                <span class="mt-1 block break-words text-xs font-normal text-sky-700 dark:text-sky-200">{{ $recommendation['reason'] }}</span>
+                            @endif
+                            <span class="mt-2 block text-xs underline">{{ __('Открыть тест') }}</span>
+                        </button>
+                    @endforeach
+                </div>
+            </div>
+        </section>
+    @endif
+
     @forelse ($testGroups as $group => $tests)
+        @php
+            $isMainGroup = $group === 'main';
+            $groupTitle = $isMainGroup ? __('Основные тесты') : __('Специализированные тесты');
+            $groupClasses = $isMainGroup
+                ? 'border-orange-200 bg-orange-50/40 dark:border-orange-400/30 dark:bg-orange-400/10'
+                : 'border-indigo-200 bg-indigo-50/30 dark:border-indigo-400/30 dark:bg-indigo-400/10';
+        @endphp
         <section
             wire:key="medical-test-group-{{ $group }}"
-            class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-white/10"
+            class="min-w-0 space-y-3 rounded-xl border p-4 {{ $groupClasses }}"
             data-testid="medical-test-group-{{ $group }}"
         >
-            <div class="flex items-center justify-between gap-3">
-                <h3 class="text-base font-semibold text-gray-950 dark:text-white">
-                    {{ $group === 'specialized' ? __('Специализированные тесты') : __('Основные тесты') }}
-                </h3>
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{ count($tests) }}</span>
+            <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+                <h3 class="break-words text-base font-semibold text-gray-950 dark:text-white">{{ $groupTitle }}</h3>
+                <span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">{{ count($tests) }}</span>
             </div>
 
             @if ($tests === [])
@@ -17,45 +85,39 @@
                     {{ __('В этой группе пока нет активных тестов.') }}
                 </p>
             @else
-                <div class="space-y-2">
+                <div class="min-w-0 space-y-2">
                     @foreach ($tests as $test)
                         @php
                             $testId = (int) $test['test_id'];
                             $isExpanded = in_array($testId, $expandedTestIds, true);
-                            $summary = is_array($test['summary'] ?? null) ? $test['summary'] : [];
-                            $summaryText = $test['has_result']
-                                ? __('До: :before · После: :after · Причин: :causes', [
-                                    'before' => (int) ($summary['before'] ?? 0),
-                                    'after' => (int) ($summary['after'] ?? 0),
-                                    'causes' => count($test['cause_ids'] ?? []),
-                                ])
-                                : __('Результат ещё не заполнен');
+                            $isMounted = in_array($testId, $mountedTestIds, true);
                         @endphp
                         <article
                             wire:key="medical-test-row-{{ $testId }}"
-                            class="overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-white/10 dark:bg-white/5"
+                            class="min-w-0 overflow-hidden rounded-lg border bg-white dark:border-white/10 dark:bg-white/5 {{ $isExpanded ? 'border-sky-400 ring-2 ring-sky-200 dark:border-sky-300 dark:ring-sky-400/20' : 'border-gray-200' }}"
+                            data-testid="medical-test-row-{{ $testId }}"
                         >
                             <button
                                 type="button"
-                                class="flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-white/10"
+                                class="flex min-w-0 w-full items-start justify-between gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-white/10"
                                 wire:click="toggleTest({{ $testId }})"
                                 wire:loading.attr="disabled"
                                 wire:target="toggleTest({{ $testId }})"
                                 aria-expanded="{{ $isExpanded ? 'true' : 'false' }}"
                             >
                                 <span class="min-w-0">
-                                    <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-gray-950 dark:text-white">
-                                        <span class="text-gray-500 dark:text-gray-400">{{ $test['ordinal'] }}</span>
+                                    <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-gray-950 dark:text-white">
+                                        <span class="shrink-0 text-gray-500 dark:text-gray-400">{{ $test['ordinal'] }}</span>
                                         @if ($test['display_code'] !== '')
-                                            <span>{{ $test['display_code'] }}</span>
+                                            <span class="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-xs dark:bg-white/10">{{ $test['display_code'] }}</span>
                                         @endif
-                                        <span>{{ $test['name'] }}</span>
+                                        <span class="break-words">{{ $test['name'] }}</span>
                                         @if ($test['section'] !== '')
-                                            <span class="font-normal text-gray-500 dark:text-gray-400">({{ $test['section'] }})</span>
+                                            <span class="break-words font-normal text-gray-500 dark:text-gray-400">({{ $test['section'] }})</span>
                                         @endif
                                     </span>
-                                    <span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">
-                                        {{ $summaryText }}
+                                    <span class="mt-1 block break-words text-xs text-gray-500 dark:text-gray-400">
+                                        {{ $test['collapsed_summary'] }}
                                     </span>
                                 </span>
                                 <span class="flex shrink-0 items-center gap-2 text-xs">
@@ -69,8 +131,42 @@
                                 </span>
                             </button>
 
-                            @if ($isExpanded)
-                                <div class="border-t border-gray-200 p-4 dark:border-white/10" wire:key="medical-test-editor-{{ $testId }}">
+                            <div class="grid min-w-0 grid-cols-1 gap-3 border-t border-gray-100 px-4 py-3 text-sm dark:border-white/10 md:grid-cols-3">
+                                <div class="min-w-0">
+                                    <div class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ __('Итог') }}</div>
+                                    <div class="mt-1 break-words text-gray-800 dark:text-gray-200">{{ $test['collapsed_summary'] }}</div>
+                                </div>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ __('Причины') }}</div>
+                                    <div class="mt-1 space-y-1 break-words text-gray-800 dark:text-gray-200">
+                                        @forelse ($test['cause_labels'] as $cause)
+                                            <div>{{ $cause }}</div>
+                                        @empty
+                                            <div class="text-gray-500 dark:text-gray-400">{{ __('Не указаны') }}</div>
+                                        @endforelse
+                                    </div>
+                                </div>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ __('Эшелоны первопричин') }}</div>
+                                    <div class="mt-1 space-y-1 break-words text-gray-800 dark:text-gray-200">
+                                        @forelse ($test['root_cause_tiers'] as $tier)
+                                            <div>
+                                                <span class="font-medium">{{ $tier['label'] }}:</span>
+                                                {{ implode(', ', $tier['names']) }}
+                                            </div>
+                                        @empty
+                                            <div class="text-gray-500 dark:text-gray-400">{{ __('Не указаны') }}</div>
+                                        @endforelse
+                                    </div>
+                                </div>
+                            </div>
+
+                            @if ($isMounted)
+                                <div
+                                    class="{{ $isExpanded ? '' : 'hidden' }} min-w-0 border-t border-gray-200 p-4 dark:border-white/10"
+                                    wire:key="medical-test-editor-{{ $testId }}"
+                                    aria-hidden="{{ $isExpanded ? 'false' : 'true' }}"
+                                >
                                     @livewire(
                                         \App\Livewire\ClinicalTestEditor::class,
                                         ['sessionId' => $sessionId, 'testId' => $testId],
@@ -88,4 +184,41 @@
             {{ __('Каталог клинических тестов пока пуст. Настройте его перед заполнением протокола.') }}
         </p>
     @endforelse
+
+    @if ($visibleAfterTests !== [])
+        <section
+            class="min-w-0 rounded-xl border border-gray-200 bg-white p-4 dark:border-white/10 dark:bg-white/5"
+            data-testid="medical-session-after-summary"
+        >
+            <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <h3 class="break-words text-base font-semibold text-gray-950 dark:text-white">{{ __('После сеанса') }}</h3>
+                    <p class="mt-1 break-words text-sm text-gray-500 dark:text-gray-400">
+                        {{ __('Проведённые до сеанса тесты и их изменения доступны в сводке.') }}
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    class="shrink-0 text-sm font-medium text-primary-600 underline hover:text-primary-500"
+                    wire:click="$set('showAllAfterTests', {{ $showAllAfterTests ? 'false' : 'true' }})"
+                >
+                    {{ $showAllAfterTests ? __('Показать только проведённые') : __('Показать все тесты') }}
+                </button>
+            </div>
+            <div class="mt-4 min-w-0 space-y-2">
+                @foreach ($visibleAfterTests as $test)
+                    <button
+                        type="button"
+                        class="flex min-w-0 w-full flex-wrap items-start justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2 text-left hover:bg-gray-50 dark:border-white/10 dark:hover:bg-white/10"
+                        wire:click="toggleTest({{ (int) $test['test_id'] }})"
+                    >
+                        <span class="min-w-0 break-words text-sm font-medium text-gray-900 dark:text-white">
+                            @if ($test['display_code'] !== ''){{ $test['display_code'] }} · @endif{{ $test['name'] }}
+                        </span>
+                        <span class="max-w-full break-words text-xs text-gray-500 dark:text-gray-400">{{ $test['collapsed_summary'] }}</span>
+                    </button>
+                @endforeach
+            </div>
+        </section>
+    @endif
 </div>

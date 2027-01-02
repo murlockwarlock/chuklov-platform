@@ -297,7 +297,14 @@ final class ClinicalTestProtocol
                 'priority' => (bool) ($raw['priority'] ?? false),
                 'priority_regions' => is_array($raw['priority_regions'] ?? null) ? array_values($raw['priority_regions']) : [],
                 'status_label' => self::measurementSummary($structured, (bool) ($raw['review_again'] ?? false)),
-                'summary' => [...$summary, 'cause_ids' => $causeIds],
+                'summary' => [
+                    ...$summary,
+                    'cause_ids' => $causeIds,
+                    'has_before' => self::phaseHasEvidence($structured['before'] ?? null)
+                        || ($raw['before_value_id'] ?? null) !== null,
+                    'has_after' => self::phaseHasEvidence($structured['after'] ?? null)
+                        || ($raw['after_value_id'] ?? null) !== null,
+                ],
                 'summary_only' => true,
             ];
         }
@@ -433,7 +440,14 @@ final class ClinicalTestProtocol
                 'priority' => (bool) ($raw['priority'] ?? false),
                 'priority_regions' => is_array($raw['priority_regions'] ?? null) ? array_values($raw['priority_regions']) : [],
                 'status_label' => self::measurementSummary($structured, (bool) ($raw['review_again'] ?? false)),
-                'summary' => [...$summary, 'cause_ids' => $causeIds],
+                'summary' => [
+                    ...$summary,
+                    'cause_ids' => $causeIds,
+                    'has_before' => self::phaseHasEvidence($structured['before'] ?? null)
+                        || ($raw['before_value_id'] ?? null) !== null,
+                    'has_after' => self::phaseHasEvidence($structured['after'] ?? null)
+                        || ($raw['after_value_id'] ?? null) !== null,
+                ],
                 'summary_only' => true,
             ];
         }
@@ -533,6 +547,71 @@ final class ClinicalTestProtocol
             'stabilized' => (bool) ($raw['stabilized'] ?? false),
             'complex' => (bool) ($raw['complex_case'] ?? false),
         ];
+    }
+
+    private static function phaseHasEvidence(mixed $phase): bool
+    {
+        if (! is_array($phase)) {
+            return false;
+        }
+
+        $evidenceFields = [
+            'index',
+            'tone',
+            'finding',
+            'answer',
+            'marked',
+            'deviation',
+            'angle',
+            'measurement',
+            'unit',
+            'movement_phase',
+            'degrees',
+            'additional_answers',
+            'pain_point',
+            'pain_intensity',
+            'symptoms',
+            'chakra_tor',
+            'tag_keys',
+            'violation_type',
+            'tor_rotation',
+            'entity_records',
+            'sequence',
+            'energy',
+            'tor_direction',
+            'general_index',
+        ];
+
+        foreach ($phase as $key => $value) {
+            if (in_array((string) $key, $evidenceFields, true) && self::hasEvidenceValue($value)) {
+                return true;
+            }
+
+            if (is_array($value) && self::phaseHasEvidence($value)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function hasEvidenceValue(mixed $value): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (is_array($value)) {
+            foreach ($value as $child) {
+                if (self::hasEvidenceValue($child)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return $value !== null && trim((string) $value) !== '';
     }
 
     public static function isSummaryState(mixed $results): bool
@@ -1873,7 +1952,7 @@ final class ClinicalTestProtocol
     private static function addCauseAction(?int $testId = null): Action
     {
         return Action::make('addCause')
-            ->label(__('+ Причина'))
+            ->label(__('+ Другая причина'))
             ->icon('heroicon-o-plus')
             ->color('gray')
             ->schema([
@@ -2013,7 +2092,7 @@ final class ClinicalTestProtocol
     private static function copyCausesAction(): Action
     {
         return Action::make('copyCauses')
-            ->label(__('Также'))
+            ->label(__('Также, как в прошлой'))
             ->icon('heroicon-o-clipboard-document')
             ->color('gray')
             ->action(static function (array $arguments, Repeater $component): void {

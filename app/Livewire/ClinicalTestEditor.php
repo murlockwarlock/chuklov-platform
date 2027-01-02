@@ -43,6 +43,12 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
     /** @var array<string, mixed>|null */
     public ?array $data = [];
 
+    public string $lastSavedDataHash = '';
+
+    public string $saveStatus = 'saved';
+
+    public string $saveError = '';
+
     private bool $saveInProgress = false;
 
     public function mount(int $sessionId, int $testId): void
@@ -51,7 +57,9 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
         $this->testId = $testId;
         $this->authorizeEditor();
         $this->expectedSnapshot = app(MedicalSessionSnapshotHasher::class)->forTest($this->session(), $this->testId);
-        $this->form->fill($this->editorState());
+        $state = $this->editorState();
+        $this->form->fill($state);
+        $this->lastSavedDataHash = $this->stateHash($this->form->getRawState());
     }
 
     public function form(Schema $schema): Schema
@@ -65,7 +73,7 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
             ->operation('edit');
     }
 
-    public function save(): void
+    public function save(bool $notify = true): void
     {
         if ($this->saveInProgress) {
             return;
@@ -73,6 +81,8 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
 
         $this->authorizeEditor();
         $this->saveInProgress = true;
+        $this->saveStatus = 'saving';
+        $this->saveError = '';
         $validated = [];
         $raw = [];
         $current = [];
@@ -80,13 +90,23 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
         try {
             $validated = $this->form->getState();
             $raw = $this->form->getRawState();
+            $rawHash = $this->stateHash(is_array($raw) ? $raw : []);
+            if ($rawHash === $this->lastSavedDataHash) {
+                $this->saveStatus = 'saved';
+                $this->dispatchSaveStatus('saved');
+
+                return;
+            }
             $current = $this->editorState();
             if ($current === []) {
-                Notification::make()
-                    ->danger()
-                    ->title(__('Тест не сохранён'))
-                    ->body(__('Не удалось прочитать тест. Обновите страницу и повторите действие.'))
-                    ->send();
+                $this->setSaveError(__('Не удалось прочитать тест. Обновите страницу и повторите действие.'));
+                if ($notify) {
+                    Notification::make()
+                        ->danger()
+                        ->title(__('Тест не сохранён'))
+                        ->body($this->saveError)
+                        ->send();
+                }
 
                 return;
             }
@@ -115,14 +135,19 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
                 $this->session(),
                 $this->testId,
             );
-            Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
+            $this->lastSavedDataHash = $rawHash;
+            $this->saveStatus = 'saved';
+            $this->saveError = '';
+            $this->dispatchSaveStatus('saved');
+            if ($notify) {
+                Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
+            }
             $this->dispatch(
                 'clinical-test-editor-saved',
                 sessionId: $this->sessionId,
                 testId: $this->testId,
                 summary: $summary,
             );
-            $this->skipRender();
         } catch (ValidationException $exception) {
             logger()->warning('clinical_test_editor.validation_failed', [
                 'organization_id' => app(OrganizationContext::class)->id(),
@@ -161,18 +186,26 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
             if ($this->isSnapshotConflict($exception)) {
                 $this->expectedSnapshot = app(MedicalSessionSnapshotHasher::class)->forTest($this->session(), $this->testId);
             }
-            Notification::make()
-                ->danger()
-                ->title(__('Изменения не сохранены'))
-                ->body($body)
-                ->persistent()
-                ->send();
+            $this->setSaveError($body);
+            if ($notify) {
+                Notification::make()
+                    ->danger()
+                    ->title(__('Изменения не сохранены'))
+                    ->body($body)
+                    ->persistent()
+                    ->send();
+            }
         } catch (Throwable $exception) {
-            Notification::make()
-                ->danger()
-                ->title(__('Изменения не сохранены'))
-                ->body(__('Не удалось сохранить тест. Введённые значения остались в форме. Повторите действие.'))
-                ->send();
+            $message = __('Не удалось сохранить тест. Введённые значения остались в форме. Повторите действие.');
+            $this->setSaveError($message);
+            if ($notify) {
+                Notification::make()
+                    ->danger()
+                    ->title(__('Изменения не сохранены'))
+                    ->body($message)
+                    ->persistent()
+                    ->send();
+            }
             report($exception);
         } finally {
             $this->saveInProgress = false;
@@ -239,6 +272,51 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
             ->flatten()
             ->contains(static fn (mixed $message): bool => str_contains(mb_strtolower((string) $message), 'измен')
                 && str_contains(mb_strtolower((string) $message), 'друг'));
+    }
+
+    private function setSaveError(string $message): void
+    {
+        $this->saveStatus = 'error';
+        $this->saveError = $message;
+        $this->dispatchSaveStatus('error', $message);
+    }
+
+    private function dispatchSaveStatus(string $status, ?string $message = null): void
+    {
+        $this->dispatch(
+            'clinical-test-save-status',
+            status: $status,
+            message: $message ?? '',
+        );
+    }
+
+    /** @param array<string, mixed> $state */
+    private function stateHash(array $state): string
+    {
+        return hash('sha256', json_encode(
+            self::canonicalState($state),
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+        ));
+    }
+
+    private static function canonicalState(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        if (array_is_list($value)) {
+            return array_map(self::canonicalState(...), $value);
+        }
+
+        $keys = array_keys($value);
+        sort($keys);
+        $normalized = [];
+        foreach ($keys as $key) {
+            $normalized[(string) $key] = self::canonicalState($value[$key]);
+        }
+
+        return $normalized;
     }
 
     /** @return array<string, list<string>> */

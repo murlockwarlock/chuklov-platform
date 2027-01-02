@@ -1110,7 +1110,7 @@ final class SessionCockpitTest extends TestCase
         $editor
             ->call('save')
             ->assertHasNoErrors()
-            ->assertNotified('Тест сохранён в сеансе');
+            ->assertSet('saveStatus', 'saved');
     }
 
     public function test_session_test_map_lists_both_catalog_groups_with_stable_code_and_independent_expansion(): void
@@ -1174,6 +1174,10 @@ final class SessionCockpitTest extends TestCase
 
         $map->call('toggleTest', (int) $main->getKey());
         self::assertSame([(int) $specialized->getKey()], $map->get('expandedTestIds'));
+        self::assertSame([
+            (int) $main->getKey(),
+            (int) $specialized->getKey(),
+        ], $map->get('mountedTestIds'));
     }
 
     public function test_stale_clinical_test_action_keeps_entered_values_and_does_not_redirect(): void

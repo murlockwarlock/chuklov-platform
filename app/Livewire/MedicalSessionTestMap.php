@@ -7,9 +7,12 @@ use App\Models\User;
 use App\Modules\Identity\Domain\Models\Client;
 use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Sessions\Application\DTOs\MedicalSessionData;
+use App\Modules\Sessions\Application\DTOs\MedicalSessionRootCauseData;
+use App\Modules\Sessions\Application\DTOs\MedicalSessionTestData;
 use App\Modules\Sessions\Application\GetSession;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalSessionAuthorization;
+use App\Modules\Sessions\Application\SuggestSpecializedTest;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
@@ -32,6 +35,24 @@ final class MedicalSessionTestMap extends Component
     /** @var list<int> */
     public array $expandedTestIds = [];
 
+    /** @var list<int> */
+    public array $mountedTestIds = [];
+
+    /** @var array{before:int,after:int,resolved:int,new:int,filled:int,total:int} */
+    public array $counters = [
+        'before' => 0,
+        'after' => 0,
+        'resolved' => 0,
+        'new' => 0,
+        'filled' => 0,
+        'total' => 0,
+    ];
+
+    /** @var list<array{target_test_id:int,target_test_name:string,reason:string}> */
+    public array $recommendations = [];
+
+    public bool $showAllAfterTests = false;
+
     public function mount(int $sessionId): void
     {
         $this->sessionId = $sessionId;
@@ -46,7 +67,7 @@ final class MedicalSessionTestMap extends Component
             abort(404);
         }
 
-        $expandedTestIds = array_map('intval', $this->expandedTestIds);
+        $expandedTestIds = array_values(array_unique(array_map('intval', $this->expandedTestIds)));
         $this->expandedTestIds = $expandedTestIds;
         if (in_array($testId, $expandedTestIds, true)) {
             $this->expandedTestIds = array_values(array_filter(
@@ -57,7 +78,25 @@ final class MedicalSessionTestMap extends Component
             return;
         }
 
+        if (! in_array($testId, $this->mountedTestIds, true)) {
+            $this->mountedTestIds[] = $testId;
+        }
         $this->expandedTestIds[] = $testId;
+    }
+
+    public function openSuggestedTest(int $testId): void
+    {
+        $this->authorizeMap();
+        if (! $this->hasTest($testId)) {
+            abort(404);
+        }
+
+        if (! in_array($testId, $this->mountedTestIds, true)) {
+            $this->mountedTestIds[] = $testId;
+        }
+        if (! in_array($testId, $this->expandedTestIds, true)) {
+            $this->expandedTestIds[] = $testId;
+        }
     }
 
     public function clinicalTestSession(): MedicalSession
@@ -103,19 +142,45 @@ final class MedicalSessionTestMap extends Component
 
         $summaryResults = ClinicalTestProtocol::summaryStateForSession($source, $session, $this->clinicalTestClient());
         $summaryById = collect($summaryResults)->keyBy(static fn (array $row): int => (int) ($row['test_id'] ?? 0));
+        $sourceTests = collect($source->testResults)->keyBy(static fn (MedicalSessionTestData $test): int => $test->testId);
         $definitions = app(MedicalClinicalCatalog::class)->sessionMapRows(
             app(OrganizationContext::class)->id(),
             $summaryById->keys()->map(static fn (mixed $id): int => (int) $id)->all(),
         );
         $groups = ['main' => [], 'specialized' => []];
         $ordinal = 0;
+        $counters = [
+            'before' => 0,
+            'after' => 0,
+            'resolved' => 0,
+            'new' => 0,
+            'filled' => 0,
+            'total' => $definitions->count(),
+        ];
+        $rootCauseTiers = $this->rootCauseTiers($source->rootCauses);
 
         foreach ($definitions as $definition) {
             $ordinal++;
             $testId = (int) $definition->getKey();
             $summary = $summaryById->get($testId, []);
-            $hasResult = $summary !== [];
+            $hasResult = is_array($summary) && $summary !== [];
+            $sourceTest = $sourceTests->get($testId);
             $group = $definition->catalog_set === 'specialized' ? 'specialized' : 'main';
+            $counts = is_array($summary['summary'] ?? null) ? $summary['summary'] : [];
+            $causeLabels = $sourceTest instanceof MedicalSessionTestData
+                ? array_values(array_filter(array_map(
+                    static fn (array $cause): string => trim((string) ($cause['name'] ?? '')),
+                    $sourceTest->causes,
+                )))
+                : [];
+
+            foreach (['before', 'after', 'resolved', 'new'] as $counter) {
+                $counters[$counter] += (int) ($counts[$counter] ?? 0);
+            }
+            if ($hasResult) {
+                $counters['filled']++;
+            }
+
             $groups[$group][] = [
                 'test_id' => $testId,
                 'ordinal' => $ordinal,
@@ -129,15 +194,86 @@ final class MedicalSessionTestMap extends Component
                     : __('Не заполнено'),
                 'review_again' => $hasResult && (bool) ($summary['review_again'] ?? false),
                 'priority' => $hasResult && (bool) ($summary['priority'] ?? false),
-                'summary' => $hasResult ? (array) ($summary['summary'] ?? []) : [],
+                'summary' => $counts,
+                'collapsed_summary' => $this->collapsedSummary($hasResult, $counts),
                 'cause_ids' => $hasResult && is_array($summary['cause_ids'] ?? null) ? $summary['cause_ids'] : [],
+                'cause_labels' => $causeLabels,
+                'root_cause_tiers' => $rootCauseTiers,
+                'has_before' => (bool) ($counts['has_before'] ?? false),
+                'has_after' => (bool) ($counts['has_after'] ?? false),
             ];
         }
 
+        $validTestIds = collect($groups)->flatten(1)
+            ->map(static fn (mixed $test): int => is_array($test) ? (int) ($test['test_id'] ?? 0) : 0)
+            ->filter(static fn (int $testId): bool => $testId > 0)
+            ->values()
+            ->all();
+        $this->mountedTestIds = array_values(array_intersect($this->mountedTestIds, $validTestIds));
+        $this->expandedTestIds = array_values(array_intersect($this->expandedTestIds, $validTestIds));
+
         $this->testGroups = $groups;
+        $this->counters = $counters;
+        $this->recommendations = array_values(array_map(
+            static fn (object $suggestion): array => [
+                'target_test_id' => (int) $suggestion->targetTestId,
+                'target_test_name' => (string) $suggestion->targetTestName,
+                'reason' => trim((string) ($suggestion->reason ?? '')),
+            ],
+            app(SuggestSpecializedTest::class)->suggestions($this->actor(), $session, $this->clinicalTestClient()),
+        ));
         $this->data = [
             'test_results' => $summaryResults,
         ];
+    }
+
+    /**
+     * @param  list<MedicalSessionRootCauseData>  $rootCauses
+     * @return list<array{label:string,names:list<string>}>
+     */
+    private function rootCauseTiers(array $rootCauses): array
+    {
+        $primary = [];
+        $linked = [];
+        foreach ($rootCauses as $rootCause) {
+            $name = trim((string) ($rootCause->causeName ?? $rootCause->tagName ?? $rootCause->freeText ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            if ($rootCause->isPrimary) {
+                $primary[] = $name;
+            }
+            if ($rootCause->influences !== []) {
+                $linked[] = $name;
+            }
+        }
+
+        $tiers = [];
+        if ($primary !== []) {
+            $tiers[] = ['label' => __('Основная причина'), 'names' => array_values(array_unique($primary))];
+        }
+        if ($linked !== []) {
+            $tiers[] = ['label' => __('Связанные влияния'), 'names' => array_values(array_unique($linked))];
+        }
+
+        return $tiers;
+    }
+
+    /**
+     * @param  array{before?:int,after?:int,resolved?:int,new?:int}  $counts
+     */
+    private function collapsedSummary(bool $hasResult, array $counts): string
+    {
+        if (! $hasResult) {
+            return __('Результат ещё не заполнен');
+        }
+
+        return __('До: :before · После: :after · Устранено: :resolved · Новых: :new', [
+            'before' => (int) ($counts['before'] ?? 0),
+            'after' => (int) ($counts['after'] ?? 0),
+            'resolved' => (int) ($counts['resolved'] ?? 0),
+            'new' => (int) ($counts['new'] ?? 0),
+        ]);
     }
 
     private function hasTest(int $testId): bool
@@ -169,5 +305,4 @@ final class MedicalSessionTestMap extends Component
 
         return $actor;
     }
-
 }

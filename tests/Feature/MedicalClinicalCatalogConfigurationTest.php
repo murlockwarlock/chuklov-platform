@@ -310,6 +310,34 @@ final class MedicalClinicalCatalogConfigurationTest extends TestCase
         );
     }
 
+    public function test_catalog_save_keeps_crm_sort_order_instead_of_promoting_test_35(): void
+    {
+        [$organization, $admin] = $this->fixture();
+        $definitions = MedicalStage1BCatalogPreset::definitions();
+        $firstIndex = array_search('medical_test_001', array_column($definitions, 'key'), true);
+        $directionIndex = array_search('medical_test_035', array_column($definitions, 'key'), true);
+        self::assertIsInt($firstIndex);
+        self::assertIsInt($directionIndex);
+
+        $definitions[$firstIndex]['sort_order'] = 1;
+        $definitions[$directionIndex]['sort_order'] = 99;
+        app(SaveMedicalClinicalCatalog::class)->handle(
+            $admin,
+            $definitions,
+            [],
+            $this->c1ProblemTags(),
+        );
+
+        app(OrganizationContext::class)->set($organization);
+        $rows = app(MedicalClinicalCatalog::class)->catalogRows((int) $organization->getKey());
+
+        self::assertSame('medical_test_001', $rows->first()?->key);
+        self::assertSame(99, (int) MedicalTestDefinition::query()
+            ->where('organization_id', $organization->getKey())
+            ->where('key', 'medical_test_035')
+            ->value('sort_order'));
+    }
+
     public function test_catalog_save_removes_deleted_specialized_suggestion_rows(): void
     {
         [$organization, $admin] = $this->fixture();

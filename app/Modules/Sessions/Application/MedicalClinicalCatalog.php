@@ -80,7 +80,6 @@ final class MedicalClinicalCatalog
             ->where('is_active', true)
             ->with(['values', 'causeLinks'])
             ->orderByRaw("case when catalog_set = 'main' then 0 when catalog_set = 'specialized' then 1 else 2 end")
-            ->orderByRaw("case when catalog_set = 'main' and key = 'medical_test_035' then 0 else 1 end")
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get();
@@ -123,7 +122,7 @@ final class MedicalClinicalCatalog
             ->where('organization_id', $organizationId)
             ->where('is_active', true)
             ->where('default_in_session', true)
-            ->orderByRaw("case when key = 'medical_test_035' then 0 else 1 end")
+            ->orderByRaw("case when catalog_set = 'main' then 0 when catalog_set = 'specialized' then 1 else 2 end")
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get(['key', 'catalog_config']);
@@ -165,7 +164,7 @@ final class MedicalClinicalCatalog
             ->where('organization_id', $organizationId)
             ->where('is_active', true)
             ->where('default_in_session', true)
-            ->orderByRaw("case when key = 'medical_test_035' then 0 else 1 end")
+            ->orderByRaw("case when catalog_set = 'main' then 0 when catalog_set = 'specialized' then 1 else 2 end")
             ->orderBy('sort_order')
             ->orderBy('id')
             ->pluck('id') as $id) {
@@ -505,10 +504,9 @@ final class MedicalClinicalCatalog
             ->where('organization_id', $organizationId)
             ->when($selectedTestIds === [], fn ($query) => $query->where('is_active', true))
             ->when($selectedTestIds !== [], fn ($query) => $query->whereIn('id', $selectedTestIds))
-            ->orderByRaw("case when catalog_set = 'main' and key = 'medical_test_035' then 0 else 1 end")
-            ->orderBy('section')
+            ->orderByRaw("case when catalog_set = 'main' then 0 when catalog_set = 'specialized' then 1 else 2 end")
             ->orderBy('sort_order')
-            ->orderBy('name')
+            ->orderBy('id')
             ->with(['values', 'causeLinks'])
             ->get([
                 'id',
@@ -548,7 +546,6 @@ final class MedicalClinicalCatalog
                     $query->orWhereIn('id', $historicalTestIds);
                 }
             })
-            ->orderByRaw("case when catalog_set = 'main' and key = 'medical_test_035' then 0 else 1 end")
             ->orderByRaw("case when catalog_set = 'main' then 0 when catalog_set = 'specialized' then 1 else 2 end")
             ->orderBy('sort_order')
             ->orderBy('id')
@@ -577,10 +574,9 @@ final class MedicalClinicalCatalog
         return MedicalTestDefinition::query()
             ->where('organization_id', $organizationId)
             ->whereIn('id', $selectedTestIds)
-            ->orderByRaw("case when catalog_set = 'main' and key = 'medical_test_035' then 0 else 1 end")
-            ->orderBy('section')
+            ->orderByRaw("case when catalog_set = 'main' then 0 when catalog_set = 'specialized' then 1 else 2 end")
             ->orderBy('sort_order')
-            ->orderBy('name')
+            ->orderBy('id')
             ->get([
                 'id',
                 'key',
