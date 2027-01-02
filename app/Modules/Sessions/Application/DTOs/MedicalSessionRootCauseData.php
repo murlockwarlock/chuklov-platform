@@ -9,6 +9,7 @@ final readonly class MedicalSessionRootCauseData
         public ?string $causeName,
         public ?string $freeText,
         public bool $isPrimary = false,
+        public ?int $tier = null,
         public string $status = 'новая',
         public ?string $region = null,
         /** @var list<int> */
@@ -27,6 +28,7 @@ final readonly class MedicalSessionRootCauseData
             'tag_name' => $this->tagName,
             'free_text' => $this->freeText,
             'is_primary' => $this->isPrimary,
+            'tier' => $this->tier,
             'status' => $this->status,
             'region' => $this->region,
             'influences' => $this->influences,

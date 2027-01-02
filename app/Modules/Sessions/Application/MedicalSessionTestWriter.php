@@ -1580,7 +1580,7 @@ final readonly class MedicalSessionTestWriter
     /**
      * @param  list<int>  $availableCauseIds
      * @param  list<int>  $availableTagIds
-     * @return array{cause_id:int|null,tag_id:int|null,free_text:string|null,influences:list<int>,region:string|null,status:string|null,sort_order:int,is_primary:bool}
+     * @return array{cause_id:int|null,tag_id:int|null,free_text:string|null,influences:list<int>,region:string|null,status:string|null,sort_order:int,is_primary:bool,tier:int|null}
      */
     private function normalizeRootCause(mixed $raw, int $sortOrder, array $availableCauseIds, array $availableTagIds): array
     {
@@ -1636,6 +1636,17 @@ final readonly class MedicalSessionTestWriter
         if ($status !== null && ! in_array($status, [MedicalClientRootCause::STATUS_NEW, MedicalClientRootCause::STATUS_IN_PROGRESS, MedicalClientRootCause::STATUS_RESOLVED], true)) {
             throw ValidationException::withMessages(['root_causes' => 'Статус первопричины выбран неверно.']);
         }
+        $tierInput = $raw['tier'] ?? null;
+        if ($tierInput === '' || $tierInput === null) {
+            $tier = null;
+        } elseif (is_int($tierInput) || (is_string($tierInput) && ctype_digit($tierInput))) {
+            $tier = (int) $tierInput;
+            if (! in_array($tier, [1, 2, 3], true)) {
+                throw ValidationException::withMessages(['root_causes' => 'Эшелон первопричины должен быть 1, 2 или 3.']);
+            }
+        } else {
+            throw ValidationException::withMessages(['root_causes' => 'Эшелон первопричины выбран неверно.']);
+        }
 
         return [
             'cause_id' => $causeId,
@@ -1647,6 +1658,7 @@ final readonly class MedicalSessionTestWriter
             'sort_order' => $sortOrder,
             'is_primary' => $tagId === null
                 && filter_var($raw['is_primary'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            'tier' => $tier,
         ];
     }
 
@@ -1655,7 +1667,7 @@ final readonly class MedicalSessionTestWriter
      * @param  list<int>  $availableCauseIds
      * @param  list<int>  $availableTagIds
      * @param  list<int>  $currentSessionTagIds
-     * @return array<int, array{cause_id:int|null,tag_id:int|null,free_text:string|null,influences:list<int>,region:string|null,status:string|null,sort_order:int,is_primary:bool}>
+     * @return array<int, array{cause_id:int|null,tag_id:int|null,free_text:string|null,influences:list<int>,region:string|null,status:string|null,sort_order:int,is_primary:bool,tier:int|null}>
      */
     private function normalizeRootCauses(array $roots, array $availableCauseIds, array $availableTagIds, array $currentSessionTagIds): array
     {
@@ -1687,7 +1699,8 @@ final readonly class MedicalSessionTestWriter
         if (count($primaryIndexes) > 1) {
             throw ValidationException::withMessages(['root_causes' => 'Можно выбрать только одну главную первопричину.']);
         }
-        if ($normalized !== [] && $primaryIndexes === []) {
+        $hasTier = collect($normalized)->contains(static fn (array $root): bool => $root['tier'] !== null);
+        if (! $hasTier && $normalized !== [] && $primaryIndexes === []) {
             foreach ($normalized as $index => $root) {
                 if ($root['tag_id'] === null) {
                     $normalized[$index]['is_primary'] = true;
@@ -1699,7 +1712,7 @@ final readonly class MedicalSessionTestWriter
         return $normalized;
     }
 
-    /** @param array{cause_id:int|null,tag_id:int|null,free_text:string|null,influences:list<int>,region:string|null,status:string|null,sort_order:int,is_primary:bool} $root */
+    /** @param array{cause_id:int|null,tag_id:int|null,free_text:string|null,influences:list<int>,region:string|null,status:string|null,sort_order:int,is_primary:bool,tier:int|null} $root */
     private function persistRootCause(MedicalSession $session, array $root, int $organizationId, int $keyVersion): void
     {
         $model = new MedicalSessionRootCause;
@@ -1712,6 +1725,7 @@ final readonly class MedicalSessionTestWriter
             'free_text' => $this->encryptor->encryptField($organizationId, $root['free_text'], $keyVersion),
             'encryption_key_version' => $keyVersion,
             'is_primary' => $root['is_primary'],
+            'tier' => $root['tier'],
             'status' => $root['status'] ?? MedicalClientRootCause::STATUS_NEW,
             'region' => $root['region'] === null ? null : $this->encryptor->encryptField($organizationId, $root['region'], $keyVersion),
             'region_key_version' => $root['region'] === null ? null : $keyVersion,

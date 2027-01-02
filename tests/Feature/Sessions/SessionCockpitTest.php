@@ -53,6 +53,7 @@ use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalStage1BCatalogPreset;
 use App\Modules\Sessions\Application\UpdateSession;
 use App\Modules\Sessions\Domain\Enums\ClinicalSessionAiDraftTarget;
+use App\Modules\Sessions\Domain\Models\MedicalCauseDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use App\Modules\Sessions\Domain\Models\MedicalTestDefinition;
 use App\Modules\Sessions\Domain\Models\MedicalTestValue;
@@ -1182,6 +1183,75 @@ final class SessionCockpitTest extends TestCase
         ], $map->get('mountedTestIds'));
     }
 
+    public function test_session_test_map_saves_multiple_root_causes_per_tier_in_one_common_section(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+
+        MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'session_map_root_cause_tiers',
+            'display_code' => 'O1',
+            'name' => 'Тест для эшелонов первопричин',
+            'section' => 'Основные тесты',
+            'test_type' => 'T1',
+            'catalog_config' => ['rows' => []],
+            'catalog_set' => 'main',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 10,
+        ]);
+        $causes = collect(range(1, 3))->map(fn (int $number): MedicalCauseDefinition => MedicalCauseDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'name' => 'Причина для эшелона '.$number,
+            'is_active' => true,
+            'moderation_status' => MedicalCauseDefinition::MODERATION_ACTIVE,
+            'sort_order' => $number,
+        ]));
+
+        $session = app(CreateSession::class)->handle($admin, $client, new CreateSessionCommand(
+            specialistId: (int) $specialist->getKey(),
+            occurredAt: CarbonImmutable::parse('2026-12-18 16:00:00', 'UTC'),
+            rootCauses: [
+                ['cause_id' => $causes[0]->getKey()],
+                ['cause_id' => $causes[1]->getKey()],
+                ['cause_id' => $causes[2]->getKey()],
+            ],
+        ));
+
+        $map = Livewire::actingAs($admin)->test(MedicalSessionTestMap::class, [
+            'sessionId' => (int) $session->getKey(),
+        ]);
+        $options = $map->get('rootCauseOptions');
+
+        self::assertCount(3, $options);
+        self::assertSame([[], [], []], [
+            $map->get('rootCauseSelections.1'),
+            $map->get('rootCauseSelections.2'),
+            $map->get('rootCauseSelections.3'),
+        ]);
+
+        $keys = array_column($options, 'key');
+        $map
+            ->set('rootCauseSelections', [
+                1 => [$keys[0], $keys[1]],
+                2 => [$keys[2]],
+                3 => [],
+            ])
+            ->call('saveRootCauseTiers')
+            ->assertHasNoErrors()
+            ->assertSet('rootCauseSaveStatus', 'saved');
+
+        $reloaded = app(GetSession::class)->handle($admin, MedicalSession::findOrFail($session->getKey()), $client);
+        self::assertNotNull($reloaded);
+        self::assertSame([1, 1, 2], array_map(
+            static fn ($rootCause): ?int => $rootCause->tier,
+            $reloaded->rootCauses,
+        ));
+        self::assertSame(1, substr_count($map->html(), 'data-testid="medical-session-root-cause-tiers"'));
+        self::assertArrayNotHasKey('root_cause_tiers', $map->get('testGroups.main.0'));
+    }
+
     public function test_stale_clinical_test_action_keeps_entered_values_and_does_not_redirect(): void
     {
         [$organization, $admin, $client, $specialist] = $this->fixture();
@@ -1272,6 +1342,7 @@ final class SessionCockpitTest extends TestCase
             ->set('data.structured', $enteredState['structured'])
             ->call('save')
             ->assertHasNoErrors()
+            ->assertSet('saveStatus', 'conflict')
             ->assertNotified('Изменения не сохранены');
 
         self::assertSame(12, (int) $firstEditor->get("data.structured.before.rows.{$actionRowKey}.measurement"));

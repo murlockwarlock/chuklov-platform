@@ -9,14 +9,18 @@ use App\Modules\Organizations\Application\OrganizationContext;
 use App\Modules\Sessions\Application\DTOs\MedicalSessionData;
 use App\Modules\Sessions\Application\DTOs\MedicalSessionRootCauseData;
 use App\Modules\Sessions\Application\DTOs\MedicalSessionTestData;
+use App\Modules\Sessions\Application\DTOs\UpdateSessionCommand;
 use App\Modules\Sessions\Application\GetSession;
 use App\Modules\Sessions\Application\MedicalClinicalCatalog;
 use App\Modules\Sessions\Application\MedicalSessionAuthorization;
+use App\Modules\Sessions\Application\MedicalSessionSnapshotHasher;
 use App\Modules\Sessions\Application\SuggestSpecializedTest;
+use App\Modules\Sessions\Application\UpdateSession;
 use App\Modules\Sessions\Domain\Models\MedicalSession;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
+use Illuminate\Validation\ValidationException;
 
 final class MedicalSessionTestMap extends Component
 {
@@ -50,6 +54,23 @@ final class MedicalSessionTestMap extends Component
 
     /** @var list<array{target_test_id:int,target_test_name:string,reason:string}> */
     public array $recommendations = [];
+
+    /** @var list<array{key:string,label:string,cause_id:int|null,tag_id:int|null,free_text:string|null,is_primary:bool,status:string,region:string|null,influences:list<int>}> */
+    public array $rootCauseOptions = [];
+
+    /** @var array<int, list<string>> */
+    public array $rootCauseSelections = [
+        1 => [],
+        2 => [],
+        3 => [],
+    ];
+
+    /** @var list<array{tier:int,label:string,names:list<string>}> */
+    public array $rootCauseSummary = [];
+
+    public string $rootCauseSaveStatus = 'saved';
+
+    public string $rootCauseSaveError = '';
 
     public bool $showAllAfterTests = false;
 
@@ -157,7 +178,7 @@ final class MedicalSessionTestMap extends Component
             'filled' => 0,
             'total' => $definitions->count(),
         ];
-        $rootCauseTiers = $this->rootCauseTiers($source->rootCauses);
+        $this->syncRootCauseState($source);
 
         foreach ($definitions as $definition) {
             $ordinal++;
@@ -198,7 +219,6 @@ final class MedicalSessionTestMap extends Component
                 'collapsed_summary' => $this->collapsedSummary($hasResult, $counts),
                 'cause_ids' => $hasResult && is_array($summary['cause_ids'] ?? null) ? $summary['cause_ids'] : [],
                 'cause_labels' => $causeLabels,
-                'root_cause_tiers' => $rootCauseTiers,
                 'has_before' => (bool) ($counts['has_before'] ?? false),
                 'has_after' => (bool) ($counts['has_after'] ?? false),
             ];
@@ -227,36 +247,211 @@ final class MedicalSessionTestMap extends Component
         ];
     }
 
-    /**
-     * @param  list<MedicalSessionRootCauseData>  $rootCauses
-     * @return list<array{label:string,names:list<string>}>
-     */
-    private function rootCauseTiers(array $rootCauses): array
+    public function saveRootCauseTiers(): void
     {
-        $primary = [];
-        $linked = [];
-        foreach ($rootCauses as $rootCause) {
-            $name = trim((string) ($rootCause->causeName ?? $rootCause->tagName ?? $rootCause->freeText ?? ''));
-            if ($name === '') {
+        $this->authorizeMap();
+        $session = $this->clinicalTestSession();
+        $source = app(GetSession::class)->handle($this->actor(), $session, $this->clinicalTestClient());
+        abort_unless($source instanceof MedicalSessionData, 404);
+
+        try {
+            $available = $this->rootCauseOptionMap($source);
+            $selectedTiers = $this->normalizedRootCauseSelections($available);
+            $roots = [];
+            $existingKeys = [];
+
+            foreach ($source->rootCauses as $rootCause) {
+                $key = $this->rootCauseKey($rootCause);
+                $existingKeys[$key] = true;
+                $roots[] = $this->rootCausePayload(
+                    $rootCause,
+                    $selectedTiers[$key] ?? null,
+                );
+            }
+
+            foreach ($selectedTiers as $key => $tier) {
+                if (isset($existingKeys[$key])) {
+                    continue;
+                }
+                $option = $available[$key] ?? null;
+                if ($option === null) {
+                    throw ValidationException::withMessages([
+                        'root_causes' => __('Выбранная первопричина недоступна.'),
+                    ]);
+                }
+                $roots[] = [
+                    'cause_id' => $option['cause_id'],
+                    'tag_id' => $option['tag_id'],
+                    'free_text' => $option['free_text'],
+                    'is_primary' => $option['is_primary'],
+                    'status' => $option['status'],
+                    'region' => $option['region'],
+                    'influences' => $option['influences'],
+                    'tier' => $tier,
+                ];
+            }
+
+            $payload = [
+                'pain' => $source->pain,
+                'tests' => $source->tests,
+                'observations' => $source->observations,
+                'root_cause_hypothesis' => $source->rootCauseHypothesis,
+                'protocol' => $source->protocol,
+                'result' => $source->result,
+                'root_causes' => $roots,
+                'expected_snapshot' => app(MedicalSessionSnapshotHasher::class)->forSessionWithoutTestResults($session),
+            ];
+            app(UpdateSession::class)->handle(
+                $this->actor(),
+                $session,
+                UpdateSessionCommand::fromArray($payload),
+                $this->clinicalTestClient(),
+            );
+            $this->rootCauseSaveStatus = 'saved';
+            $this->rootCauseSaveError = '';
+            $this->refreshMap();
+        } catch (ValidationException $exception) {
+            $this->rootCauseSaveStatus = 'error';
+            $this->rootCauseSaveError = (string) collect($exception->errors())->flatten()->first();
+            throw $exception;
+        }
+    }
+
+    private function syncRootCauseState(MedicalSessionData $source): void
+    {
+        $available = $this->rootCauseOptionMap($source);
+        $selections = [1 => [], 2 => [], 3 => []];
+        foreach ($source->rootCauses as $rootCause) {
+            if (in_array($rootCause->tier, [1, 2, 3], true)) {
+                $selections[$rootCause->tier][] = $this->rootCauseKey($rootCause);
+            }
+        }
+
+        $this->rootCauseOptions = array_values($available);
+        $this->rootCauseSelections = $selections;
+        $this->rootCauseSummary = $this->rootCauseSummary($source->rootCauses);
+    }
+
+    /**
+     * @return array<string, array{key:string,label:string,cause_id:int|null,tag_id:int|null,free_text:string|null,is_primary:bool,status:string,region:string|null,influences:list<int>}>
+     */
+    private function rootCauseOptionMap(MedicalSessionData $source): array
+    {
+        $options = [];
+        foreach ($source->causes as $cause) {
+            $causeId = (int) ($cause['id'] ?? 0);
+            if ($causeId < 1) {
                 continue;
             }
-            if ($rootCause->isPrimary) {
-                $primary[] = $name;
+            $key = 'cause:'.$causeId;
+            $options[$key] = [
+                'key' => $key,
+                'label' => (string) ($cause['name'] ?? __('Причина')),
+                'cause_id' => $causeId,
+                'tag_id' => null,
+                'free_text' => null,
+                'is_primary' => false,
+                'status' => 'новая',
+                'region' => null,
+                'influences' => [],
+            ];
+        }
+
+        foreach ($source->rootCauses as $rootCause) {
+            $key = $this->rootCauseKey($rootCause);
+            $label = trim((string) ($rootCause->causeName ?? $rootCause->tagName ?? $rootCause->freeText ?? ''));
+            $options[$key] = [
+                'key' => $key,
+                'label' => $label === '' ? __('Сохранённая первопричина') : $label,
+                'cause_id' => $rootCause->causeId,
+                'tag_id' => $rootCause->tagId,
+                'free_text' => $rootCause->freeText,
+                'is_primary' => $rootCause->isPrimary,
+                'status' => $rootCause->status,
+                'region' => $rootCause->region,
+                'influences' => $rootCause->influences,
+            ];
+        }
+
+        return $options;
+    }
+
+    /** @param array<string, array{key:string,label:string,cause_id:int|null,tag_id:int|null,free_text:string|null,is_primary:bool,status:string,region:string|null,influences:list<int>}> $available */
+    private function normalizedRootCauseSelections(array $available): array
+    {
+        $selected = [];
+        foreach ([1, 2, 3] as $tier) {
+            $values = $this->rootCauseSelections[$tier] ?? [];
+            if (! is_array($values)) {
+                throw ValidationException::withMessages(['root_causes' => __('Выберите первопричины из доступного списка.')]);
             }
-            if ($rootCause->influences !== []) {
-                $linked[] = $name;
+            foreach ($values as $value) {
+                $key = (string) $value;
+                if (! isset($available[$key])) {
+                    throw ValidationException::withMessages(['root_causes' => __('Выбранная первопричина недоступна.')]);
+                }
+                if (isset($selected[$key])) {
+                    throw ValidationException::withMessages(['root_causes' => __('Одна первопричина не может находиться сразу в нескольких эшелонах.')]);
+                }
+                $selected[$key] = $tier;
             }
         }
 
-        $tiers = [];
-        if ($primary !== []) {
-            $tiers[] = ['label' => __('Основная причина'), 'names' => array_values(array_unique($primary))];
+        return $selected;
+    }
+
+    /** @return array{cause_id:int|null,tag_id:int|null,free_text:string|null,is_primary:bool,status:string,region:string|null,influences:list<int>,tier:int|null} */
+    private function rootCausePayload(MedicalSessionRootCauseData $rootCause, ?int $tier): array
+    {
+        return [
+            'cause_id' => $rootCause->causeId,
+            'tag_id' => $rootCause->tagId,
+            'free_text' => $rootCause->freeText,
+            'is_primary' => $rootCause->isPrimary,
+            'status' => $rootCause->status,
+            'region' => $rootCause->region,
+            'influences' => $rootCause->influences,
+            'tier' => $tier,
+        ];
+    }
+
+    private function rootCauseKey(MedicalSessionRootCauseData $rootCause): string
+    {
+        if ($rootCause->causeId !== null && $rootCause->causeId > 0) {
+            return 'cause:'.$rootCause->causeId;
         }
-        if ($linked !== []) {
-            $tiers[] = ['label' => __('Связанные влияния'), 'names' => array_values(array_unique($linked))];
+        if ($rootCause->tagId !== null && $rootCause->tagId > 0) {
+            return 'tag:'.$rootCause->tagId;
         }
 
-        return $tiers;
+        return 'text:'.hash('sha256', mb_strtolower(trim((string) ($rootCause->freeText ?? $rootCause->causeName ?? $rootCause->tagName ?? '')), 'UTF-8'));
+    }
+
+    /** @param list<MedicalSessionRootCauseData> $rootCauses */
+    private function rootCauseSummary(array $rootCauses): array
+    {
+        $tiers = [1 => [], 2 => [], 3 => []];
+        foreach ($rootCauses as $rootCause) {
+            $name = trim((string) ($rootCause->causeName ?? $rootCause->tagName ?? $rootCause->freeText ?? ''));
+            if ($name === '' || ! in_array($rootCause->tier, [1, 2, 3], true)) {
+                continue;
+            }
+            $tiers[$rootCause->tier][] = $name;
+        }
+
+        $summary = [];
+        foreach ($tiers as $tier => $names) {
+            $names = array_values(array_unique($names));
+            if ($names !== []) {
+                $summary[] = [
+                    'tier' => $tier,
+                    'label' => __('Эшелон :tier', ['tier' => $tier]),
+                    'names' => $names,
+                ];
+            }
+        }
+
+        return $summary;
     }
 
     /**

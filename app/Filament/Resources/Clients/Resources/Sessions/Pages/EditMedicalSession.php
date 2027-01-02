@@ -2304,6 +2304,15 @@ class EditMedicalSession extends LocalizedEditRecord
                                     ->default(false)
                                     ->visible(fn (Get $get): bool => (int) $get('tag_id') < 1)
                                     ->live(),
+                                Select::make('tier')
+                                    ->label(__('Эшелон'))
+                                    ->options([
+                                        1 => __('Эшелон 1'),
+                                        2 => __('Эшелон 2'),
+                                        3 => __('Эшелон 3'),
+                                    ])
+                                    ->nullable()
+                                    ->placeholder(__('Не выбран')),
                                 Select::make('status')
                                     ->label(__('Статус по клиенту'))
                                     ->options(['новая' => __('Новая'), 'в работе' => __('В работе'), 'устранена' => __('Устранена')])
@@ -2875,6 +2884,7 @@ class EditMedicalSession extends LocalizedEditRecord
                 'tag_id' => $cause->tagId,
                 'free_text' => $cause->freeText,
                 'is_primary' => $cause->isPrimary,
+                'tier' => $cause->tier,
                 'influences' => $cause->influences,
                 'status' => $cause->status,
                 'region' => $cause->region,

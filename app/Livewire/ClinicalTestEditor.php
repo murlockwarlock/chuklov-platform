@@ -185,8 +185,10 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
                 : (string) collect($exception->errors())->flatten()->first();
             if ($this->isSnapshotConflict($exception)) {
                 $this->expectedSnapshot = app(MedicalSessionSnapshotHasher::class)->forTest($this->session(), $this->testId);
+                $this->setSaveConflict($body);
+            } else {
+                $this->setSaveError($body);
             }
-            $this->setSaveError($body);
             if ($notify) {
                 Notification::make()
                     ->danger()
@@ -281,10 +283,19 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
         $this->dispatchSaveStatus('error', $message);
     }
 
+    private function setSaveConflict(string $message): void
+    {
+        $this->saveStatus = 'conflict';
+        $this->saveError = $message;
+        $this->dispatchSaveStatus('conflict', $message);
+    }
+
     private function dispatchSaveStatus(string $status, ?string $message = null): void
     {
         $this->dispatch(
             'clinical-test-save-status',
+            sessionId: $this->sessionId,
+            testId: $this->testId,
             status: $status,
             message: $message ?? '',
         );

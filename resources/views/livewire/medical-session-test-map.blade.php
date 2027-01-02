@@ -62,6 +62,74 @@
         </section>
     @endif
 
+    <section
+        class="min-w-0 rounded-xl border border-violet-200 bg-violet-50/40 p-4 dark:border-violet-400/30 dark:bg-violet-400/10"
+        data-testid="medical-session-root-cause-tiers"
+    >
+        <div class="flex min-w-0 flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0">
+                <h3 class="break-words text-base font-semibold text-gray-950 dark:text-white">{{ __('Эшелоны первопричин') }}</h3>
+                <p class="mt-1 break-words text-sm text-gray-600 dark:text-gray-300">
+                    {{ __('Выберите несколько причин в каждом эшелоне. Эшелон 1 является началом работы, 2 и 3 отмечают более глубокие уровни. Медицинская интерпретация не добавляется автоматически.') }}
+                </p>
+            </div>
+            <button
+                type="button"
+                class="shrink-0 rounded-lg bg-violet-600 px-3 py-2 text-sm font-medium text-white hover:bg-violet-500 disabled:opacity-50"
+                wire:click="saveRootCauseTiers"
+                wire:loading.attr="disabled"
+                wire:target="saveRootCauseTiers"
+            >
+                {{ __('Сохранить эшелоны') }}
+            </button>
+        </div>
+        <div class="mt-4 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-3">
+            @foreach ([1, 2, 3] as $tier)
+                <div
+                    class="min-w-0 rounded-lg border border-violet-200 bg-white p-3 dark:border-violet-300/20 dark:bg-white/5"
+                    data-testid="medical-session-root-cause-tier-{{ $tier }}"
+                >
+                    <div class="flex min-w-0 items-center justify-between gap-2">
+                        <span class="break-words text-sm font-medium text-gray-900 dark:text-white">
+                            {{ __('Эшелон :tier', ['tier' => $tier]) }}
+                        </span>
+                        <span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+                            {{ __('Выбрано: :count', ['count' => count($rootCauseSelections[$tier] ?? [])]) }}
+                        </span>
+                    </div>
+                    <div class="mt-2 space-y-2">
+                        @forelse ($rootCauseOptions as $option)
+                            <label class="flex min-w-0 items-start gap-2 rounded-md px-1 py-1 hover:bg-violet-50 dark:hover:bg-white/10">
+                                <input
+                                    type="checkbox"
+                                    class="mt-0.5 rounded border-gray-300 text-violet-600 focus:ring-violet-500 dark:border-white/20"
+                                    wire:model="rootCauseSelections.{{ $tier }}"
+                                    value="{{ $option['key'] }}"
+                                >
+                                <span class="min-w-0 break-words text-sm text-gray-800 dark:text-gray-200">{{ $option['label'] }}</span>
+                            </label>
+                        @empty
+                            <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('Нет доступных первопричин для выбора.') }}</p>
+                        @endforelse
+                    </div>
+                </div>
+            @endforeach
+        </div>
+        @if ($rootCauseSaveStatus === 'error' && $rootCauseSaveError !== '')
+            <p class="mt-3 break-words text-sm text-red-700 dark:text-red-300">{{ $rootCauseSaveError }}</p>
+        @endif
+        @if ($rootCauseSummary !== [])
+            <div class="mt-4 grid min-w-0 grid-cols-1 gap-2 md:grid-cols-3">
+                @foreach ($rootCauseSummary as $tier)
+                    <div class="min-w-0 rounded-lg bg-white/70 p-3 text-sm dark:bg-white/5">
+                        <div class="font-medium text-gray-900 dark:text-white">{{ $tier['label'] }}</div>
+                        <div class="mt-1 break-words text-gray-700 dark:text-gray-300">{{ implode(', ', $tier['names']) }}</div>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+    </section>
+
     @forelse ($testGroups as $group => $tests)
         @php
             $isMainGroup = $group === 'main';
@@ -131,7 +199,7 @@
                                 </span>
                             </button>
 
-                            <div class="grid min-w-0 grid-cols-1 gap-3 border-t border-gray-100 px-4 py-3 text-sm dark:border-white/10 md:grid-cols-3">
+                            <div class="grid min-w-0 grid-cols-1 gap-3 border-t border-gray-100 px-4 py-3 text-sm dark:border-white/10 md:grid-cols-2">
                                 <div class="min-w-0">
                                     <div class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ __('Итог') }}</div>
                                     <div class="mt-1 break-words text-gray-800 dark:text-gray-200">{{ $test['collapsed_summary'] }}</div>
@@ -141,19 +209,6 @@
                                     <div class="mt-1 space-y-1 break-words text-gray-800 dark:text-gray-200">
                                         @forelse ($test['cause_labels'] as $cause)
                                             <div>{{ $cause }}</div>
-                                        @empty
-                                            <div class="text-gray-500 dark:text-gray-400">{{ __('Не указаны') }}</div>
-                                        @endforelse
-                                    </div>
-                                </div>
-                                <div class="min-w-0">
-                                    <div class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ __('Эшелоны первопричин') }}</div>
-                                    <div class="mt-1 space-y-1 break-words text-gray-800 dark:text-gray-200">
-                                        @forelse ($test['root_cause_tiers'] as $tier)
-                                            <div>
-                                                <span class="font-medium">{{ $tier['label'] }}:</span>
-                                                {{ implode(', ', $tier['names']) }}
-                                            </div>
                                         @empty
                                             <div class="text-gray-500 dark:text-gray-400">{{ __('Не указаны') }}</div>
                                         @endforelse

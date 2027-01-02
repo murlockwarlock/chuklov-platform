@@ -4,25 +4,32 @@
         autosaveTimer: null,
         saving: false,
         queued: false,
+        queuedForce: false,
         dirty: false,
         revision: 0,
         status: 'saved',
         error: '',
+        conflict: false,
         markDirty() {
             this.revision++;
             this.dirty = true;
-            if (this.status !== 'offline') {
+            if (! this.conflict && this.status !== 'offline') {
                 this.status = 'dirty';
             }
-            this.error = '';
-            this.scheduleAutosave();
+            if (! this.conflict) {
+                this.error = '';
+                this.scheduleAutosave();
+            }
         },
         scheduleAutosave() {
             clearTimeout(this.autosaveTimer);
             this.autosaveTimer = setTimeout(() => this.persist(), 700);
         },
-        async persist() {
+        async persist(force = false, notify = false) {
             if (! this.dirty) {
+                return;
+            }
+            if (this.conflict && ! force) {
                 return;
             }
             if (! navigator.onLine) {
@@ -31,6 +38,7 @@
             }
             if (this.saving) {
                 this.queued = true;
+                this.queuedForce = this.queuedForce || force;
                 return;
             }
             const revision = this.revision;
@@ -38,8 +46,8 @@
             this.status = 'saving';
             this.error = '';
             try {
-                await $wire.save(false);
-                if (this.status !== 'error') {
+                await $wire.save(notify);
+                if (this.status !== 'error' && this.status !== 'conflict') {
                     if (this.revision === revision) {
                         this.dirty = false;
                         this.status = 'saved';
@@ -54,14 +62,23 @@
             } finally {
                 this.saving = false;
                 if (this.queued) {
+                    const queuedForce = this.queuedForce;
                     this.queued = false;
-                    if (this.dirty && this.status !== 'error' && navigator.onLine) {
-                        this.scheduleAutosave();
+                    this.queuedForce = false;
+                    if (this.dirty && ! this.conflict && this.status !== 'error' && navigator.onLine) {
+                        if (queuedForce) {
+                            queueMicrotask(() => this.persist(true, true));
+                        } else {
+                            this.scheduleAutosave();
+                        }
                     }
                 }
             }
         },
         retry() {
+            if (this.conflict) {
+                return;
+            }
             this.error = '';
             this.dirty = true;
             this.status = navigator.onLine ? 'dirty' : 'offline';
@@ -71,27 +88,48 @@
         },
         handleSaveStatus(event) {
             const detail = event.detail || {};
+            if (Number(detail.sessionId) !== Number(@js($sessionId)) || Number(detail.testId) !== Number(@js($testId))) {
+                return;
+            }
             if (detail.status === 'error') {
+                this.conflict = false;
                 this.status = 'error';
                 this.error = detail.message || @js(__('Изменения не сохранены. Проверьте данные и повторите действие.'));
                 return;
             }
+            if (detail.status === 'conflict') {
+                this.conflict = true;
+                this.dirty = true;
+                this.status = 'conflict';
+                this.error = detail.message || @js(__('Сеанс изменён в другой вкладке. Проверьте данные и подтвердите сохранение вручную.'));
+                clearTimeout(this.autosaveTimer);
+                return;
+            }
             if (detail.status === 'saved' && ! this.saving) {
+                this.conflict = false;
                 this.dirty = false;
                 this.status = 'saved';
                 this.error = '';
             }
         },
         handleOffline() {
-            if (this.dirty) {
+            if (this.dirty && ! this.conflict) {
                 this.status = 'offline';
             }
         },
         handleOnline() {
+            if (this.dirty && this.conflict) {
+                this.status = 'conflict';
+                return;
+            }
             if (this.dirty) {
                 this.status = 'dirty';
                 this.scheduleAutosave();
             }
+        },
+        manualSave() {
+            clearTimeout(this.autosaveTimer);
+            this.persist(true, true);
         }
     }"
     x-on:input="markDirty()"
@@ -122,6 +160,10 @@
         <span x-show="status === 'offline'" x-cloak class="text-sm text-amber-700 dark:text-amber-300">
             {{ __('Нет соединения. Введённые значения сохранены в форме.') }}
         </span>
+        <span x-show="saving && queued" x-cloak class="text-sm text-amber-700 dark:text-amber-300">
+            {{ __('Изменение поставлено в очередь сохранения.') }}
+        </span>
+        <span x-show="status === 'conflict'" x-cloak class="max-w-full break-words text-sm text-red-700 dark:text-red-300" x-text="error"></span>
         <span x-show="status === 'error'" x-cloak class="max-w-full break-words text-sm text-red-700 dark:text-red-300" x-text="error"></span>
         <button
             type="button"
@@ -134,12 +176,11 @@
         </button>
         <x-filament::button
             type="button"
-            wire:click="save(true)"
-            wire:loading.attr="disabled"
-            wire:target="save"
-            x-on:click="clearTimeout(autosaveTimer)"
+            x-on:click="manualSave()"
+            x-bind:disabled="saving"
         >
-            {{ __('Сохранить тест') }}
+            <span x-show="status !== 'conflict'">{{ __('Сохранить тест') }}</span>
+            <span x-show="status === 'conflict'" x-cloak>{{ __('Проверил изменения, сохранить мои данные') }}</span>
         </x-filament::button>
     </div>
 

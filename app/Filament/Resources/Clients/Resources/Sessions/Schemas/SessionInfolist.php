@@ -181,6 +181,7 @@ final class SessionInfolist
                             ->schema([
                                 TextEntry::make('cause')->label(__('Причина'))->placeholder(__('Свободное описание')),
                                 TextEntry::make('is_primary')->label(__('Роль'))->formatStateUsing(fn (bool $state): string => $state ? __('Главная') : __('Дополнительная')),
+                                TextEntry::make('tier')->label(__('Эшелон'))->placeholder(__('Не выбран')),
                                 TextEntry::make('influences')->label(__('На это влияет'))->placeholder(__('Не указано'))->columnSpanFull(),
                                 TextEntry::make('free_text')->label(__('Комментарий'))->placeholder(__('Нет комментария'))->columnSpanFull(),
                             ])
@@ -455,6 +456,7 @@ final class SessionInfolist
         return array_map(static fn ($cause): array => [
             'cause' => $cause->causeName ?? ($cause->tagName === null ? null : 'Тег: '.$cause->tagName),
             'is_primary' => $cause->isPrimary,
+            'tier' => $cause->tier === null ? null : __('Эшелон :tier', ['tier' => $cause->tier]),
             'influences' => $cause->influences === []
                 ? null
                 : implode(', ', array_values(array_intersect_key($causeOptions, array_flip($cause->influences)))),

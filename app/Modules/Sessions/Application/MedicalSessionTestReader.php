@@ -53,6 +53,7 @@ final readonly class MedicalSessionTestReader
                     ? null
                     : $this->encryptor->decryptField((int) $session->organization_id, $rootCause->free_text, (int) $rootCause->encryption_key_version),
                 isPrimary: (bool) $rootCause->is_primary,
+                tier: $rootCause->tier === null ? null : (int) $rootCause->tier,
                 influences: $this->influences($session, $rootCause),
                 status: (string) ($rootCause->status ?? 'новая'),
                 region: $rootCause->region === null

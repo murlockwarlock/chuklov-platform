@@ -602,6 +602,42 @@ final class ClinicalAiWorkflowTest extends TestCase
         self::assertStringNotContainsString('нарушений до: 0', $context);
     }
 
+    public function test_session_preparation_passes_selected_root_cause_tiers_without_technical_ids(): void
+    {
+        $action = app(StartClinicalSynthesis::class);
+        $method = new \ReflectionMethod($action, 'sessionsContext');
+        $context = $method->invoke($action, [[
+            'id' => 1,
+            'root_causes' => [
+                [
+                    'cause_id' => 101,
+                    'cause_name' => 'Стопы',
+                    'tier' => 1,
+                    'status' => 'в работе',
+                    'region' => 'Поясница',
+                ],
+                [
+                    'tag_id' => 202,
+                    'tag_name' => 'Эмоциональная нагрузка',
+                    'tier' => 1,
+                    'status' => 'новая',
+                ],
+                [
+                    'free_text' => 'Сохранённое описание',
+                    'tier' => 2,
+                    'status' => 'устранена',
+                ],
+            ],
+        ]], 1);
+
+        self::assertStringContainsString('эшелон 1: Стопы', $context);
+        self::assertStringContainsString('эшелон 1: Эмоциональная нагрузка', $context);
+        self::assertStringContainsString('эшелон 2: Сохранённое описание', $context);
+        self::assertStringContainsString('регион: Поясница', $context);
+        self::assertStringNotContainsString('101', $context);
+        self::assertStringNotContainsString('202', $context);
+    }
+
     public function test_active_test18_marker_blocks_free_clinical_generation_but_keeps_document_fact_extraction_available(): void
     {
         Queue::fake();
