@@ -109,7 +109,7 @@ final class MedicalClinicalCatalog
                 ->orWhereRaw('LOWER(COALESCE(section, \'\')) LIKE ?', ['%'.mb_strtolower($search).'%'])))
             ->orderBy('sort_order')
             ->orderBy('name')
-            ->get(['id', 'key', 'name'])
+            ->get(['id', 'key', 'display_code', 'name'])
             ->mapWithKeys(fn (MedicalTestDefinition $test): array => [
                 (int) $test->getKey() => $this->testLabel($test),
             ])
@@ -465,8 +465,8 @@ final class MedicalClinicalCatalog
     public function testOptions(int $organizationId): array
     {
         return $this->testProtocolRows($organizationId)
-            ->mapWithKeys(static fn (MedicalTestDefinition $test): array => [
-                $test->getKey() => filled($test->section) ? $test->section.': '.$test->name : $test->name,
+            ->mapWithKeys(fn (MedicalTestDefinition $test): array => [
+                $test->getKey() => $this->testLabel($test),
             ])
             ->all();
     }
@@ -483,8 +483,8 @@ final class MedicalClinicalCatalog
     public function testKeyOptions(int $organizationId): array
     {
         return $this->testProtocolRows($organizationId)
-            ->mapWithKeys(static fn (MedicalTestDefinition $test): array => [
-                (string) $test->key => filled($test->section) ? $test->section.': '.$test->name : $test->name,
+            ->mapWithKeys(fn (MedicalTestDefinition $test): array => [
+                (string) $test->key => $this->testLabel($test),
             ])
             ->all();
     }
@@ -513,6 +513,7 @@ final class MedicalClinicalCatalog
             ->get([
                 'id',
                 'key',
+                'display_code',
                 'name',
                 'section',
                 'test_type',
@@ -551,6 +552,7 @@ final class MedicalClinicalCatalog
             ->get([
                 'id',
                 'key',
+                'display_code',
                 'name',
                 'section',
                 'test_type',
@@ -579,6 +581,7 @@ final class MedicalClinicalCatalog
             ->first([
                 'id',
                 'key',
+                'display_code',
                 'name',
                 'section',
                 'test_type',
@@ -732,11 +735,13 @@ final class MedicalClinicalCatalog
             ->where('organization_id', $organizationId)
             ->whereKey($selectedTestId)
             ->where('is_active', false)
-            ->first(['id', 'name', 'section']);
+            ->first(['id', 'display_code', 'name', 'section']);
         if ($test !== null) {
-            $options[(int) $test->getKey()] = filled($test->section)
+            $label = filled($test->section)
                 ? $test->section.': '.$test->name.' ('.__('неактивен').')'
                 : $test->name.' ('.__('неактивен').')';
+            $code = trim((string) ($test->display_code ?? ''));
+            $options[(int) $test->getKey()] = $code === '' ? $label : $code.' · '.$label;
         }
 
         return $options;
@@ -863,9 +868,15 @@ final class MedicalClinicalCatalog
 
     private function testLabel(MedicalTestDefinition $test): string
     {
-        $number = $this->testNumber((string) $test->key);
+        $code = trim((string) ($test->display_code ?? ''));
+        $label = self::testOptionLabel($test);
 
-        return $number === '' ? (string) $test->name : 'Тест '.$number.': '.$test->name;
+        return $code === '' ? $label : $code.' · '.$label;
+    }
+
+    private static function testOptionLabel(MedicalTestDefinition $test): string
+    {
+        return filled($test->section) ? $test->section.': '.$test->name : (string) $test->name;
     }
 
     private function testNumber(string $key): string

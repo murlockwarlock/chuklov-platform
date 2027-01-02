@@ -18,8 +18,14 @@ class StagingDeploymentScriptTest extends TestCase
         self::assertStringContainsString('requested_deploy_mode="${STAGING_DEPLOY_MODE:-app-only}"', $script);
         self::assertStringContainsString('deploy_mode="$requested_deploy_mode"', $script);
         self::assertStringContainsString('backup_config_approved="${STAGING_BACKUP_CONFIG_APPROVED:-}"', $script);
+        self::assertStringContainsString('app_migrations_approved="${STAGING_APP_MIGRATIONS_APPROVED:-}"', $script);
         self::assertStringContainsString('"$backup_config_approved" != 1', $script);
-        self::assertStringContainsString('App-only deployment does not permit migration or seeder changes.', $script);
+        self::assertStringContainsString('App-only deployment does not permit seeder changes.', $script);
+        self::assertStringContainsString('App-only deployment with PostgreSQL migrations requires explicit STAGING_APP_MIGRATIONS_APPROVED=1.', $script);
+        self::assertStringContainsString('app_migrations_present=0', $script);
+        self::assertStringContainsString('app_migrations_present="${13:-0}"', $script);
+        self::assertStringContainsString('if [[ "$app_migrations_present" == 1 ]]; then', $script);
+        self::assertStringNotContainsString('migrate:rollback', $script);
         self::assertStringContainsString('App-only deployment requires healthy $service', $script);
         self::assertMatchesRegularExpression('/if \[\[ "\$deploy_mode" != app-only \]\]; then\s+install -d -m 0700 "\$backups\/regular"[\s\S]*?systemctl enable --now chuklov-staging-temporary-cleanup\.timer[\s\S]*?up -d postgres redis < \/dev\/null\s+fi/', $script);
         self::assertStringContainsString('up -d --no-deps --wait app horizon scheduler telegram mailpit', $script);

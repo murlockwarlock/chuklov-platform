@@ -48,6 +48,7 @@ final readonly class SaveMedicalClinicalCatalog
         $organizationId = (int) $organization->getKey();
 
         DB::transaction(function () use ($organizationId, $normalizedTests, $normalizedCauses, $normalizedProblemTags, $normalizedComplaints, $organization, $actor): void {
+            $normalizedTests = $this->allocateTestCodes($organizationId, $normalizedTests);
             /** @var Collection<int, MedicalCauseDefinition> $lockedCauses */
             $lockedCauses = MedicalCauseDefinition::query()
                 ->where('organization_id', $organizationId)
@@ -137,6 +138,7 @@ final readonly class SaveMedicalClinicalCatalog
                 $definition->forceFill([
                     'organization_id' => $organizationId,
                     'key' => $test['key'],
+                    'display_code' => $test['display_code'],
                     'name' => $test['name'],
                     'section' => $test['section'],
                     'is_active' => $test['is_active'],
@@ -400,6 +402,7 @@ final readonly class SaveMedicalClinicalCatalog
             }
 
             $stage = $this->normalizeStageConfiguration($raw);
+            $displayCode = $this->normalizeParentCode($raw['display_code'] ?? null);
             $rawValues = $raw['values'] ?? [];
             if (! is_array($rawValues)) {
                 throw ValidationException::withMessages(['tests' => 'Проверьте значения теста.']);
@@ -443,6 +446,7 @@ final readonly class SaveMedicalClinicalCatalog
             $keys[$key] = true;
             $normalized[] = [
                 'key' => $key,
+                'display_code' => $displayCode,
                 'name' => $name,
                 'section' => filled($raw['section'] ?? null) ? trim((string) $raw['section']) : null,
                 'is_active' => $this->normalizeBoolean($raw['is_active'] ?? true, true),
@@ -458,6 +462,199 @@ final readonly class SaveMedicalClinicalCatalog
         }
 
         return $normalized;
+    }
+
+    /** @param list<array<string, mixed>> $tests
+     *  @return list<array<string, mixed>>
+     */
+    private function allocateTestCodes(int $organizationId, array $tests): array
+    {
+        $reservations = [];
+        $reservationRows = DB::table('medical_test_code_reservations')
+            ->where('organization_id', $organizationId)
+            ->lockForUpdate()
+            ->orderBy('created_at')
+            ->get(['code', 'test_key', 'scope_key', 'created_at']);
+        $ownerCodes = [];
+        foreach ($reservationRows as $row) {
+            $code = (string) $row->code;
+            $reservations[$code][] = $row;
+            $owner = $this->codeOwner((string) $row->test_key, $row->scope_key === null ? null : (string) $row->scope_key);
+            $ownerCodes[$owner][] = $code;
+        }
+
+        $usedCodes = MedicalClinicalTestCodeCatalog::fixedCodes();
+        foreach ($reservations as $code => $rows) {
+            $usedCodes[(string) $code] = true;
+        }
+
+        foreach ($tests as $index => $test) {
+            if (($test['stage_configured'] ?? false) !== true) {
+                continue;
+            }
+            $testKey = (string) $test['key'];
+            $prefix = MedicalClinicalTestCodeCatalog::prefixForSet($test['catalog_set'] ?? null);
+            if ($prefix === null) {
+                continue;
+            }
+
+            $owner = $this->codeOwner($testKey, null);
+            $code = $this->normalizeParentCode($test['display_code'] ?? null);
+            $code ??= $this->latestOwnerCode($owner, $ownerCodes);
+            $code ??= MedicalClinicalTestCodeCatalog::parentCode($testKey);
+            $code ??= $this->nextParentCode($prefix, $usedCodes);
+            $this->validateCodeForOwner($code, $prefix, $testKey, null, $usedCodes);
+            $this->reserveAllocatedCode($organizationId, $code, $testKey, null, $reservations, $usedCodes);
+            $tests[$index]['display_code'] = $code;
+
+            $configuration = is_array($test['catalog_config'] ?? null) ? $test['catalog_config'] : [];
+            $subtests = is_array($configuration['subtests'] ?? null) ? array_values($configuration['subtests']) : [];
+            foreach ($subtests as $subtestIndex => $subtest) {
+                if (! is_array($subtest)) {
+                    continue;
+                }
+                $subtestKey = trim((string) ($subtest['key'] ?? ''));
+                if ($subtestKey === '') {
+                    continue;
+                }
+                $subtestOwner = $this->codeOwner($testKey, $subtestKey);
+                $subtestCode = $this->normalizeSubtestCode($subtest['display_code'] ?? null);
+                $subtestCode ??= $this->latestOwnerCode($subtestOwner, $ownerCodes);
+                $subtestCode ??= MedicalClinicalTestCodeCatalog::subtestCode($testKey, $subtestKey);
+                $subtestCode ??= $this->nextSubtestCode($code, $usedCodes);
+                $this->validateCodeForOwner($subtestCode, $prefix, $testKey, $subtestKey, $usedCodes);
+                $this->reserveAllocatedCode($organizationId, $subtestCode, $testKey, $subtestKey, $reservations, $usedCodes);
+                $subtests[$subtestIndex]['display_code'] = $subtestCode;
+            }
+            $configuration['subtests'] = $subtests;
+            $tests[$index]['catalog_config'] = $configuration;
+        }
+
+        return array_values($tests);
+    }
+
+    /** @param array<string, list<string>> $ownerCodes */
+    private function latestOwnerCode(string $owner, array $ownerCodes): ?string
+    {
+        $codes = $ownerCodes[$owner] ?? [];
+
+        return $codes === [] ? null : (string) end($codes);
+    }
+
+    /** @param array<string, true> $usedCodes */
+    private function nextParentCode(string $prefix, array $usedCodes): string
+    {
+        $number = 1;
+        foreach (array_keys($usedCodes) as $code) {
+            if (preg_match('/^'.preg_quote($prefix, '/').'([1-9][0-9]*)$/u', (string) $code, $matches) === 1) {
+                $number = max($number, (int) $matches[1] + 1);
+            }
+        }
+
+        do {
+            $candidate = $prefix.$number;
+            $number++;
+        } while (isset($usedCodes[$candidate]));
+
+        return $candidate;
+    }
+
+    /** @param array<string, true> $usedCodes */
+    private function nextSubtestCode(string $parentCode, array $usedCodes): string
+    {
+        $number = 1;
+        do {
+            $candidate = $parentCode.'.'.$number;
+            $number++;
+        } while (isset($usedCodes[$candidate]));
+
+        return $candidate;
+    }
+
+    /** @param array<string, list<object>> $reservations
+     *  @param array<string, true> $usedCodes
+     */
+    private function reserveAllocatedCode(int $organizationId, string $code, string $testKey, ?string $scopeKey, array &$reservations, array &$usedCodes): void
+    {
+        $owner = $this->codeOwner($testKey, $scopeKey);
+        foreach ($reservations[$code] ?? [] as $reservation) {
+            if ($this->codeOwner((string) $reservation->test_key, $reservation->scope_key === null ? null : (string) $reservation->scope_key) !== $owner) {
+                throw ValidationException::withMessages(['tests' => 'Постоянный код уже закреплён за другим тестом.']);
+            }
+        }
+
+        $existing = DB::table('medical_test_definitions')
+            ->where('organization_id', $organizationId)
+            ->where('display_code', $code)
+            ->where('key', '!=', $testKey)
+            ->exists();
+        if ($existing) {
+            throw ValidationException::withMessages(['tests' => 'Постоянный код уже используется другим тестом.']);
+        }
+
+        $reservation = [
+            'organization_id' => $organizationId,
+            'code' => $code,
+            'test_key' => $testKey,
+            'scope_key' => $scopeKey,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ];
+        if (($reservations[$code] ?? []) === []) {
+            DB::table('medical_test_code_reservations')->insert($reservation);
+            $reservations[$code] = [(object) $reservation];
+        }
+        $usedCodes[$code] = true;
+    }
+
+    /** @param array<string, true> $usedCodes */
+    private function validateCodeForOwner(string $code, string $prefix, string $testKey, ?string $scopeKey, array $usedCodes): void
+    {
+        $valid = $scopeKey === null
+            ? MedicalClinicalTestCodeCatalog::isParentCode($code)
+            : MedicalClinicalTestCodeCatalog::isSubtestCode($code);
+        if (! $valid || MedicalClinicalTestCodeCatalog::codePrefix($code) !== $prefix) {
+            throw ValidationException::withMessages(['tests' => 'Постоянный код не соответствует набору теста.']);
+        }
+
+        $fixedOwner = $scopeKey === null
+            ? array_search($code, MedicalClinicalTestCodeCatalog::parentCodes(), true)
+            : array_search($code, MedicalClinicalTestCodeCatalog::subtestCodes(), true);
+        $expectedOwner = $scopeKey === null
+            ? $testKey
+            : $testKey.'|'.$scopeKey;
+        if ($fixedOwner !== false && $fixedOwner !== $expectedOwner) {
+            throw ValidationException::withMessages(['tests' => 'Этот постоянный код закреплён за другим тестом.']);
+        }
+    }
+
+    private function codeOwner(string $testKey, ?string $scopeKey): string
+    {
+        return $testKey.'|'.($scopeKey ?? '');
+    }
+
+    private function normalizeParentCode(mixed $value): ?string
+    {
+        if ($value === null || trim((string) $value) === '') {
+            return null;
+        }
+        if (! is_string($value) || ! MedicalClinicalTestCodeCatalog::isParentCode(trim($value))) {
+            throw ValidationException::withMessages(['tests' => 'Постоянный код теста должен иметь вид О1 или С1.']);
+        }
+
+        return trim($value);
+    }
+
+    private function normalizeSubtestCode(mixed $value): ?string
+    {
+        if ($value === null || trim((string) $value) === '') {
+            return null;
+        }
+        if (! is_string($value) || ! MedicalClinicalTestCodeCatalog::isSubtestCode(trim($value))) {
+            throw ValidationException::withMessages(['tests' => 'Постоянный код подтеста должен иметь вид О1.1 или С1.1.']);
+        }
+
+        return trim($value);
     }
 
     /** @param list<array<string, mixed>> $tests
@@ -908,6 +1105,12 @@ final readonly class SaveMedicalClinicalCatalog
             }
             $subtest['key'] = $key;
             $subtest['label'] = $label;
+            $subtestCode = $this->normalizeSubtestCode($raw['display_code'] ?? null);
+            if ($subtestCode !== null) {
+                $subtest['display_code'] = $subtestCode;
+            } else {
+                unset($subtest['display_code']);
+            }
             $subtest['sort_order'] = $this->normalizeInteger($raw['sort_order'] ?? $index, $index);
             $rawRows = $raw['rows'] ?? [];
             if (! is_array($rawRows)) {

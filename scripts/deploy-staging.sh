@@ -17,6 +17,7 @@ fi
 
 deploy_env="${STAGING_DEPLOY_ENV:-$repository_root/.env.staging-deploy}"
 backup_config_approved="${STAGING_BACKUP_CONFIG_APPROVED:-}"
+app_migrations_approved="${STAGING_APP_MIGRATIONS_APPROVED:-}"
 requested_deploy_mode="${STAGING_DEPLOY_MODE:-app-only}"
 
 if [[ ! -f "$deploy_env" ]]; then
@@ -77,6 +78,7 @@ fi
 revision="${1:-}"
 expected_revision="${2:-}"
 deployment_ref="${STAGING_DEPLOY_REF_OVERRIDE:-${STAGING_DEPLOY_REF:-origin/main}}"
+app_migrations_present=0
 
 if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
     echo "Usage: scripts/deploy-staging.sh <40-character-revision> [expected-current-revision]" >&2
@@ -93,8 +95,15 @@ if [[ "$deploy_mode" == app-only ]]; then
         echo "App-only deployment requires a locally available expected revision." >&2
         exit 1
     fi
-    if [[ -n "$(git diff --name-only "$expected_revision" "$revision" -- database/migrations database/seeders)" ]]; then
-        echo "App-only deployment does not permit migration or seeder changes." >&2
+    if [[ -n "$(git diff --name-only "$expected_revision" "$revision" -- database/seeders)" ]]; then
+        echo "App-only deployment does not permit seeder changes." >&2
+        exit 1
+    fi
+    if [[ -n "$(git diff --name-only "$expected_revision" "$revision" -- database/migrations)" ]]; then
+        app_migrations_present=1
+    fi
+    if [[ "$app_migrations_present" == 1 && "$app_migrations_approved" != 1 ]]; then
+        echo "App-only deployment with PostgreSQL migrations requires explicit STAGING_APP_MIGRATIONS_APPROVED=1." >&2
         exit 1
     fi
 fi
@@ -175,7 +184,9 @@ ssh "${ssh_options[@]}" "$remote" bash -s -- \
     "$remote_retention_script" \
     "$staging_release_retention" \
     "$failed_release_grace_hours" \
-    "$deploy_mode" <<'REMOTE'
+    "$deploy_mode" \
+    "$app_migrations_present" \
+    "$app_migrations_approved" <<'REMOTE'
 set -Eeuo pipefail
 
 mark_failed_release() {
@@ -265,6 +276,13 @@ remote_retention_script="$9"
 staging_release_retention="${10:-}"
 failed_release_grace_hours="${11:-}"
 deploy_mode="${12:-app-only}"
+app_migrations_present="${13:-0}"
+app_migrations_approved="${14:-}"
+
+if [[ "$deploy_mode" == app-only && "$app_migrations_present" == 1 && "$app_migrations_approved" != 1 ]]; then
+    echo "App-only deployment with PostgreSQL migrations requires explicit STAGING_APP_MIGRATIONS_APPROVED=1." >&2
+    exit 1
+fi
 current_compose_base=()
 current_compose=()
 candidate_compose_base=()
@@ -1018,6 +1036,10 @@ if [[ "$deploy_mode" != app-only ]]; then
 "${runtime_compose[@]}" run --rm --no-deps app php artisan db:seed --class=Database\\Seeders\\ScenarioNotificationSeeder --force < /dev/null
 "${runtime_compose[@]}" run --rm --no-deps app php artisan db:seed --class=Database\\Seeders\\PlatformSurveySeeder --force < /dev/null
 else
+if [[ "$app_migrations_present" == 1 ]]; then
+echo "Applying explicitly approved forward PostgreSQL migrations in app-only mode."
+"${runtime_compose[@]}" run --rm --no-deps app php artisan migrate --force < /dev/null
+fi
 "${runtime_compose[@]}" run --rm --no-deps app php artisan portal:validate-configuration < /dev/null
 fi
 "${runtime_compose[@]}" run --rm --no-deps app php artisan optimize < /dev/null
