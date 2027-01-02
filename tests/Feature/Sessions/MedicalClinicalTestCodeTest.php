@@ -119,7 +119,10 @@ final class MedicalClinicalTestCodeTest extends TestCase
             ->get(['id', 'key', 'display_code'])
             ->keyBy('key');
         self::assertCount(37, $persisted);
-        self::assertSame($expectedCodes, $persisted->mapWithKeys(static fn (MedicalTestDefinition $test): array => [$test->key => $test->display_code])->all());
+        $persistedCodes = $persisted->mapWithKeys(static fn (MedicalTestDefinition $test): array => [$test->key => $test->display_code])->all();
+        ksort($expectedCodes);
+        ksort($persistedCodes);
+        self::assertSame($expectedCodes, $persistedCodes);
         $idsByKey = $persisted->mapWithKeys(static fn (MedicalTestDefinition $test): array => [$test->key => $test->getKey()])->all();
 
         $test34 = $persisted->get('medical_test_034');
@@ -183,7 +186,9 @@ final class MedicalClinicalTestCodeTest extends TestCase
             ->whereIn('key', array_keys($expectedCodes))
             ->get(['id', 'key', 'display_code'])
             ->keyBy('key');
-        self::assertSame($expectedCodes, $reordered->mapWithKeys(static fn (MedicalTestDefinition $test): array => [$test->key => $test->display_code])->all());
+        $reorderedCodes = $reordered->mapWithKeys(static fn (MedicalTestDefinition $test): array => [$test->key => $test->display_code])->all();
+        ksort($reorderedCodes);
+        self::assertSame($expectedCodes, $reorderedCodes);
         self::assertSame($idsByKey, $reordered->mapWithKeys(static fn (MedicalTestDefinition $test): array => [$test->key => $test->getKey()])->all());
         self::assertSame($historySnapshot, [
             $history->fresh()->getKey(),
