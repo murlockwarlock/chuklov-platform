@@ -1105,6 +1105,75 @@ final class SessionCockpitTest extends TestCase
         self::assertEquals(13, $reloadedTest->structuredPayload['after']['rows'][0]['measurement'] ?? null);
         self::assertTrue($reloadedTest->priority);
         self::assertSame(['otto'], $reloadedTest->priorityRegions);
+        self::assertNotEmpty($editor->get('data'));
+
+        $editor
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertNotified('Тест сохранён в сеансе');
+    }
+
+    public function test_session_test_map_lists_both_catalog_groups_with_stable_code_and_independent_expansion(): void
+    {
+        [$organization, $admin, $client, $specialist] = $this->fixture();
+        $this->resolveFilamentContext($admin, $organization);
+
+        $main = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'session_map_main',
+            'display_code' => 'O1',
+            'name' => 'Основной тест карты',
+            'section' => 'Основные тесты',
+            'test_type' => 'T1',
+            'catalog_config' => ['rows' => []],
+            'catalog_set' => 'main',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 10,
+        ]);
+        $specialized = MedicalTestDefinition::query()->create([
+            'organization_id' => $organization->getKey(),
+            'key' => 'session_map_specialized',
+            'display_code' => 'C1',
+            'name' => 'Специализированный тест карты',
+            'section' => 'Специализированные тесты',
+            'test_type' => 'T1',
+            'catalog_config' => ['rows' => []],
+            'catalog_set' => 'specialized',
+            'default_in_session' => true,
+            'is_active' => true,
+            'sort_order' => 20,
+        ]);
+        $session = $this->createSession($admin, $client, $specialist);
+
+        $map = Livewire::actingAs($admin)->test(MedicalSessionTestMap::class, [
+            'sessionId' => (int) $session->getKey(),
+        ]);
+        $groups = $map->get('testGroups');
+
+        self::assertCount(1, $groups['main']);
+        self::assertCount(1, $groups['specialized']);
+        self::assertSame(1, $groups['main'][0]['ordinal']);
+        self::assertSame(2, $groups['specialized'][0]['ordinal']);
+        self::assertSame('O1', $groups['main'][0]['display_code']);
+        self::assertSame('C1', $groups['specialized'][0]['display_code']);
+        self::assertSame('Не заполнено', $groups['main'][0]['status_label']);
+
+        $map
+            ->call('toggleTest', (int) $main->getKey())
+            ->assertHasNoErrors();
+        self::assertSame([(int) $main->getKey()], $map->get('expandedTestIds'));
+
+        $map
+            ->call('toggleTest', (int) $specialized->getKey())
+            ->assertHasNoErrors();
+        self::assertSame([
+            (int) $main->getKey(),
+            (int) $specialized->getKey(),
+        ], $map->get('expandedTestIds'));
+
+        $map->call('toggleTest', (int) $main->getKey());
+        self::assertSame([(int) $specialized->getKey()], $map->get('expandedTestIds'));
     }
 
     public function test_stale_clinical_test_action_keeps_entered_values_and_does_not_redirect(): void

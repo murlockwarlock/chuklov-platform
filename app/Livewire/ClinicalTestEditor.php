@@ -43,6 +43,8 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
     /** @var array<string, mixed>|null */
     public ?array $data = [];
 
+    private bool $saveInProgress = false;
+
     public function mount(int $sessionId, int $testId): void
     {
         $this->sessionId = $sessionId;
@@ -65,7 +67,12 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
 
     public function save(): void
     {
+        if ($this->saveInProgress) {
+            return;
+        }
+
         $this->authorizeEditor();
+        $this->saveInProgress = true;
         $validated = [];
         $raw = [];
         $current = [];
@@ -104,6 +111,10 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
                 $savedState = $this->editorState();
                 $summary = ClinicalTestProtocol::summaryStateFor([$savedState])[0] ?? [];
             }
+            $this->expectedSnapshot = app(MedicalSessionSnapshotHasher::class)->forTest(
+                $this->session(),
+                $this->testId,
+            );
             Notification::make()->success()->title(__('Тест сохранён в сеансе'))->send();
             $this->dispatch(
                 'clinical-test-editor-saved',
@@ -111,7 +122,6 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
                 testId: $this->testId,
                 summary: $summary,
             );
-            $this->data = [];
             $this->skipRender();
         } catch (ValidationException $exception) {
             logger()->warning('clinical_test_editor.validation_failed', [
@@ -164,6 +174,8 @@ final class ClinicalTestEditor extends Component implements HasActions, HasSchem
                 ->body(__('Не удалось сохранить тест. Введённые значения остались в форме. Повторите действие.'))
                 ->send();
             report($exception);
+        } finally {
+            $this->saveInProgress = false;
         }
     }
 

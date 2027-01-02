@@ -532,6 +532,38 @@ final class MedicalClinicalCatalog
     }
 
     /**
+     * @param  array<int, int>  $historicalTestIds
+     * @return Collection<int, MedicalTestDefinition>
+     */
+    public function sessionMapRows(int $organizationId, array $historicalTestIds = []): Collection
+    {
+        $historicalTestIds = $this->positiveIds($historicalTestIds);
+        sort($historicalTestIds);
+
+        return MedicalTestDefinition::query()
+            ->where('organization_id', $organizationId)
+            ->where(static function ($query) use ($historicalTestIds): void {
+                $query->where('is_active', true);
+                if ($historicalTestIds !== []) {
+                    $query->orWhereIn('id', $historicalTestIds);
+                }
+            })
+            ->orderByRaw("case when catalog_set = 'main' and key = 'medical_test_035' then 0 else 1 end")
+            ->orderByRaw("case when catalog_set = 'main' then 0 when catalog_set = 'specialized' then 1 else 2 end")
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get([
+                'id',
+                'key',
+                'display_code',
+                'name',
+                'section',
+                'catalog_set',
+                'is_active',
+            ]);
+    }
+
+    /**
      * @param  array<int, int>  $selectedTestIds
      * @return Collection<int, MedicalTestDefinition>
      */
