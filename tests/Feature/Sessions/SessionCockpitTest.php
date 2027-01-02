@@ -1111,6 +1111,8 @@ final class SessionCockpitTest extends TestCase
             ->call('save')
             ->assertHasNoErrors()
             ->assertSet('saveStatus', 'saved');
+
+        $editor->assertSee('button[aria-pressed]');
     }
 
     public function test_session_test_map_lists_both_catalog_groups_with_stable_code_and_independent_expansion(): void

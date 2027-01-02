@@ -97,6 +97,10 @@
     x-on:input="markDirty()"
     x-on:change="markDirty()"
     x-on:focusout="markDirty()"
+    x-on:click="
+        const control = $event.target.closest('button[aria-pressed], [role=radio], input[type=checkbox], input[type=radio]');
+        if (control) markDirty();
+    "
     x-on:clinical-test-save-status.window="handleSaveStatus($event)"
     x-on:offline.window="handleOffline()"
     x-on:online.window="handleOnline()"
